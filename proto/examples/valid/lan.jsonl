@@ -1,0 +1,11 @@
+{"text": "X", "ast": {"kind": "press", "button": "X", "hold_ms": 80}}
+{"text": "X:400", "ast": {"kind": "press", "button": "X", "hold_ms": 400}}
+{"text": "L2 0.6 300", "ast": {"kind": "trigger", "side": "L2", "value": 0.6, "ms": 300}}
+{"text": "L 90 1 800", "ast": {"kind": "stick", "stick": "L", "motion": {"type": "hold", "angle": 90, "intensity": 1, "ms": 800}}}
+{"text": "L 0>90 0.8 600", "ast": {"kind": "stick", "stick": "L", "motion": {"type": "arc", "from_angle": 0, "to_angle": 90, "intensity": 0.8, "ms": 600}}}
+{"text": "L 45 0>1 300", "ast": {"kind": "stick", "stick": "L", "motion": {"type": "ramp", "angle": 45, "from_intensity": 0, "to_intensity": 1, "ms": 300}}}
+{"text": "R circle 0.5 1200 cw", "ast": {"kind": "stick", "stick": "R", "motion": {"type": "circle", "intensity": 0.5, "ms": 1200, "dir": "cw"}}}
+{"text": "R flick 270", "ast": {"kind": "stick", "stick": "R", "motion": {"type": "flick", "angle": 270}}}
+{"text": "[ L 90 1 2000 ; +500 X ; +1200 O:200 ]", "ast": {"kind": "parallel", "tracks": [{"at_ms": 0, "action": {"kind": "stick", "stick": "L", "motion": {"type": "hold", "angle": 90, "intensity": 1, "ms": 2000}}}, {"at_ms": 500, "action": {"kind": "press", "button": "X", "hold_ms": 80}}, {"at_ms": 1200, "action": {"kind": "press", "button": "O", "hold_ms": 200}}]}}
+{"text": "wait screen=ps5.home 3000", "ast": {"kind": "wait", "until": "screen=ps5.home", "timeout_ms": 3000}}
+{"text": "RT\nX\nwait screen=ps5.store 5000", "ast": {"kind": "sequence", "steps": [{"kind": "press", "button": "RT", "hold_ms": 80}, {"kind": "press", "button": "X", "hold_ms": 80}, {"kind": "wait", "until": "screen=ps5.store", "timeout_ms": 5000}]}}

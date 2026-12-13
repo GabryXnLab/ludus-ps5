@@ -1,0 +1,8 @@
+{"why": "una route vuole from, to e steps", "doc": {"id": "ps5/map/route/x", "kind": "route", "title": "manca tutto"}}
+{"why": "un fatto senza data di lettura non sa di essere vecchio", "doc": {"id": "ps5/map/fact/spazio", "kind": "fact", "title": "spazio libero", "value": "84 GB"}}
+{"why": "l'id deve stare sotto map/<kind>/", "doc": {"id": "ps5/nav/spazio", "kind": "lesson", "title": "spazio libero", "text": "abc"}}
+{"why": "niente coordinate né campi liberi", "doc": {"id": "ps5/map/page/home", "kind": "page", "title": "Home", "screen_title": "Home", "items": [], "xy": [10, 20]}}
+{"why": "exec solo su una route: una page non si percorre", "doc": {"id": "ps5/map/page/x", "kind": "page", "title": "pagina x", "screen_title": "X", "items": ["a"], "exec": [{"read": "tutto"}]}}
+{"why": "un do con ✕ dichiara la conseguenza attesa", "doc": {"id": "ps5/map/route/x", "kind": "route", "title": "route x", "from": "any", "to": "ps5/map/page/x", "steps": ["X"], "exec": [{"do": "X"}]}}
+{"why": "risk è none o confirm", "doc": {"id": "ps5/map/route/x", "kind": "route", "title": "route x", "from": "any", "to": "ps5/map/page/x", "steps": ["X"], "exec": [{"do": "O", "risk": "forse"}]}}
+{"why": "un passo focus ha una direzione", "doc": {"id": "ps5/map/route/x", "kind": "route", "title": "route x", "from": "any", "to": "ps5/map/page/x", "steps": ["giù"], "exec": [{"focus": "Relic"}]}}

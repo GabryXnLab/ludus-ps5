@@ -1,0 +1,450 @@
+//! Mixer a tracce (ARCHITETTURA §4): a ogni tick compone lo stato del pad dalle azioni attive; un
+//! canale conteso va alla priorità più alta (a parità, all'azione più recente) e chi perde riceve
+//! `preempted` per quel canale.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use ludus_proto::event::{ActionEvent, EventKind, Priority, SafetyReason};
+use ludus_proto::lan::{Action, Button, CircleDir, Motion, StickSide, TriggerSide};
+
+/// 125 Hz.
+pub const TICK_MS: u64 = 8;
+/// Pausa fra i passi di una sequenza: senza, `X` seguito da `X` sarebbe un'unica pressione lunga.
+pub const STEP_GAP_MS: u64 = 40;
+/// Durata di `flick`: va all'angolo a intensità piena e torna al centro.
+pub const FLICK_MS: u64 = 60;
+/// Tetto di azioni al secondo per le tracce dell'agente (`reflex`, `skill`, `plan`).
+pub const MAX_ACTIONS_PER_S: usize = 20;
+/// PS tenuto così a lungo apre il menu di spegnimento: vietato alle tracce dell'agente.
+pub const PS_LONG_MS: u32 = 800;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Channel {
+    Btn(Button),
+    Stick(StickSide),
+    Trig(TriggerSide),
+}
+
+impl Channel {
+    /// Nome del canale negli eventi (`btn:X`, `stick:L`, `trig:R2`).
+    pub fn name(self) -> String {
+        match self {
+            Channel::Btn(b) => format!("btn:{}", b.name()),
+            Channel::Stick(StickSide::L) => "stick:L".into(),
+            Channel::Stick(StickSide::R) => "stick:R".into(),
+            Channel::Trig(TriggerSide::L2) => "trig:L2".into(),
+            Channel::Trig(TriggerSide::R2) => "trig:R2".into(),
+        }
+    }
+}
+
+/// Stato del pad in unità del dispositivo: levette int16 (y verso il basso, come evdev),
+/// grilletti 0..255, un bit per tasto nell'ordine di `Button::ALL`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PadState {
+    pub buttons: u16,
+    pub lx: i16,
+    pub ly: i16,
+    pub rx: i16,
+    pub ry: i16,
+    pub l2: u8,
+    pub r2: u8,
+}
+
+impl PadState {
+    pub fn pressed(&self, b: Button) -> bool {
+        self.buttons & bit(b) != 0
+    }
+}
+
+fn bit(b: Button) -> u16 {
+    1 << Button::ALL.iter().position(|x| *x == b).unwrap()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Shape {
+    On,
+    Level(f64),
+    Hold { angle: f64, intensity: f64 },
+    Arc { from: f64, delta: f64, intensity: f64 },
+    Ramp { angle: f64, from: f64, to: f64 },
+    Circle { intensity: f64, sign: f64 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Segment {
+    channel: Channel,
+    start: u64,
+    end: u64,
+    shape: Shape,
+}
+
+impl Segment {
+    fn active(&self, now: u64) -> bool {
+        self.start <= now && now < self.end
+    }
+
+    /// Valore polare (angolo in gradi, intensità) per le levette.
+    fn polar(&self, now: u64) -> (f64, f64) {
+        let f = (now - self.start) as f64 / (self.end - self.start) as f64;
+        match self.shape {
+            Shape::Hold { angle, intensity } => (angle, intensity),
+            Shape::Arc { from, delta, intensity } => (from + delta * f, intensity),
+            Shape::Ramp { angle, from, to } => (angle, from + (to - from) * f),
+            Shape::Circle { intensity, sign } => (sign * 360.0 * f, intensity),
+            Shape::On | Shape::Level(_) => (0.0, 0.0),
+        }
+    }
+}
+
+/// Bussola (0 = su, 90 = destra) → int16 con y verso il basso. Intensità logica lineare: la
+/// calibrazione per gioco arriverà sopra (ARCHITETTURA §4.1).
+pub fn polar_to_axes(angle_deg: f64, intensity: f64) -> (i16, i16) {
+    let r = angle_deg.to_radians();
+    let x = (r.sin() * intensity * 32767.0).round();
+    let y = (-r.cos() * intensity * 32767.0).round();
+    (x as i16, y as i16)
+}
+
+/// Albero LAN → segmenti con tempi relativi; restituisce anche la durata totale.
+fn compile(action: &Action, at: u64, out: &mut Vec<Segment>) -> Result<u64, String> {
+    let mut seg = |channel, len: u64, shape| {
+        out.push(Segment { channel, start: at, end: at + len, shape });
+        Ok(at + len)
+    };
+    match action {
+        Action::Press { button, hold_ms } => seg(Channel::Btn(*button), *hold_ms as u64, Shape::On),
+        Action::Trigger { side, value, ms } => seg(Channel::Trig(*side), *ms as u64, Shape::Level(*value)),
+        Action::Stick { stick, motion } => {
+            let ch = Channel::Stick(*stick);
+            match *motion {
+                Motion::Hold { angle, intensity, ms } => seg(ch, ms as u64, Shape::Hold { angle, intensity }),
+                Motion::Arc { from_angle, to_angle, intensity, ms } => {
+                    // Per la via più corta: 350>10 gira di 20°, non di 340°.
+                    let delta = (to_angle - from_angle + 540.0).rem_euclid(360.0) - 180.0;
+                    seg(ch, ms as u64, Shape::Arc { from: from_angle, delta, intensity })
+                }
+                Motion::Ramp { angle, from_intensity, to_intensity, ms } => {
+                    seg(ch, ms as u64, Shape::Ramp { angle, from: from_intensity, to: to_intensity })
+                }
+                Motion::Circle { intensity, ms, dir } => {
+                    let sign = if dir == CircleDir::Cw { 1.0 } else { -1.0 };
+                    seg(ch, ms as u64, Shape::Circle { intensity, sign })
+                }
+                Motion::Flick { angle } => seg(ch, FLICK_MS, Shape::Hold { angle, intensity: 1.0 }),
+            }
+        }
+        Action::Parallel { tracks } => {
+            let mut end = at;
+            for track in tracks {
+                end = end.max(compile(&track.action, at + track.at_ms as u64, out)?);
+            }
+            Ok(end)
+        }
+        Action::Sequence { steps } => {
+            let mut t = at;
+            for (i, step) in steps.iter().enumerate() {
+                if i > 0 {
+                    t += STEP_GAP_MS;
+                }
+                t = compile(step, t, out)?;
+            }
+            Ok(t)
+        }
+        Action::Wait { .. } => Err("`wait` richiede la percezione (F1.9): non ancora nel mixer".into()),
+    }
+}
+
+fn holds_ps_long(action: &Action) -> bool {
+    match action {
+        Action::Press { button: Button::PS, hold_ms } => *hold_ms >= PS_LONG_MS,
+        Action::Parallel { tracks } => tracks.iter().any(|t| holds_ps_long(&t.action)),
+        Action::Sequence { steps } => steps.iter().any(holds_ps_long),
+        _ => false,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rejection {
+    /// `None`: azione non eseguibile (errore del chiamante), non un intervento di sicurezza.
+    pub safety: Option<SafetyReason>,
+    pub detail: String,
+}
+
+struct Active {
+    id: String,
+    priority: Priority,
+    seq: u64,
+    channels: Vec<String>,
+    segments: Vec<Segment>,
+    /// Istante di `submit`, finché nessun tick l'ha ancora emessa.
+    pending: Option<u64>,
+}
+
+impl Active {
+    fn event(&self, channels: Vec<String>) -> ActionEvent {
+        ActionEvent { action_id: self.id.clone(), priority: self.priority, channels, by: None, lan: None }
+    }
+}
+
+#[derive(Default)]
+pub struct Mixer {
+    actions: Vec<Active>,
+    seq: u64,
+    recent: VecDeque<u64>,
+}
+
+impl Mixer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.actions.is_empty()
+    }
+
+    /// Accoda un'azione che parte al tick `now`; restituisce l'evento `action.started`.
+    pub fn submit(&mut self, id: &str, priority: Priority, action: &Action, lan: Option<&str>, now: u64) -> Result<EventKind, Rejection> {
+        let agent = priority > Priority::Owner;
+        if agent && holds_ps_long(action) {
+            return Err(Rejection { safety: Some(SafetyReason::ForbiddenInput), detail: format!("PS tenuto ≥ {PS_LONG_MS} ms (menu di spegnimento)") });
+        }
+        if agent {
+            while self.recent.front().is_some_and(|t| now >= t + 1000) {
+                self.recent.pop_front();
+            }
+            if self.recent.len() >= MAX_ACTIONS_PER_S {
+                return Err(Rejection { safety: Some(SafetyReason::RateLimit), detail: format!("più di {MAX_ACTIONS_PER_S} azioni al secondo") });
+            }
+        }
+        let mut segments = Vec::new();
+        compile(action, now, &mut segments).map_err(|detail| Rejection { safety: None, detail })?;
+        if agent {
+            self.recent.push_back(now);
+        }
+        let channels: Vec<String> = segments.iter().map(|s| s.channel).collect::<BTreeSet<_>>().into_iter().map(Channel::name).collect();
+        self.seq += 1;
+        let active = Active { id: id.to_string(), priority, seq: self.seq, channels: channels.clone(), segments, pending: Some(now) };
+        let mut started = active.event(channels);
+        started.lan = lan.map(str::to_string);
+        self.actions.push(active);
+        Ok(EventKind::ActionStarted(started))
+    }
+
+    pub fn cancel(&mut self, id: &str) -> Option<EventKind> {
+        let i = self.actions.iter().position(|a| a.id == id)?;
+        let a = self.actions.remove(i);
+        Some(EventKind::ActionCancelled(a.event(a.channels.clone())))
+    }
+
+    /// `ludus stop`: annulla tutto; il tick successivo dà il pad a riposo.
+    pub fn stop(&mut self) -> Vec<EventKind> {
+        self.actions.drain(..).map(|a| EventKind::ActionCancelled(a.event(a.channels.clone()))).collect()
+    }
+
+    /// Stato del pad al tick `now` e gli eventi che ne nascono.
+    pub fn tick(&mut self, now: u64) -> (PadState, Vec<EventKind>) {
+        let mut events = Vec::new();
+
+        // L'azione parte dal primo tick che la emette, non dal comando: se quel tick arriva in
+        // ritardo, la pressione sul pad durerebbe meno del chiesto.
+        for a in &mut self.actions {
+            if let Some(at) = a.pending.take() {
+                let d = now.saturating_sub(at);
+                for s in &mut a.segments {
+                    s.start += d;
+                    s.end += d;
+                }
+            }
+        }
+
+        // Per ogni canale, l'azione vincente fra quelle con un segmento attivo adesso.
+        let mut winners: BTreeMap<Channel, (Priority, std::cmp::Reverse<u64>, usize)> = BTreeMap::new();
+        for (i, a) in self.actions.iter().enumerate() {
+            for s in a.segments.iter().filter(|s| s.active(now)) {
+                let key = (a.priority, std::cmp::Reverse(a.seq), i);
+                winners.entry(s.channel).and_modify(|w| *w = (*w).min(key)).or_insert(key);
+            }
+        }
+        for i in 0..self.actions.len() {
+            let mut lost: BTreeMap<Priority, Vec<String>> = BTreeMap::new();
+            let a = &mut self.actions[i];
+            a.segments.retain(|s| {
+                if !s.active(now) {
+                    return true;
+                }
+                let (p, _, w) = winners[&s.channel];
+                if w == i {
+                    return true;
+                }
+                lost.entry(p).or_default().push(s.channel.name());
+                false
+            });
+            for (by, channels) in lost {
+                let mut e = a.event(channels);
+                e.by = Some(by);
+                events.push(EventKind::ActionPreempted(e));
+            }
+        }
+
+        let mut state = PadState::default();
+        for (channel, (_, _, i)) in &winners {
+            let s = self.actions[*i].segments.iter().find(|s| s.channel == *channel && s.active(now)).unwrap();
+            match (*channel, &s.shape) {
+                (Channel::Btn(b), _) => state.buttons |= bit(b),
+                (Channel::Trig(side), Shape::Level(v)) => {
+                    let v = (v * 255.0).round() as u8;
+                    if side == TriggerSide::L2 { state.l2 = v } else { state.r2 = v }
+                }
+                (Channel::Stick(side), _) => {
+                    let (angle, intensity) = s.polar(now);
+                    let (x, y) = polar_to_axes(angle, intensity);
+                    if side == StickSide::L { (state.lx, state.ly) = (x, y) } else { (state.rx, state.ry) = (x, y) }
+                }
+                (Channel::Trig(_), _) => unreachable!("i grilletti hanno solo Level"),
+            }
+        }
+
+        self.actions.retain_mut(|a| {
+            a.segments.retain(|s| s.end > now + TICK_MS);
+            if a.segments.is_empty() {
+                events.push(EventKind::ActionDone(a.event(Vec::new())));
+                false
+            } else {
+                true
+            }
+        });
+        (state, events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ludus_proto::lan::parse;
+
+    fn run(m: &mut Mixer, from: u64, to: u64) -> Vec<(u64, PadState, Vec<EventKind>)> {
+        (from..to).step_by(TICK_MS as usize).map(|t| { let (s, e) = m.tick(t); (t, s, e) }).collect()
+    }
+
+    fn submit(m: &mut Mixer, id: &str, p: Priority, lan: &str, now: u64) -> Result<EventKind, Rejection> {
+        m.submit(id, p, &parse(lan).unwrap(), Some(lan), now)
+    }
+
+    #[test]
+    fn press_lasts_hold_ms_then_done() {
+        let mut m = Mixer::new();
+        let started = submit(&mut m, "a1", Priority::Plan, "X", 0).unwrap();
+        assert!(matches!(&started, EventKind::ActionStarted(e) if e.channels == ["btn:X"] && e.lan.as_deref() == Some("X")));
+        let ticks = run(&mut m, 0, 200);
+        let pressed: Vec<u64> = ticks.iter().filter(|(_, s, _)| s.pressed(Button::X)).map(|(t, _, _)| *t).collect();
+        assert_eq!(pressed, (0..80).step_by(8).collect::<Vec<_>>());
+        let done: Vec<u64> = ticks.iter().filter(|(_, _, e)| e.iter().any(|e| matches!(e, EventKind::ActionDone(_)))).map(|(t, _, _)| *t).collect();
+        assert_eq!(done, vec![72], "done sull'ultimo tick premuto");
+        assert!(m.is_idle());
+    }
+
+    #[test]
+    fn late_first_tick_does_not_shorten_the_press() {
+        let mut m = Mixer::new();
+        submit(&mut m, "a1", Priority::Plan, "X:200", 0).unwrap();
+        let ticks = run(&mut m, 7, 400);
+        let pressed: Vec<u64> = ticks.iter().filter(|(_, s, _)| s.pressed(Button::X)).map(|(t, _, _)| *t).collect();
+        assert_eq!((pressed[0], pressed.last().copied()), (7, Some(199)));
+        let released = ticks.iter().find(|(t, s, _)| *t > 7 && !s.pressed(Button::X)).unwrap().0;
+        assert_eq!(released - 7, 200);
+    }
+
+    #[test]
+    fn sequence_releases_between_steps() {
+        let mut m = Mixer::new();
+        submit(&mut m, "a1", Priority::Plan, "X\nX", 0).unwrap();
+        let ticks = run(&mut m, 0, 300);
+        let edges = ticks.windows(2).filter(|w| !w[0].1.pressed(Button::X) && w[1].1.pressed(Button::X)).count();
+        assert_eq!(edges, 1, "due fronti di salita: il primo al tick 0, il secondo dopo la pausa");
+        assert!(ticks[0].1.pressed(Button::X));
+    }
+
+    #[test]
+    fn higher_priority_preempts_only_the_contested_channel() {
+        let mut m = Mixer::new();
+        submit(&mut m, "plan", Priority::Plan, "[ L 90 1 2000 ; +0 X:1000 ]", 0).unwrap();
+        submit(&mut m, "reflex", Priority::Reflex, "X:100", 100).unwrap();
+        let (state, events) = m.tick(104);
+        assert!(state.pressed(Button::X));
+        assert_eq!(state.lx, 32767, "la levetta resta al piano");
+        let pre = events.iter().find_map(|e| match e { EventKind::ActionPreempted(a) => Some(a), _ => None }).unwrap();
+        assert_eq!((pre.action_id.as_str(), pre.channels.as_slice(), pre.by), ("plan", ["btn:X".to_string()].as_slice(), Some(Priority::Reflex)));
+        // Il riflesso finisce: ✕ non torna al piano, che l'ha perso.
+        let (state, _) = m.tick(400);
+        assert!(!state.pressed(Button::X));
+        assert_eq!(state.lx, 32767);
+    }
+
+    #[test]
+    fn same_priority_newest_wins() {
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, "L 0 1 1000", 0).unwrap();
+        submit(&mut m, "b", Priority::Plan, "L 180 1 1000", 8).unwrap();
+        let (state, _) = m.tick(16);
+        assert_eq!(state.ly, 32767, "180° = giù = y positiva");
+    }
+
+    #[test]
+    fn stick_shapes() {
+        assert_eq!(polar_to_axes(0.0, 1.0), (0, -32767));
+        assert_eq!(polar_to_axes(90.0, 0.5), (16384, 0));
+        let mut m = Mixer::new();
+        submit(&mut m, "arc", Priority::Plan, "L 350>10 1 400", 0).unwrap();
+        m.tick(0);
+        let (s, _) = m.tick(200);
+        assert_eq!((s.lx, s.ly), (0, -32767), "a metà dell'arco corto 350→10 si passa da 0°");
+        submit(&mut m, "ramp", Priority::Plan, "R 90 0>1 400", 200).unwrap();
+        m.tick(200);
+        let (s, _) = m.tick(400);
+        assert_eq!(s.rx, 16384);
+    }
+
+    #[test]
+    fn trigger_and_flick() {
+        let mut m = Mixer::new();
+        submit(&mut m, "t", Priority::Plan, "[ R2 1 100 ; R flick 270 ]", 0).unwrap();
+        let (s, _) = m.tick(0);
+        assert_eq!((s.r2, s.rx), (255, -32767));
+        let (s, _) = m.tick(64);
+        assert_eq!((s.r2, s.rx), (255, 0), "il flick è tornato al centro");
+    }
+
+    #[test]
+    fn stop_cancels_everything_in_one_tick() {
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, "L 90 1 5000", 0).unwrap();
+        submit(&mut m, "b", Priority::Skill, "X:5000", 0).unwrap();
+        m.tick(0);
+        let ev = m.stop();
+        assert_eq!(ev.len(), 2);
+        assert!(ev.iter().all(|e| matches!(e, EventKind::ActionCancelled(_))));
+        assert_eq!(m.tick(8).0, PadState::default());
+    }
+
+    #[test]
+    fn rate_limit_and_forbidden_ps() {
+        let mut m = Mixer::new();
+        for i in 0..MAX_ACTIONS_PER_S {
+            submit(&mut m, &format!("a{i}"), Priority::Plan, "X", i as u64).unwrap();
+        }
+        let r = submit(&mut m, "troppo", Priority::Plan, "X", 500).unwrap_err();
+        assert_eq!(r.safety, Some(SafetyReason::RateLimit));
+        assert!(submit(&mut m, "owner", Priority::Owner, "X", 500).is_ok(), "il proprietario non ha tetto");
+        assert!(submit(&mut m, "dopo", Priority::Plan, "X", 1001).is_ok(), "la finestra scorre");
+        let r = submit(&mut m, "ps", Priority::Plan, "PS:1000", 2000).unwrap_err();
+        assert_eq!(r.safety, Some(SafetyReason::ForbiddenInput));
+        assert!(submit(&mut m, "ps", Priority::Plan, "PS", 2000).is_ok(), "PS breve va bene");
+    }
+
+    #[test]
+    fn wait_is_rejected_without_safety() {
+        let r = submit(&mut Mixer::new(), "w", Priority::Plan, "wait screen=ps5.home 100", 0).unwrap_err();
+        assert_eq!(r.safety, None);
+    }
+}

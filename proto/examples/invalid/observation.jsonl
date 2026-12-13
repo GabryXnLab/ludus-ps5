@@ -1,0 +1,5 @@
+{"why": "manca scr", "doc": {"t": 1}}
+{"why": "elemento senza numero", "doc": {"t": 1, "scr": null, "el": [{"text": "Store"}]}}
+{"why": "evento non valido dentro ev", "doc": {"t": 1, "scr": null, "ev": [{"t": 1, "type": "boom"}]}}
+{"why": "esito sconosciuto", "doc": {"t": 1, "scr": null, "last": {"act": "X", "result": "maybe"}}}
+{"why": "box con 3 numeri", "doc": {"t": 1, "scr": null, "el": [{"n": 1, "text": "a", "box": [1, 2, 3]}]}}

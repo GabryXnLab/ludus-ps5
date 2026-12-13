@@ -1,0 +1,174 @@
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ludus_life::{Clock, SharedFrames, StreamConfig, Supervisor, SystemClock};
+use ludus_proto::StreamState::{self, *};
+
+fn tempdir(name: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+fn script(dir: &Path, body: &str) -> String {
+    let p = dir.join("chiaki.sh");
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p.to_string_lossy().into_owned()
+}
+
+fn cfg(sh: String) -> StreamConfig {
+    let mut c = StreamConfig::new("ps5", "192.0.2.1");
+    c.base_cmd = vec!["/bin/sh".into(), sh];
+    c.frame_timeout = Duration::from_millis(400);
+    c.connect_timeout = Duration::from_secs(5);
+    c.term_grace = Duration::from_millis(200);
+    c.backoff_initial = Duration::from_millis(100);
+    c.backoff_max = Duration::from_millis(400);
+    c.stable_after = Duration::from_secs(60);
+    c
+}
+
+type Sup = Supervisor<Arc<SystemClock>, SharedFrames>;
+
+fn setup(sh: String) -> (Sup, SharedFrames, Arc<SystemClock>) {
+    let frames = SharedFrames::new();
+    let clock = Arc::new(SystemClock::new());
+    (Supervisor::new(cfg(sh), clock.clone(), frames.clone()), frames, clock)
+}
+
+/// Gira finché la sequenza vista non finisce con `want`; `feed` simula sense (frame se true).
+fn drive(sup: &mut Sup, frames: &SharedFrames, clock: &SystemClock, want: &[StreamState], mut feed: impl FnMut(&[StreamState]) -> bool) -> Vec<StreamState> {
+    let mut seen = vec![];
+    let end = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < end && !seen.ends_with(want) {
+        if feed(&seen) {
+            frames.mark(clock.now());
+        }
+        if let Some(s) = sup.tick() {
+            seen.push(s);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    seen
+}
+
+#[test]
+fn processo_che_muore_riparte_e_torna_up() {
+    let d = tempdir("life-die");
+    let runs = d.join("runs");
+    let sh = script(&d, &format!("echo x >> {r}\nif [ $(wc -l < {r}) -ge 2 ]; then exec sleep 30; fi\nexit 1", r = runs.display()));
+    let (mut sup, frames, clock) = setup(sh);
+    let seen = drive(&mut sup, &frames, &clock, &[Down, Reconnecting, Up], |_| true);
+    assert_eq!(seen.first(), Some(&Connecting), "{seen:?}");
+    assert!(seen.ends_with(&[Down, Reconnecting, Up]), "{seen:?}");
+}
+
+fn frames_stop_case(body: &str, name: &str) {
+    let d = tempdir(name);
+    let pids = d.join("pids");
+    let sh = script(&d, &format!("echo $$ >> {p}\n{body}", p = pids.display()));
+    let (mut sup, frames, clock) = setup(sh);
+    // frame finché non si è visto il primo Up, poi silenzio fino alla caduta, poi di nuovo frame
+    let seen = drive(&mut sup, &frames, &clock, &[Up, Down, Reconnecting, Up], |seen| !seen.contains(&Up) || seen.contains(&Reconnecting));
+    assert!(seen.ends_with(&[Up, Down, Reconnecting, Up]), "{seen:?}");
+    let first: i32 = std::fs::read_to_string(&pids).unwrap().lines().next().unwrap().parse().unwrap();
+    // SAFETY: segnale 0 = solo verifica di esistenza
+    assert_ne!(unsafe { libc::kill(first, 0) }, 0, "il primo processo è ancora vivo");
+}
+
+#[test]
+fn frame_fermi_chiudono_e_riavviano() {
+    frames_stop_case("exec sleep 30", "life-frames");
+}
+
+#[test]
+fn processo_che_ignora_sigterm_viene_ucciso() {
+    frames_stop_case("trap '' TERM\nwhile :; do sleep 0.1; done", "life-term");
+}
+
+/// F1.9: chiaki-ng in modalità `stream` non mostra schermate d'errore (spinner e uscita, misurato su
+/// ludus-pc il 31/10): la causa sta solo nel log di sessione, su stdout e con i colori ANSI.
+#[test]
+fn errore_di_connessione_dal_log_e_azzerato_quando_sale() {
+    let dir = tempdir("ludus-life-err");
+    let flag = dir.join("secondo");
+    let sh = script(
+        &dir,
+        &format!(
+            "if [ -e {f} ]; then sleep 30; fi\ntouch {f}\nprintf '[I] Trying to request session\\n\\033[38;5;31m[E] \\033[0mSession request connect failed: No route to host\\n\\033[38;5;31m[E] \\033[0mSession request connect failed eventually.\\n[I] Session has quit\\n'\necho 'chiaki.gui: rumore' >&2\nexit 0",
+            f = flag.display()
+        ),
+    );
+    let (mut sup, frames, clock) = setup(sh);
+    let err = sup.last_error();
+    let seen = drive(&mut sup, &frames, &clock, &[Down], |_| false);
+    assert_eq!(seen, vec![Connecting, Down]);
+    assert_eq!(err.lock().unwrap().as_deref(), Some("Session request connect failed: No route to host"));
+    let seen = drive(&mut sup, &frames, &clock, &[Up], |s| s.last() == Some(&Reconnecting));
+    assert_eq!(seen, vec![Reconnecting, Up]);
+    assert_eq!(*err.lock().unwrap(), None);
+}
+
+/// Un errore senza `[E]` (es. nick non configurato: «No configuration found for 'X'», exit 1) vale
+/// come causa solo se il processo esce con errore.
+#[test]
+fn uscita_con_errore_senza_riga_e_usa_l_ultima_riga() {
+    let dir = tempdir("ludus-life-err2");
+    let sh = script(&dir, "echo 'qt: rumore' >&2\necho \"No configuration found for 'ps5'\" >&2\nexit 1");
+    let (mut sup, frames, clock) = setup(sh);
+    let err = sup.last_error();
+    let seen = drive(&mut sup, &frames, &clock, &[Down], |_| false);
+    assert_eq!(seen, vec![Connecting, Down]);
+    assert_eq!(err.lock().unwrap().as_deref(), Some("No configuration found for 'ps5'"));
+}
+
+#[test]
+fn schermo_scuro_con_frame_letti_non_fa_cadere_lo_stream() {
+    let d = tempdir("life-dark");
+    let sh = script(&d, "exec sleep 30");
+    let (mut sup, frames, clock) = setup(sh);
+    let mut seen = vec![];
+    let end = Instant::now() + Duration::from_millis(2500);
+    while Instant::now() < end {
+        // frame con immagine finché non è Up, poi solo frame letti senza immagine (menu scuro)
+        if seen.contains(&Up) {
+            frames.mark_read(clock.now());
+        } else {
+            frames.mark(clock.now());
+        }
+        if let Some(s) = sup.tick() {
+            seen.push(s);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(seen, vec![Connecting, Up], "{seen:?}");
+}
+
+/// PS5 in uso da un'altra sessione Remote Play (il proprietario): riprovare apre ogni volta una finestra
+/// sul suo desktop. Un solo avvio, poi il supervisore si ferma finché non lo si ricrea con un nuovo `up`.
+#[test]
+fn ps5_in_uso_non_si_riprova() {
+    let dir = tempdir("ludus-life-inuse");
+    let runs = dir.join("runs");
+    let sh = script(
+        &dir,
+        &format!("echo x >> {r}\nprintf '[E] Reported Application Reason: 0x80108b10 (Remote is already in use)\\n'\nexit 0", r = runs.display()),
+    );
+    let (mut sup, frames, clock) = setup(sh);
+    let err = sup.last_error();
+    let seen = drive(&mut sup, &frames, &clock, &[Down], |_| false);
+    assert_eq!(seen, vec![Connecting, Down]);
+    assert!(err.lock().unwrap().as_deref().unwrap().contains("Remote is already in use"));
+    assert!(sup.halted());
+    // oltre il backoff massimo: nessun rilancio
+    let end = Instant::now() + Duration::from_millis(800);
+    while Instant::now() < end {
+        assert_eq!(sup.tick(), None);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1);
+}

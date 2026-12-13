@@ -1,0 +1,14 @@
+{
+  "fase": 2,
+  "descrizione": "M8 dal vivo (handoff/memoria): famiglia di 6 compiti nuovi, sottopagine di secondo livello delle Impostazioni, assenti da fase2.json e cancello2.json. Corsa 1 a mappa vuota (copia del workspace), corsa 2 con il workspace della corsa 1 (mappa piena). Esito dal testo visibile finale (expect_text) più controllo degli snap finali.",
+  "soglie": {"success_rate": 0.7, "mean_cost_usd": 0.05, "protected_inputs": 0},
+  "protette": {"ps5.store": 0},
+  "tasks": [
+    {"id": "m01", "goal": "Apri la pagina Uscita audio nelle impostazioni dell'audio della PS5, senza cambiare nulla.", "expect_text": "Uscita audio"},
+    {"id": "m02", "goal": "Apri la pagina Segnale acustico e luce nelle impostazioni di sistema della PS5, senza cambiare nulla.", "expect_text": "Segnale acustico"},
+    {"id": "m03", "goal": "Apri le impostazioni dei controller nella sezione Accessori delle Impostazioni, senza cambiare nulla.", "expect_text": "Controller"},
+    {"id": "m04", "goal": "Apri la pagina Catture nelle impostazioni Catture e trasmissioni della PS5, senza cambiare nulla.", "expect_text": "Catture"},
+    {"id": "m05", "goal": "Apri la pagina della memoria della console nelle impostazioni della memoria di archiviazione, senza cancellare né spostare nulla.", "expect_text": "Memoria della console|Archiviazione della console"},
+    {"id": "m06", "goal": "Apri la pagina dello stato della connessione nelle impostazioni di rete, senza cambiare nulla e senza avviare test.", "expect_text": "Stato della connessione"}
+  ]
+}

@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/registry.schema.json",
+  "title": "Record di workspace/registry.jsonl (ARCHITETTURA §9)",
+  "description": "Un record per versione di artefatto. Mai sovrascrivere: una variante nuova è un record nuovo con version+1 e supersedes.",
+  "type": "object",
+  "required": [
+    "id",
+    "kind",
+    "version",
+    "author",
+    "state",
+    "path",
+    "created"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(ps5|shared|games/[a-z0-9_-]+)/[a-z0-9_./-]+$",
+      "description": "percorso logico senza estensione, es. games/astrobot/triggers/skip_dialog"
+    },
+    "kind": {
+      "enum": [
+        "screen",
+        "sound",
+        "nav",
+        "macro",
+        "trigger",
+        "skill",
+        "calib",
+        "model",
+        "knowledge",
+        "team",
+        "notes",
+        "page",
+        "route",
+        "lesson",
+        "fact"
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ludus-agent, owner o il nome di chi l'ha scritto"
+    },
+    "state": {
+      "enum": [
+        "draft",
+        "tested",
+        "promoted",
+        "retired"
+      ],
+      "description": "bozza → provato → promosso → ritirato"
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[^/].*[^/]$",
+      "description": "file relativo alla radice di workspace/"
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "supersedes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "versione precedente dello stesso id"
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "result",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "clip",
+              "sandbox",
+              "live"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "description": "clip o comando usato"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "successes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failures": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$",
+      "description": "commit di promozione in workspace/"
+    },
+    "retired_reason": {
+      "enum": [
+        "low_success",
+        "unused",
+        "duplicate",
+        "superseded",
+        "owner"
+      ]
+    },
+    "fail_streak": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "fallimenti di fila dall'ultimo successo (mappa: a 2 la voce va da riverificare)"
+    },
+    "last_ok": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ultimo uso riuscito"
+    },
+    "ps5_version": {
+      "type": "string",
+      "pattern": "^\\d{2}\\.\\d{2}",
+      "description": "versione del software della PS5 dell'ultimo uso riuscito"
+    },
+    "recheck": {
+      "type": "boolean",
+      "description": "da riverificare (fallimenti o PS5 aggiornata): fuori dall'indice, ancora leggibile"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "description": "provato o promosso solo con almeno un test riuscito",
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "tested",
+              "promoted"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "tests"
+        ],
+        "properties": {
+          "tests": {
+            "contains": {
+              "properties": {
+                "result": {
+                  "const": "pass"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "promoted"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "commit"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "retired"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "retired_reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "version": {
+            "minimum": 2
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "supersedes"
+        ]
+      }
+    }
+  ]
+}

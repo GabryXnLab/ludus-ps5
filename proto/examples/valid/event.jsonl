@@ -1,0 +1,19 @@
+{"t": 12.5, "type": "action.started", "action_id": "a17", "priority": "plan", "channels": ["stick:L", "btn:X"], "lan": "[ L 90 1 2000 ; +500 X ]"}
+{"t": 13.0, "type": "action.preempted", "action_id": "a17", "priority": "plan", "channels": ["btn:X"], "by": "reflex"}
+{"t": 14.6, "type": "action.done", "action_id": "a18", "priority": "reflex"}
+{"t": 20.1, "type": "goal.progress", "goal_id": "g3", "d": 140.5}
+{"t": 22.9, "type": "goal.failed", "goal_id": "g3", "reason": "stuck", "wake_agent": true}
+{"t": 30.0, "type": "screen.changed", "screen": "ps5.home", "conf": 0.97, "prev": "ps5.store.product"}
+{"t": 31.2, "type": "unknown_screen", "best": "ps5.settings", "conf": 0.41, "wake_agent": true}
+{"t": 40.0, "type": "reflex.fired", "rule": "skip_dialog", "count": 3}
+{"t": 41.0, "type": "rule_suspended", "rule": "skip_dialog", "reason": "max_fires", "wake_agent": true}
+{"t": 42.0, "type": "audio", "label": "notify", "conf": 0.9}
+{"t": 43.0, "type": "notif", "text": "Download completato"}
+{"t": 50.0, "type": "owner_input", "state": "active"}
+{"t": 51.0, "type": "safety", "reason": "forbidden_input", "detail": "X su ps5.store.confirm_purchase"}
+{"t": 60.0, "type": "stream", "state": "reconnecting"}
+{"t": 61.0, "type": "action.effect", "action_id": "a7", "effect": "focus", "frac": 0.006, "to": [198, 252, 884, 70], "from": [752, 186, 330, 68], "settled": true}
+{"t": 62.0, "type": "action.effect", "action_id": "a8", "effect": "none", "frac": 0.0, "settled": true}
+{"t": 50.2, "type": "reflex.fired", "rule": "zzz.dodge", "lat_ms": 92.5, "shadow": true}
+{"t": 51.0, "type": "safety", "reason": "owner", "detail": "act rifiutato: modalità demo"}
+{"t": 51.4, "type": "action.done", "action_id": "o12", "priority": "owner"}

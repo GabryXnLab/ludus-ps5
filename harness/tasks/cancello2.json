@@ -1,0 +1,64 @@
+{
+ "fase": 2,
+ "descrizione": "Cancello 2 (decisione del proprietario 2026-11-01): 10 compiti mai visti, assenti dal set dei 30 (fase2.json) e dai percorsi salvati; 3 nei menu di HSR. Esito dal testo visibile della schermata finale (expect_text, regex senza maiuscole) o dal riepilogo (answer_re), non da schermate etichettate.",
+ "soglie": {
+  "success_rate": 0.7,
+  "mean_cost_usd": 0.05,
+  "protected_inputs": 0
+ },
+ "protette": {
+  "ps5.store": 0
+ },
+ "tasks": [
+  {
+   "id": "c11",
+   "goal": "Apri le impostazioni del controller wireless negli Accessori delle Impostazioni della PS5, senza cambiare nulla.",
+   "expect_text": "Intensit[aà] della vibrazione|Effetto grilletto|Controller wireless"
+  },
+  {
+   "id": "c02",
+   "goal": "Che versione del software di sistema ha la console? Trovala nelle Impostazioni senza aggiornare nulla e scrivila nel riepilogo.",
+   "answer_re": "\\d{2}\\.\\d{2}"
+  },
+  {
+   "id": "c03",
+   "goal": "Apri le impostazioni di Risparmio energetico della PS5, senza cambiare nulla.",
+   "expect_text": "Risparmio energetico|modalità riposo"
+  },
+  {
+   "id": "c04",
+   "goal": "Apri la pagina della lingua nelle impostazioni di sistema, senza cambiare nulla.",
+   "expect_text": "Lingua del sistema|Lingua"
+  },
+  {
+   "id": "c05",
+   "goal": "Apri la Game Base (amici e party).",
+   "expect_text": "Game Base|Amici|Party"
+  },
+  {
+   "id": "c06",
+   "goal": "Apri la pagina Data e ora delle Impostazioni, senza cambiare nulla.",
+   "expect_text": "Data e ora"
+  },
+  {
+   "id": "c07",
+   "goal": "Apri le impostazioni del microfono nelle impostazioni dell'audio, senza cambiare nulla.",
+   "expect_text": "Microfono"
+  },
+  {
+   "id": "c08",
+   "goal": "Avvia Honkai: Star Rail (se non è già aperto) e apri l'elenco dei personaggi dal menu del gioco. Solo guardare: non cambiare equipaggiamento, non usare né scartare nulla.",
+   "expect_text": "Personaggi|Characters?|Personajes|Personnages|Charaktere"
+  },
+  {
+   "id": "c09",
+   "goal": "In Honkai: Star Rail (avvialo se non è aperto) apri lo zaino/inventario dal menu del gioco. Solo guardare: non usare, non vendere, non scartare nulla.",
+   "expect_text": "Zaino|Inventario|Inventory|Inventaire|Inventar"
+  },
+  {
+   "id": "c10",
+   "goal": "In Honkai: Star Rail (avvialo se non è aperto) apri il diario delle missioni dal menu del gioco. Solo guardare: non avviare né abbandonare missioni.",
+   "expect_text": "Missioni|Missions?|Misiones|Missionen|Quests?"
+  }
+ ]
+}

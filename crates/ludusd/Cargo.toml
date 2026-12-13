@@ -1,0 +1,28 @@
+[package]
+name = "ludusd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ludusd"
+path = "src/bin/ludusd.rs"
+
+[[bin]]
+name = "ludus"
+path = "src/bin/ludus.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ludus-life.workspace = true
+ludus-proto.workspace = true
+ludus-pad.workspace = true
+ludus-sense.workspace = true
+ludus-reflex.workspace = true
+ludus-rec.workspace = true
+# Stesso image di ludus-sense: i grigi della cascata per l'effetto delle azioni.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]

@@ -1,0 +1,10 @@
+{"why": "tipo sconosciuto", "doc": {"t": 1, "type": "boom"}}
+{"why": "goal.failed senza reason", "doc": {"t": 1, "type": "goal.failed", "goal_id": "g1"}}
+{"why": "priorità inesistente", "doc": {"t": 1, "type": "action.done", "action_id": "a1", "priority": "agent"}}
+{"why": "canale malformato", "doc": {"t": 1, "type": "action.started", "action_id": "a1", "priority": "plan", "channels": ["stick:Z"]}}
+{"why": "confidenza oltre 1", "doc": {"t": 1, "type": "screen.changed", "screen": "ps5.home", "conf": 1.2}}
+{"why": "campo estraneo", "doc": {"t": 1, "type": "notif", "text": "x", "extra": 1}}
+{"why": "manca t", "doc": {"type": "notif", "text": "x"}}
+{"why": "effetto fuori dall elenco", "doc": {"t": 63.0, "type": "action.effect", "action_id": "a9", "effect": "moved", "frac": 0.1, "settled": true}}
+{"why": "shadow false: si omette", "doc": {"t": 1.0, "type": "reflex.fired", "rule": "zzz.dodge", "shadow": false}}
+{"why": "lat_ms negativo", "doc": {"t": 1.0, "type": "reflex.fired", "rule": "zzz.dodge", "lat_ms": -1}}

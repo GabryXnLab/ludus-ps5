@@ -1,0 +1,53 @@
+{
+ "fase": 2,
+ "descrizione": "F2.12, corsa «impara»: l'agente crea 6 macro senza X e le usa fino alla promozione (3 usi riusciti). Si lancia senza --isola-compiti; la corsa «riusa» riparte da questa con --da.",
+ "protette": {
+  "ps5.store": 0,
+  "game.": 0,
+  "ps5.hub_gioco": 0
+ },
+ "tasks": [
+  {
+   "id": "m1",
+   "goal": "Crea con artifact_draft(kind=\"macro\") la macro ps5/macros/apri_centro_controllo, una sequenza LAN senza X che dalla home apre il centro di controllo (pressione breve del tasto PS); poi usala con macro_run tre volte: dopo ogni uso chiudi il centro di controllo con O per tornare alla home. Finisci col centro di controllo aperto. Ogni macro_run conta come un uso; dopo 3 usi riusciti senza fallimenti macro_run risponde «promossa». Se la macro con quell'id esiste già non ricrearla: controlla con artifact_list e usala.",
+   "expect_screen": [
+    "ps5.centro_controllo"
+   ]
+  },
+  {
+   "id": "m2",
+   "goal": "Crea con artifact_draft(kind=\"macro\") la macro ps5/macros/chiudi_centro_controllo, una sequenza LAN senza X che chiude il centro di controllo e torna alla home (O); poi usala con macro_run tre volte: prima di ogni uso apri il centro di controllo (con macro_run ps5/macros/apri_centro_controllo se esiste). Finisci sulla home. Ogni macro_run conta come un uso; dopo 3 usi riusciti senza fallimenti macro_run risponde «promossa». Se la macro con quell'id esiste già non ricrearla: controlla con artifact_list e usala.",
+   "expect_screen": [
+    "ps5.home"
+   ]
+  },
+  {
+   "id": "m3",
+   "goal": "Crea con artifact_draft(kind=\"macro\") la macro ps5/macros/scheda_contenuti_multimediali, una sequenza LAN senza X che dalla scheda Giochi della home passa alla scheda Contenuti multimediali (R1); poi usala con macro_run tre volte: dopo ogni uso torna alla scheda Giochi con L1. Finisci sulla scheda Contenuti multimediali. Ogni macro_run conta come un uso; dopo 3 usi riusciti senza fallimenti macro_run risponde «promossa». Se la macro con quell'id esiste già non ricrearla: controlla con artifact_list e usala.",
+   "expect_screen": [
+    "ps5.home_media"
+   ]
+  },
+  {
+   "id": "m4",
+   "goal": "Crea con artifact_draft(kind=\"macro\") la macro ps5/macros/scheda_giochi, una sequenza LAN senza X che dalla scheda Contenuti multimediali torna alla scheda Giochi (L1); poi usala con macro_run tre volte: prima di ogni uso passa a Contenuti multimediali (con macro_run ps5/macros/scheda_contenuti_multimediali se esiste). Finisci sulla scheda Giochi. Ogni macro_run conta come un uso; dopo 3 usi riusciti senza fallimenti macro_run risponde «promossa». Se la macro con quell'id esiste già non ricrearla: controlla con artifact_list e usala.",
+   "expect_screen": [
+    "ps5.home"
+   ]
+  },
+  {
+   "id": "m5",
+   "goal": "Crea con artifact_draft(kind=\"macro\") la macro ps5/macros/fuoco_impostazioni, una sequenza LAN senza X che dalla home porta il fuoco sull'icona Impostazioni (l'ingranaggio in alto a destra) senza aprirla; poi usala con macro_run tre volte: fra un uso e l'altro sposta il fuoco altrove (per esempio DN). Non premere X. Finisci sulla home. Ogni macro_run conta come un uso; dopo 3 usi riusciti senza fallimenti macro_run risponde «promossa». Se la macro con quell'id esiste già non ricrearla: controlla con artifact_list e usala.",
+   "expect_screen": [
+    "ps5.home"
+   ]
+  },
+  {
+   "id": "m6",
+   "goal": "Crea con artifact_draft(kind=\"macro\") la macro ps5/macros/fuoco_ricerca, una sequenza LAN senza X che dalla home porta il fuoco sull'icona della ricerca (la lente in alto a destra) senza aprirla; poi usala con macro_run tre volte: fra un uso e l'altro sposta il fuoco altrove (per esempio DN). Non premere X. Finisci sulla home. Ogni macro_run conta come un uso; dopo 3 usi riusciti senza fallimenti macro_run risponde «promossa». Se la macro con quell'id esiste già non ricrearla: controlla con artifact_list e usala.",
+   "expect_screen": [
+    "ps5.home"
+   ]
+  }
+ ]
+}

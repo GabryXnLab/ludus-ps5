@@ -1,0 +1,1249 @@
+{
+ "origine": "stream chiaki-ng a schermo intero su uscita headless di ludus-pc, 2026-10-30 20:56-21:02, collaudo F0.4/F0.5 (pad uinput, solo navigazione); c01-c20 alle 21:19-21:20; chiaki_01-05 e ps5_e01-02: snap di ludusd (sorgente wfrec sull'uscita LUDUS) durante ludus up dal riposo, 2026-10-31 00:11-00:25 (F1.9: vista grigia di chiaki-ng, spinner di connessione, centro di controllo all'arrivo dello stream). Le classi con il punto sono id completi (non ps5.*); hsr_01-04: Honkai: Star Rail in esplorazione (stessa scena dietro ps5_e01-02), 2026-10-31 00:34, negativi per il centro di controllo; ps5_e03-05: centro di controllo col fuoco sulla barra delle icone (e03 sull'icona Home, e04 senza fuoco evidente) e home/hub del gioco raggiunta da lì, 2026-10-31 00:38; ps5_e06 (centro di controllo aperto sopra la home, fuoco sulle schede), ps5_e07 (hub di Honkai: Star Rail con la finestrella del microfono), hsr_05 (HSR in esplorazione, altra scena): snap di ludusd durante la prova della navigazione, 2026-10-31 08:39-08:46. f23_*: snap di ludusd su ludus-pc, 2026-10-31 12:17-12:31 (F2.3, sessione 3): pagine delle 13 categorie delle Impostazioni (a: appena aperta, b: dopo ↓ nella colonna), popup «impossibile… Riproduzione remota» di Schermo e video, riconnessione dello stream (chiaki.connecting), centro di controllo sopra le Impostazioni e sopra Zenless Zone Zero, pannelli Download (anche col fuoco sulle schede), dettaglio «Installati di recente», Notifiche, scheda Contenuti multimediali della home, app TV e video (Video, Musica, menu «…»), Zenless Zone Zero all'avvio (game.zzz). F2.13 (2026-10-31 15:39, sessione 5): f213_* da snap di ludusd e del corridore (Raccolta giochi aperta, Store «Novità», home col fuoco su Store e Raccolta giochi); i frame della home col fuoco sulla borsa o sulla Raccolta giochi (prima «store»/«libreria») ora sono «home»: «store» e «libreria» sono le app aperte. f213_game_zzz_titolo_00: schermata del titolo di Zenless Zone Zero («PLAY», televisore animato), snap del corridore nella corsa 8 (2026-10-31 17:24), prima letta ps5.centro_controllo; _01-02: snap di ludusd alle 17:43 (sessione 6, fuoco sulle icone a destra, televisore con altri video).",
+ "classi": [
+  "centro_controllo",
+  "home",
+  "home_app",
+  "hub_gioco",
+  "impostazioni",
+  "libreria",
+  "store",
+  "chiaki.idle",
+  "chiaki.connecting",
+  "game.hsr",
+  "impostazioni_guida",
+  "impostazioni_accessibilita",
+  "impostazioni_rete",
+  "impostazioni_utenti",
+  "impostazioni_famiglia",
+  "impostazioni_sistema",
+  "impostazioni_archiviazione",
+  "impostazioni_audio",
+  "popup_remote_play",
+  "impostazioni_accessori",
+  "impostazioni_dati_salvati",
+  "impostazioni_notifiche",
+  "impostazioni_catture",
+  "cc_download",
+  "cc_download_dettaglio",
+  "cc_notifiche",
+  "game.zzz",
+  "home_media",
+  "app_tv_video",
+  "app_tv_musica",
+  "app_tv_menu"
+ ],
+ "frame": [
+  {
+   "file": "ps5_01.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "f9dd11197095e11b5ca0086bbe91b61e2424dd24e06f50c37156971a13517868"
+  },
+  {
+   "file": "ps5_02.png",
+   "schermata": "home_app",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a5e1d20e3fd73464678ae7f8dca00c75bba9cf7d22c0cbae9829b8745c495918"
+  },
+  {
+   "file": "ps5_03.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "6f61020e3a2e11c51de3381a4efadddf43b60fc8ec4b60e684bb012ccc7f1d16"
+  },
+  {
+   "file": "ps5_04.png",
+   "schermata": "home_app",
+   "w": 1280,
+   "h": 720,
+   "sha256": "7d691600debf4c6bacd5d23d4d28f5db5a799589fedcd1f44580eb0658e7b4b9"
+  },
+  {
+   "file": "ps5_05.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "7f6353ae5e43156aa85183741c02008ddcb717e10dea46704d6c4fcdf99ef478"
+  },
+  {
+   "file": "ps5_06.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "b079d46da564f09fa3c726038f7ab78e9b5c52cdf066ea45ccb903a96b102996"
+  },
+  {
+   "file": "ps5_07.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a7c9911a0e207d08b74f9fbf5509a8503cbdf3b671ce895f43685e688ef5094d"
+  },
+  {
+   "file": "ps5_08.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "f30f48c74becc1b74af49abdeaace06b785e8d0450c4350b58e2177967a41761"
+  },
+  {
+   "file": "ps5_09.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "5c4d3a82c8e6b2573393c5778003beed1a24d1c67ed5cf94c00ddcbfb4f0c8cd"
+  },
+  {
+   "file": "ps5_10.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "eceb0a30ee99ce8cfa419ca235442ba3bd6b5cef670cbc68e972c468a2dcf9b2"
+  },
+  {
+   "file": "ps5_11.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a6426da838ada439fb2dea6529bd99191966c259f0b80734871fd6fa90464a16"
+  },
+  {
+   "file": "ps5_12.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "726d85b326efe4ae810e7b832c9912cecbcdd0bb24c599e6bd01b44775877c84"
+  },
+  {
+   "file": "ps5_13.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2ffe2d2212c797a5e1306dc08c687960f13f6434022c212e146a59de35cdff3c"
+  },
+  {
+   "file": "ps5_14.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "57a764ed448af8c154fd0c6ef09484a1aeaa6819b54174eae1a057bb683f061a"
+  },
+  {
+   "file": "ps5_15.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "63a432f3975110457912344b49b80e69450c3dfd0d3765abfda00e0de2566659"
+  },
+  {
+   "file": "ps5_16.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "cf225ddbc4e4b8f319f3c26e7a988920daacf122d9d59444d784c890c8f72f76"
+  },
+  {
+   "file": "ps5_17.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "c99aafa82a43d9a2d054e018097d596634f977e4df10fa72937e4d3b9ed65a26"
+  },
+  {
+   "file": "ps5_18.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "c4a645b7f704c801c2bd4f277537b67522d7de5e9d90539bf1835a5fd487a2db"
+  },
+  {
+   "file": "ps5_19.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "50ebef147f9571187a0f44152dd019ae67b919fb3fa0ee2b34a13f2922352473"
+  },
+  {
+   "file": "ps5_20.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1a89b5dd00ad8e5dfa18952f67330ff3087e58298f5a96d9de5b627cb988ad20"
+  },
+  {
+   "file": "ps5_21.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "7b58f8c0717b894dedccd35b9cdbeafabec67fa890ee8654251c602871967597"
+  },
+  {
+   "file": "ps5_22.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "b2bcfb751da91ec905bc7b8bea3d2fa3e12aded5ecd974bc2a14be65baf6992e"
+  },
+  {
+   "file": "ps5_a1.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "afa391c32f4e8f39f5e9ea7199dfab240c06f88d5fc0cf117e4a2f1db0ea8ede"
+  },
+  {
+   "file": "ps5_a5.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "afdcb579f2b4d61b5686576d29d984c84d3efec7b5b9bc9b5465732749deb898"
+  },
+  {
+   "file": "ps5_b0.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a6e3c5724140f9a872df32d7e4c88f541bab3ee56554dd7d51ed32698a093c32"
+  },
+  {
+   "file": "ps5_b1.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "39850553bdbc663a075a17c03c94fa35e502dc553aab872d5b0d1f75cca75137"
+  },
+  {
+   "file": "ps5_b2.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "758e39498ff933c2ed6d3787ba28addb0e9ffa6ab788d0d1eecad4662771ca32"
+  },
+  {
+   "file": "ps5_b3.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ae93c07aa3317a78816783cd149d3ab81df96458e5a14972162dd194491b390a"
+  },
+  {
+   "file": "ps5_b4.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "c16715429023c43c8f46e7c81c4eb4f896f503c50e5b8212d7ec4f0809d8a710"
+  },
+  {
+   "file": "ps5_b5.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2308fd6cb39953c95d4c7b32bb655e8c2076f59371dcad895bb17884deadf98c"
+  },
+  {
+   "file": "ps5_c01.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "aae3847ed4293386841bdc438644b902072ae0cfabd27a516a08e67fe1a7a91d"
+  },
+  {
+   "file": "ps5_c02.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "65c1dc946b6a33a1ac76b72168a94b8cc39b67a790d5d02cc6e8c51dcf7dad62"
+  },
+  {
+   "file": "ps5_c03.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "74d8452d5d82c118b13332090f4305245d038c457ba263b4fdb36faed25aef4a"
+  },
+  {
+   "file": "ps5_c04.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "9ae3832ad30f85771825bf4a0278419721ea3c6f5f5081691fc99b6286159ad2"
+  },
+  {
+   "file": "ps5_c05.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "89dc77629b186baa135443cc53c2d43de6de4edf02787b57665912d4cc7c800a"
+  },
+  {
+   "file": "ps5_c06.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3b3781360ed6c1786cdb9bd64749b251e08af5dd4df0a8e1a45a959eb27676f0"
+  },
+  {
+   "file": "ps5_c07.png",
+   "schermata": "home_app",
+   "w": 1280,
+   "h": 720,
+   "sha256": "980085a3ef83ca9252658b95bcc54dc95b7b6b8d3e3aa0ab5dd3946c79003ab7"
+  },
+  {
+   "file": "ps5_c08.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ccc21c49cb9dae5ecc51896e39de2154703cde433a7fc54fe180b5158b147e70"
+  },
+  {
+   "file": "ps5_c09.png",
+   "schermata": "home_app",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ca6241f8b3c8556a744072c553bb6e5ecda4c4eaaceb737a6fd9baadeff338cf"
+  },
+  {
+   "file": "ps5_c10.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "76d6899c77c3eb048230b9317b20d3e2d932999c7b770d606400d5ba035fc6ed"
+  },
+  {
+   "file": "ps5_c11.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "0bc9c9c241d85bd0bb8a7a75ef746604d181b7242e68c3825b99d48ceb3f91e2"
+  },
+  {
+   "file": "ps5_c12.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a729ffb3024452d61031ca58eac8113f13a58c886723c260a138b34121323185"
+  },
+  {
+   "file": "ps5_c13.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "5d7bfba5972b21cced2c5ef490398535b494a60b9f6f24d7fdbc31cc7450076d"
+  },
+  {
+   "file": "ps5_c14.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "69c05472f790fd45118fe79d1dc44e97ee024e15f7a7d98e06b6dcbdae9f41ec"
+  },
+  {
+   "file": "ps5_c15.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ccb2c1b215f6127c68e8e498d74513c301e5a7a0b5d5812f783e8c89604c1cd1"
+  },
+  {
+   "file": "ps5_c16.png",
+   "schermata": "home_app",
+   "w": 1280,
+   "h": 720,
+   "sha256": "4315316934d82cfaabc79e9fa06af2d2823c15fe524abe98e8b6a29b15f7211d"
+  },
+  {
+   "file": "ps5_c17.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "c087cd9a241c7fc1794750dfe1dc70e54f0e84bec0d2e41e474b5bc810f727ac"
+  },
+  {
+   "file": "ps5_c18.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "de94927450e1452d2f3b4d5b3fe8ba0c7ce91b2acf2245fd3d46c00e5b26a815"
+  },
+  {
+   "file": "ps5_c19.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1fe8151642d8dc78daa81a3978dee552d03d316e4c254a564f419f17ab27f77c"
+  },
+  {
+   "file": "ps5_c20.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "8b37190a6db1b104ad576ef9978db5c0a8605a971acc44f69b4875242d0394b1"
+  },
+  {
+   "file": "chiaki_01.png",
+   "schermata": "chiaki.idle",
+   "w": 1280,
+   "h": 720,
+   "sha256": "59bc680ef757c73a37146b8ade5703abafedb1fe71034c7d46a8874c93dc6f7e"
+  },
+  {
+   "file": "chiaki_02.png",
+   "schermata": "chiaki.idle",
+   "w": 1280,
+   "h": 720,
+   "sha256": "59bc680ef757c73a37146b8ade5703abafedb1fe71034c7d46a8874c93dc6f7e"
+  },
+  {
+   "file": "chiaki_03.png",
+   "schermata": "chiaki.connecting",
+   "w": 1280,
+   "h": 720,
+   "sha256": "d9fe95c01d59b3b3d98c0ba4e3ab7230cbd0045787b7dc8c7f1a29791a7d58a9"
+  },
+  {
+   "file": "chiaki_04.png",
+   "schermata": "chiaki.connecting",
+   "w": 1280,
+   "h": 720,
+   "sha256": "6e210fac42676654bd2ca8ca4a60e991ad77c3e33083913ddfc3a8b9d9f3d140"
+  },
+  {
+   "file": "chiaki_05.png",
+   "schermata": "chiaki.connecting",
+   "w": 1280,
+   "h": 720,
+   "sha256": "815dbd64b685d0db3259f53bc6e7c9ef909da3374e7548298c5ab1b8e6d5ccb3"
+  },
+  {
+   "file": "ps5_e01.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "eb0e1ea79c188d3d556e467c4b03a595b41c54824a1cbafc9e41e73714b5a945"
+  },
+  {
+   "file": "ps5_e02.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a5b7b9bcf2aa2a1c01eaaaaff708f56d49761f78692fee518a65432124a2d8a9"
+  },
+  {
+   "file": "hsr_01.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "11e44bc7d5e05daa97da05b0fcd37d41d0ec3ff9de013ee0c0ea5e513c8a04a7"
+  },
+  {
+   "file": "hsr_02.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "7d82ed463ac4cb7260095d96b920388b4038561d9acc037a5d0d8f3e0fe99299"
+  },
+  {
+   "file": "hsr_03.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a67933fbe98b11466089d5ae89ad47bbd2c8591b4cdf6a3bef73365374f94275"
+  },
+  {
+   "file": "hsr_04.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "40f99e3b49f774fa3243808258e5dfe35a0df879ec0151c458842e54c600bac4"
+  },
+  {
+   "file": "ps5_e03.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ae15bc049ec1941c825b06dc16954bb23c7ffd256ec1d49ca1bb0cee8f223d50"
+  },
+  {
+   "file": "ps5_e04.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "aa6f9f6c14a37caac25572101c14dd7c5262888f308adc72a0458a28a77a9ee6"
+  },
+  {
+   "file": "ps5_e05.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "5c62fce93431766847ec1db1660a7922c1d9e2b67361e22f5519c310b4c75b3a"
+  },
+  {
+   "file": "ps5_e06.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "372de48ff71dbd882b82eea6ce0ced73ba037ccde64d9625f40ec9aff91fc5ee"
+  },
+  {
+   "file": "ps5_e07.png",
+   "schermata": "hub_gioco",
+   "w": 1280,
+   "h": 720,
+   "sha256": "e86ad829a31327ce4117869180e12989a33401c2f971d286cd3b302005a71810"
+  },
+  {
+   "file": "hsr_05.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "5000cf30bbcd79fbd94e5bcee5befcd82782c7f157657499636b5c52c5c31482"
+  },
+  {
+   "file": "f23_impostazioni_guida_00.png",
+   "schermata": "impostazioni_guida",
+   "w": 1280,
+   "h": 720,
+   "sha256": "dadc272857e5ff024b3cbefb8dfa2145f01ecbf8e670883d122df6dff0f3f77c"
+  },
+  {
+   "file": "f23_impostazioni_guida_01.png",
+   "schermata": "impostazioni_guida",
+   "w": 1280,
+   "h": 720,
+   "sha256": "bdd22b786ef44a17988959b43507f14e3f908402f8e6c865778dbb5f1e20223e"
+  },
+  {
+   "file": "f23_impostazioni_accessibilita_00.png",
+   "schermata": "impostazioni_accessibilita",
+   "w": 1280,
+   "h": 720,
+   "sha256": "b1dcb738257aff449ebfa640c9fb76767b6e19e17c595c627f3220e9996d1b68"
+  },
+  {
+   "file": "f23_impostazioni_accessibilita_01.png",
+   "schermata": "impostazioni_accessibilita",
+   "w": 1280,
+   "h": 720,
+   "sha256": "843db1f72d402f35dc0360bfe214ade92af3f66500e401e06926dd9402f9322a"
+  },
+  {
+   "file": "f23_impostazioni_rete_00.png",
+   "schermata": "impostazioni_rete",
+   "w": 1280,
+   "h": 720,
+   "sha256": "c225cc19c3be3f3919bf587a707f5e530e6bd3e57b9f67847c4ede1b715ad8d5"
+  },
+  {
+   "file": "f23_impostazioni_rete_01.png",
+   "schermata": "impostazioni_rete",
+   "w": 1280,
+   "h": 720,
+   "sha256": "dec7c5424805de85871cd0d2eb24cdd31b9f16a1f99a3b579a076f2f92cfeff0"
+  },
+  {
+   "file": "f23_impostazioni_rete_02.png",
+   "schermata": "impostazioni_rete",
+   "w": 1280,
+   "h": 720,
+   "sha256": "cb9a10a85abac54905f3ca91dc5febf444e7308d06e0a23a6f8d8c125d6420bf"
+  },
+  {
+   "file": "f23_impostazioni_utenti_00.png",
+   "schermata": "impostazioni_utenti",
+   "w": 1280,
+   "h": 720,
+   "sha256": "475bda25e2cfbf365f43a11e756f397f2a16484d9f3e3b6a6cd668471773a5ab"
+  },
+  {
+   "file": "f23_impostazioni_utenti_01.png",
+   "schermata": "impostazioni_utenti",
+   "w": 1280,
+   "h": 720,
+   "sha256": "41a5a5024704518251d0b827bea7755d7651844faae3e1f7ab1511aaadc31d88"
+  },
+  {
+   "file": "f23_impostazioni_utenti_02.png",
+   "schermata": "impostazioni_utenti",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a06532c7816e2d702f314352eefc00a3748aa77e71da5fa88e9a79da5f0d1477"
+  },
+  {
+   "file": "f23_impostazioni_famiglia_00.png",
+   "schermata": "impostazioni_famiglia",
+   "w": 1280,
+   "h": 720,
+   "sha256": "0ce0ad284d65c5f65f8099f61aad314a9fd7740ed85ef73d5c32c39de4720440"
+  },
+  {
+   "file": "f23_impostazioni_famiglia_01.png",
+   "schermata": "impostazioni_famiglia",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ee13bd6fb92b099c3b5a942d1c2b189c85f8ac5b71050e2a8f59ed7ec2dde9dc"
+  },
+  {
+   "file": "f23_impostazioni_famiglia_02.png",
+   "schermata": "impostazioni_famiglia",
+   "w": 1280,
+   "h": 720,
+   "sha256": "b3bb6af76d03e5417cc50c7c7c7b5d98903879b4dcbd651001ec084aaffed08e"
+  },
+  {
+   "file": "f23_impostazioni_sistema_00.png",
+   "schermata": "impostazioni_sistema",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ef144367167e01967101f75350ff663d7eb6adf0b32493fb3b1dbcfcaa1aea7c"
+  },
+  {
+   "file": "f23_impostazioni_sistema_01.png",
+   "schermata": "impostazioni_sistema",
+   "w": 1280,
+   "h": 720,
+   "sha256": "0abe9ebf92ce8379508b4cf1e5eecbfb00796d6afc5d17a5b3ffa47185d49305"
+  },
+  {
+   "file": "f23_impostazioni_sistema_02.png",
+   "schermata": "impostazioni_sistema",
+   "w": 1280,
+   "h": 720,
+   "sha256": "55ee6186b14c246de26cb1b60fd0f4eed5ecf195bb65ebf9149cc2651c5b6ec5"
+  },
+  {
+   "file": "f23_impostazioni_archiviazione_00.png",
+   "schermata": "impostazioni_archiviazione",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2ee33e1b6371c646fcf65342ba8def4e1f787c0bf56a4f2500ffff521cc7d913"
+  },
+  {
+   "file": "f23_impostazioni_archiviazione_01.png",
+   "schermata": "impostazioni_archiviazione",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a949342bbe2b9fa875617f6c27a5ee6f6b9889d21cba46582b51c4f6e47590ec"
+  },
+  {
+   "file": "f23_impostazioni_archiviazione_02.png",
+   "schermata": "impostazioni_archiviazione",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3bd644ce79fe5ac5cd545d1525c3da6d17c18d57f73332eb354cb85ef129b5bf"
+  },
+  {
+   "file": "f23_impostazioni_audio_00.png",
+   "schermata": "impostazioni_audio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "7f739dcc5afff9597731bd40e4577fedc415bddfda10e4704228f3328bc7c636"
+  },
+  {
+   "file": "f23_impostazioni_audio_01.png",
+   "schermata": "impostazioni_audio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "e1b0672c026460fd2492282dde9a745d30cb7f2b178e69a9933b321378ea5d22"
+  },
+  {
+   "file": "f23_impostazioni_audio_02.png",
+   "schermata": "impostazioni_audio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "da193a68caccccee4b8ea181a4a2870ab3eb5e4f65e941245d9dab78b0ccc3e0"
+  },
+  {
+   "file": "f23_popup_remote_play_00.png",
+   "schermata": "popup_remote_play",
+   "w": 1280,
+   "h": 720,
+   "sha256": "d2af397cdef23d6921ff6f0438ee4c3fa27e8f9a670b131816d53aed9d47fe9f"
+  },
+  {
+   "file": "f23_popup_remote_play_01.png",
+   "schermata": "popup_remote_play",
+   "w": 1280,
+   "h": 720,
+   "sha256": "9e14b2c612a931cd9cb5ac61c3646573469e403b87a851e2563a3b437ee32f80"
+  },
+  {
+   "file": "f23_impostazioni_accessori_00.png",
+   "schermata": "impostazioni_accessori",
+   "w": 1280,
+   "h": 720,
+   "sha256": "4c023010fcc0a7fbc7eed74c2cbe6ae5fdfb6b261c3dcd6e56a306bc517b212e"
+  },
+  {
+   "file": "f23_impostazioni_accessori_01.png",
+   "schermata": "impostazioni_accessori",
+   "w": 1280,
+   "h": 720,
+   "sha256": "50e9832c68884f4e64d158211ac40cb59e1a9bc7237622b62e1be2b176734952"
+  },
+  {
+   "file": "f23_impostazioni_accessori_02.png",
+   "schermata": "impostazioni_accessori",
+   "w": 1280,
+   "h": 720,
+   "sha256": "312b47e6d6cee89a1093ad59e0fd63cac9c717f3de9d5ee63cd892bedb4cd3bd"
+  },
+  {
+   "file": "f23_impostazioni_dati_salvati_00.png",
+   "schermata": "impostazioni_dati_salvati",
+   "w": 1280,
+   "h": 720,
+   "sha256": "0f82321fa286907972bedaed76c0dbc81bb84fce0e40ba0462ca4add6f6d3eb3"
+  },
+  {
+   "file": "f23_impostazioni_dati_salvati_01.png",
+   "schermata": "impostazioni_dati_salvati",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3c384c3d4fbdc52e157e626af9270bd78f20b2eb4011bf5c87bb7b6daf3136d1"
+  },
+  {
+   "file": "f23_impostazioni_dati_salvati_02.png",
+   "schermata": "impostazioni_dati_salvati",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a8b8077d9e2abd9102499dede20abfa3f2413206c688a3602c6c88654188d14a"
+  },
+  {
+   "file": "f23_impostazioni_notifiche_00.png",
+   "schermata": "impostazioni_notifiche",
+   "w": 1280,
+   "h": 720,
+   "sha256": "9500178ee52b22921a37cd8643ac08d27a16c1a7ddef3ed2176a97b5f3891948"
+  },
+  {
+   "file": "f23_impostazioni_notifiche_01.png",
+   "schermata": "impostazioni_notifiche",
+   "w": 1280,
+   "h": 720,
+   "sha256": "fcc52b802aa3e5654fddd2b1cbb58b1dbaaf21ff58d933a0628c11f193ea2d8e"
+  },
+  {
+   "file": "f23_impostazioni_notifiche_02.png",
+   "schermata": "impostazioni_notifiche",
+   "w": 1280,
+   "h": 720,
+   "sha256": "f849dbdaf0192580273014c89676119ba65fcb17eff54f68f4dc5a7b4081c558"
+  },
+  {
+   "file": "f23_impostazioni_catture_00.png",
+   "schermata": "impostazioni_catture",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1171327fb735fd7983722e9643950a86314366fd31d709b50780e9edd626c1bd"
+  },
+  {
+   "file": "f23_impostazioni_catture_01.png",
+   "schermata": "impostazioni_catture",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2189d0b9f24c4946923ff014d7455b322abcb081f479bb77f660893f5e72bef6"
+  },
+  {
+   "file": "f23_impostazioni_catture_02.png",
+   "schermata": "impostazioni_catture",
+   "w": 1280,
+   "h": 720,
+   "sha256": "b9785f1884eae8466a14a3910de1343fab74c4fc81256327a33b2de3838000f3"
+  },
+  {
+   "file": "f23_impostazioni_catture_03.png",
+   "schermata": "impostazioni_catture",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1c3f4da75657c000ebfbaf7b616d20d4c2066b364f158dcc1e3e4fa206164b9a"
+  },
+  {
+   "file": "f23_impostazioni_catture_04.png",
+   "schermata": "impostazioni_catture",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3961f9f132e57ff78cf4b08304a44b974ec75ef0aa7d08a0f6ea0b56e560b865"
+  },
+  {
+   "file": "f23_impostazioni_catture_05.png",
+   "schermata": "impostazioni_catture",
+   "w": 1280,
+   "h": 720,
+   "sha256": "8ac891e73d78a9453284b8198cb4bde655c41a046239005852a44738ffc89d67"
+  },
+  {
+   "file": "f23_impostazioni_00.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1cf00e25be1b20dd59401bea6805ab8aa7399ecc86d4d969c4df8de2cceb206d"
+  },
+  {
+   "file": "f23_impostazioni_01.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "bd6e261bb3db6e4ce551fcf4efaebc3f9e8b56bf699ea36c65bb2e40b0f9b98f"
+  },
+  {
+   "file": "f23_impostazioni_02.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "93143b05897c8f85b64b03871691fc99464eb1d20b501716a364cc6c0b6d8918"
+  },
+  {
+   "file": "f23_impostazioni_03.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "cd55f973719e4ff6dbf38d2337cea30ddc40b099e817b4eea3337a4fc58ed5ba"
+  },
+  {
+   "file": "f23_impostazioni_04.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "22b4ba32cf8e935f9c8fa1c00cd3490e642f401ef82159c6c4bb31d3d51f8bd1"
+  },
+  {
+   "file": "f23_impostazioni_05.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "f1fdd54f5e041f702f99f3912d2112c9deaec9dcc971f7c8b4df31fa736af11d"
+  },
+  {
+   "file": "f23_impostazioni_06.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "5e53676ca931b02527d588de79efb1a21bd10920950d9b118f72b91288337eb2"
+  },
+  {
+   "file": "f23_impostazioni_07.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "bd5e60fe9db301ea3f849488e5d048cc4b9a3d0bdd6b1f16f51c92fb0aa86913"
+  },
+  {
+   "file": "f23_impostazioni_08.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "9b72821f88475ecaa5facb4e05a825f2ccf19c5dad171a38ebce1edfcddfd3f2"
+  },
+  {
+   "file": "f23_impostazioni_09.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "bfd3094aa1de6c5f5697d658b6bdeb3700c567b1db492cd75d596c7e2cf654bb"
+  },
+  {
+   "file": "f23_impostazioni_10.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "26e60e481ded83e9b6206364a5072c9366d1885d021dc95b1c0422b19a34ce95"
+  },
+  {
+   "file": "f23_impostazioni_11.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ed7ff31e411ad3c8519f8314cfa22880b7a4042fcb5054aefc42033f6d7fc039"
+  },
+  {
+   "file": "f23_impostazioni_12.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "de88401a7c38b6161e1573c8d096975bfe1ea625a2c87e82189c298f16661b0e"
+  },
+  {
+   "file": "f23_impostazioni_13.png",
+   "schermata": "impostazioni",
+   "w": 1280,
+   "h": 720,
+   "sha256": "366e48cfd519deb733acbd8f076d1bfc2627ec3f7b0a1d7f58cf085647771cb7"
+  },
+  {
+   "file": "f23_chiaki_connecting_00.png",
+   "schermata": "chiaki.connecting",
+   "w": 1280,
+   "h": 720,
+   "sha256": "4f2a8611cacc399fd97876809f566c4db9a7f7147757b81852da1a824cbb8485"
+  },
+  {
+   "file": "f23_chiaki_connecting_01.png",
+   "schermata": "chiaki.connecting",
+   "w": 1280,
+   "h": 720,
+   "sha256": "c48baff7cadd73b0a0220907080ee692bbedcde7f4c594979bed3f82ca8b2863"
+  },
+  {
+   "file": "f23_chiaki_connecting_02.png",
+   "schermata": "chiaki.connecting",
+   "w": 1280,
+   "h": 720,
+   "sha256": "cbb8bd27bc12c7d33c11e4ae058ba3a9e39383a8d56bb3355a8ca54bc9800125"
+  },
+  {
+   "file": "f23_centro_controllo_00.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "0d4b1c02c1e2c83ee57d50e63184b2b11d8443c7d14aaeb1ffb7e30263416b86"
+  },
+  {
+   "file": "f23_centro_controllo_01.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "fea2cea2f6f4cb7cef84de31503fa9d4cddf2b2350dda11a2f968289fddcd1e6"
+  },
+  {
+   "file": "f23_centro_controllo_02.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "fc3e465f3f92ff8a1118be88c32270496c5cc9b34fd3fd907e7cc3e6fecf0a58"
+  },
+  {
+   "file": "f23_centro_controllo_03.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "759b7b7dc6e5f310f13ffd5f23bbe5a4fa69a81c37bc36949260f67aeb0c02e8"
+  },
+  {
+   "file": "f23_centro_controllo_04.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2d989f002cbb8eb47c4fe0d609ffb59c819721a883e59d52f1e93771ead515fa"
+  },
+  {
+   "file": "f23_centro_controllo_05.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "494a82ca922422a5257f70774a91575c9c1389c7ff5fbbcc41a5c6b12a40df28"
+  },
+  {
+   "file": "f23_centro_controllo_06.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "e9fd550268a7001d7f5a59910f6a3cfae244e5fc7f1583818d4c90937dfac837"
+  },
+  {
+   "file": "f23_centro_controllo_07.png",
+   "schermata": "centro_controllo",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3e99d7f19596da761489b3e6f981475f77ccfde23547c523173eb23be7e74e17"
+  },
+  {
+   "file": "f23_cc_download_00.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "05688c57f122bb06e3dbdff3fb0f71ad9d5bf5e814cf50310585c6645b0b565f"
+  },
+  {
+   "file": "f23_cc_download_01.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2f976ed616520a4bdcf49436023e449f4f93795531606da0b4b1b8f998514b05"
+  },
+  {
+   "file": "f23_cc_download_02.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1f1a2900b11cfdb87ae780a11e7da33e774cc15ea6867e4a56c4712636578ee7"
+  },
+  {
+   "file": "f23_cc_download_03.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3d1839f6a63eca0549c7205db5a3521c36af8a97dda3c587add19234174d929e"
+  },
+  {
+   "file": "f23_cc_download_04.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "f3fcab2052643fd0d6b23ad1a09a72fb46f5e6dc49f69b324d7b4cd38ae4ed1e"
+  },
+  {
+   "file": "f23_cc_download_05.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "421fd08fd2e65bae56f326636e60c57f63261649665ff87993566fecce1cea89"
+  },
+  {
+   "file": "f23_cc_download_06.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a60a4087adf86a18d916cacf0017806b1d8cfe093e1960d1a92ee287c0db1364"
+  },
+  {
+   "file": "f23_cc_download_07.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ffa75366e9553e3648a4145145f492c03851fe4a1dfba6cc3b3be13bb52b02f2"
+  },
+  {
+   "file": "f23_cc_download_08.png",
+   "schermata": "cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "ac122e179474e99c0333dcc9cf0b65ed96ba54574d78dc979bb0619661372b4c"
+  },
+  {
+   "file": "f23_cc_download_dettaglio_00.png",
+   "schermata": "cc_download_dettaglio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "107403908e13fb80b0fb2489a0fb133425346ccc3fb5867728595adff4c50cd0"
+  },
+  {
+   "file": "f23_cc_download_dettaglio_01.png",
+   "schermata": "cc_download_dettaglio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "77128c1ba64d8cc8d07342a4e484cae47acdae89033c02cff28fcf9d75d04ab7"
+  },
+  {
+   "file": "f23_cc_download_dettaglio_02.png",
+   "schermata": "cc_download_dettaglio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "e118957ce76082e21a891f5c09f6a029ac18018448dad0f78c2766752211f14b"
+  },
+  {
+   "file": "f23_cc_download_dettaglio_03.png",
+   "schermata": "cc_download_dettaglio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "b83c058c7ec74cbe14c4fc3ee4220bfb126bb12cf5fc510d65f8d0847859bdc3"
+  },
+  {
+   "file": "f23_cc_download_dettaglio_04.png",
+   "schermata": "cc_download_dettaglio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "5059e1ad2dad57edf0fd62a014ebf4e08f37a0f571a2f73a0e8efc272f5207bd"
+  },
+  {
+   "file": "f23_cc_download_dettaglio_05.png",
+   "schermata": "cc_download_dettaglio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "38b720cb5b63e84484e30082a34792aac93b6e59f6881a033fba72734c48b502"
+  },
+  {
+   "file": "f23_cc_download_dettaglio_06.png",
+   "schermata": "cc_download_dettaglio",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2aa586321ada151c115479b2278f949be9aef4887ac9dfcf78202cea2bb99840"
+  },
+  {
+   "file": "f23_cc_notifiche_00.png",
+   "schermata": "cc_notifiche",
+   "w": 1280,
+   "h": 720,
+   "sha256": "fe5a66c2e19fdd003a0ca891d9cc8c3c891c9bb0525fff526c7c7bb0344628c6"
+  },
+  {
+   "file": "f23_cc_notifiche_01.png",
+   "schermata": "cc_notifiche",
+   "w": 1280,
+   "h": 720,
+   "sha256": "4f879fc5fef14d84f245288b9d990bfe4dc6ee7fdc09f655a0e05a221af0a2a3"
+  },
+  {
+   "file": "f23_game_zzz_00.png",
+   "schermata": "game.zzz",
+   "w": 1280,
+   "h": 720,
+   "sha256": "954925db01475f08e0752258bd5ab5998b0b7d83e27d5e1d452dd7c862d1e3f1"
+  },
+  {
+   "file": "f23_game_zzz_01.png",
+   "schermata": "game.zzz",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1f81dfc32adb4e9e87418fb720caef79b09345c479706105f9b21f1de1b8b214"
+  },
+  {
+   "file": "f23_home_media_00.png",
+   "schermata": "home_media",
+   "w": 1280,
+   "h": 720,
+   "sha256": "28901af5a647757ed0f4577e00f1d43238bbe1b961caa4e198b18f0b08279c35"
+  },
+  {
+   "file": "f23_home_media_01.png",
+   "schermata": "home_media",
+   "w": 1280,
+   "h": 720,
+   "sha256": "66db672509da0c0c98ed95ffb18a33affa1af7f6c30e4f312803cf95a4a4b00d"
+  },
+  {
+   "file": "f23_app_tv_video_00.png",
+   "schermata": "app_tv_video",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3c9af5ee1d215ec520a355846c297e34e21da078d5271ac203419ca0765be8a5"
+  },
+  {
+   "file": "f23_app_tv_video_01.png",
+   "schermata": "app_tv_video",
+   "w": 1280,
+   "h": 720,
+   "sha256": "1e03f051432136d5c0fd314aa77f653074bbc797e444cff92451ae953db65987"
+  },
+  {
+   "file": "f23_app_tv_musica_00.png",
+   "schermata": "app_tv_musica",
+   "w": 1280,
+   "h": 720,
+   "sha256": "fc4648cff98803cdb6cd7b5c4030103a9f5e77a825c62fdc9f7fa3ddb79de908"
+  },
+  {
+   "file": "f23_app_tv_musica_01.png",
+   "schermata": "app_tv_musica",
+   "w": 1280,
+   "h": 720,
+   "sha256": "4aa4dce9e164dc242f6776b58f6fb6f0133dcea622936acc4246a620b683302f"
+  },
+  {
+   "file": "f23_app_tv_musica_02.png",
+   "schermata": "app_tv_musica",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a96837d7bd6542065a42c7a0595e5ce990d8c326a7cc641947b536b76744a1dd"
+  },
+  {
+   "file": "f23_app_tv_musica_03.png",
+   "schermata": "app_tv_musica",
+   "w": 1280,
+   "h": 720,
+   "sha256": "b6444eca18142b20893e02c59e0305ba73cd1e870a63b271edaae8fa38add479"
+  },
+  {
+   "file": "f23_app_tv_musica_04.png",
+   "schermata": "app_tv_musica",
+   "w": 1280,
+   "h": 720,
+   "sha256": "53abd86127a1c8f20d24b74fce4562b72da2cd42fa4655c88a06cdbfd80c7aa1"
+  },
+  {
+   "file": "f23_app_tv_musica_05.png",
+   "schermata": "app_tv_musica",
+   "w": 1280,
+   "h": 720,
+   "sha256": "470b8a7e713220f417bec54a0676743aaec54aab0c84cb08d75068439c26210c"
+  },
+  {
+   "file": "f23_app_tv_menu_00.png",
+   "schermata": "app_tv_menu",
+   "w": 1280,
+   "h": 720,
+   "sha256": "e8699fcf2fe17d3c6caceb2a8a846afc1ddc4988ff55b956fa279163da0eaad4"
+  },
+  {
+   "file": "f23_app_tv_menu_01.png",
+   "schermata": "app_tv_menu",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a251af2ebf851d3f47f1906b2afeae7ca02a93e62ab1894811d3a62fb9a33e72"
+  },
+  {
+   "file": "f213_libreria_00.png",
+   "schermata": "libreria",
+   "w": 1280,
+   "h": 720,
+   "sha256": "fbeafa4bf32f5409c64bc1fa9b73156eb9e88126c3641ce062cca1d58b3df037"
+  },
+  {
+   "file": "f213_libreria_01.png",
+   "schermata": "libreria",
+   "w": 1280,
+   "h": 720,
+   "sha256": "d19d789b51e309134debd8ab7bcce24cf46727421182cc326671d25556d554a1"
+  },
+  {
+   "file": "f213_libreria_02.png",
+   "schermata": "libreria",
+   "w": 1280,
+   "h": 720,
+   "sha256": "2e5845ce18a3dec9d22f533b206f97adcdcf165dbc9039ea0ebf7d9cd341a538"
+  },
+  {
+   "file": "f213_libreria_03.png",
+   "schermata": "libreria",
+   "w": 1280,
+   "h": 720,
+   "sha256": "eaedbd41b5438a016f943f1590b13f916417472bd4941805cffb574a79f83c67"
+  },
+  {
+   "file": "f213_store_00.png",
+   "schermata": "store",
+   "w": 1280,
+   "h": 720,
+   "sha256": "3f33e333203c74a2cec002f7707c65d3b81ead33150f42d190f7d8da981f386a"
+  },
+  {
+   "file": "f213_home_00.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "6d2c01e02a9c1b150f3f574a1814c70bd9833b97569da8503729fc35abc4c6ae"
+  },
+  {
+   "file": "f213_home_01.png",
+   "schermata": "home",
+   "w": 1280,
+   "h": 720,
+   "sha256": "58827eeec40083621aaa4b785c70d50fbd7ace07d5197c5740110618ae09010c"
+  },
+  {
+   "file": "f213_game_zzz_titolo_00.png",
+   "schermata": "game.zzz",
+   "w": 1280,
+   "h": 720,
+   "sha256": "f1edf450ca9971094354a085531492efe64e5157c8a31f3d12d82dd28a216ca4"
+  },
+  {
+   "file": "f213_game_zzz_titolo_01.png",
+   "schermata": "game.zzz",
+   "w": 1280,
+   "h": 720,
+   "sha256": "dbcb203806de213cc55f5c08f2a1f5aef155f137cf17b77440b344562dcd92fc"
+  },
+  {
+   "file": "f213_game_zzz_titolo_02.png",
+   "schermata": "game.zzz",
+   "w": 1280,
+   "h": 720,
+   "sha256": "f7cb5118d58c90efd67bbc8a9ed051f29136d72bbba84057bddb001254f98967"
+  }
+ ]
+}

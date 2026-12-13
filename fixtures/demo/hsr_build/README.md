@@ -1,0 +1,1 @@
+Demo sintetica (non registrata: la seduta S2 col proprietario non c'è ancora) di una build HSR, `steps.jsonl` nel formato di `crates/ludusd/src/demo.rs`; niente PNG, i testi dei keyframe stanno in `ocr.json` (OCR finto di `ludus.demo`).

@@ -1,0 +1,13 @@
+[project]
+name = "ludus-bench"
+version = "0.0.0"
+description = "Banco di misura della percezione su ludus-pc (F0.3)"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy",
+  "opencv-python-headless",
+  "onnxruntime",
+  "rapidocr-onnxruntime",
+  "psutil",
+  "jeepney",
+]

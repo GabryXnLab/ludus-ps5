@@ -1,0 +1,85 @@
+{
+ "pages": {
+  "stats": [
+   "Seele",
+   "Lv. 80/80",
+   "HP 3,O32",
+   "ATK 1,5O4",
+   "DEF",
+   "568",
+   "SPD 115",
+   "CRIT Rate 5O.O%",
+   "CRIT DMG 1O2.4%",
+   "Quantum DMG Boost 38.8%"
+  ],
+  "traces": [
+   "Basic ATK: Lv. 6",
+   "Skill: Lv. 10",
+   "Ultimate: Lv. 10",
+   "Talent: Lv. 10"
+  ],
+  "light_cone": [
+   "In the Night",
+   "Lv. 80/80",
+   "Superimposition 1"
+  ],
+  "relic_1": [
+   "Musketeer's Wild Wheat Felt Hat",
+   "+15",
+   "HP 705",
+   "· ATK +4.2%",
+   "· CRIT DMG +5.8%",
+   "· SPD +2.3",
+   "· DEF 21"
+  ],
+  "relic_2": [
+   "Musketeer's Coarse Leather Gloves",
+   "+15",
+   "ATK 352",
+   "CRIT Rate +3.2%",
+   "CRIT DMG +12.4%",
+   "SPD +4.6",
+   "HP +3.4%"
+  ],
+  "relic_3": [
+   "Musketeer's Wild Wheat Vest",
+   "+15",
+   "CRIT Rate 32.4%",
+   "ATK 38",
+   "CRIT DMG +5.8%",
+   "SPD +2.3",
+   "DEF +5.2%"
+  ],
+  "relic_4": [
+   "Musketeer's Wild Wheat Boots",
+   "+15",
+   "SPD 25",
+   "ATK +6.4%",
+   "CRIT Rate +2.9%",
+   "CRIT DMG +7.0%",
+   "Effect RES +3.4%"
+  ],
+  "relic_5": [
+   "Rutilant Arena",
+   "+15",
+   "Quantum DMG Boost",
+   "32.4%",
+   "ATK +4.2%",
+   "CRIT Rate +5.8%",
+   "CRIT DMG +5.8%",
+   "HP 42"
+  ],
+  "relic_6": [
+   "Bone Collection's Ornamental Rope",
+   "+15",
+   "ATK +43.2%",
+   "SPD +2.3",
+   "CRIT DMG +5.8%",
+   "CRIT Rate +2.9%",
+   "Break Effect +5.4%"
+  ],
+  "eidolon": [
+   "Eidolon 1"
+  ]
+ }
+}

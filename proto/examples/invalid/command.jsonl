@@ -1,0 +1,27 @@
+{"why": "comando sconosciuto", "doc": {"id": 1, "cmd": "jump"}}
+{"why": "act senza lan", "doc": {"id": 1, "cmd": "act"}}
+{"why": "lan su un comando che non lo prende", "doc": {"id": 1, "cmd": "status", "lan": "X"}}
+{"why": "richiesta senza id", "doc": {"cmd": "status"}}
+{"why": "risposta fallita senza error", "doc": {"id": 1, "ok": false}}
+{"why": "error su risposta riuscita", "doc": {"id": 1, "ok": true, "error": "x"}}
+{"why": "stato console fuori enum", "doc": {"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 1, "console": "on", "stream": "down"}}}
+{"why": "up non prende lan", "doc": {"id": 1, "cmd": "up", "lan": "X"}}
+{"why": "snap senza path", "doc": {"id": 1, "cmd": "snap"}}
+{"why": "path su un comando che non lo prende", "doc": {"id": 1, "cmd": "status", "path": "/tmp/x.png"}}
+{"why": "rec senza path", "doc": {"id": 1, "cmd": "rec"}}
+{"why": "rec_stop non prende path", "doc": {"id": 1, "cmd": "rec_stop", "path": "/tmp/s1"}}
+{"why": "goal senza text", "doc": {"id": 1, "cmd": "goal"}}
+{"why": "text su un comando che non lo prende", "doc": {"id": 1, "cmd": "pause", "text": "x"}}
+{"why": "paused false: si omette", "doc": {"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 1, "console": "ready", "stream": "up", "paused": false}}}
+{"why": "stream_error vuoto: si omette", "doc": {"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 1, "console": "ready", "stream": "down", "stream_error": ""}}}
+{"why": "approve senza ttl_ms", "doc": {"id": 31, "cmd": "approve"}}
+{"why": "assist senza on", "doc": {"id": 1, "cmd": "assist"}}
+{"why": "assist spento con regole", "doc": {"id": 1, "cmd": "assist", "on": false, "rules": ["games/zzz/triggers/dodge"]}}
+{"why": "ttl_s oltre le 2 h", "doc": {"id": 1, "cmd": "assist", "on": true, "ttl_s": 7201}}
+{"why": "demo senza name", "doc": {"id": 1, "cmd": "demo", "scope": "games/hsr"}}
+{"why": "scope su un comando che non lo prende", "doc": {"id": 1, "cmd": "demo_stop", "scope": "games/hsr"}}
+{"why": "demo_mark senza text", "doc": {"id": 1, "cmd": "demo_mark"}}
+{"why": "on su un comando che non lo prende", "doc": {"id": 1, "cmd": "status", "on": true}}
+{"why": "modalità fuori enum", "doc": {"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 1, "console": "ready", "stream": "up", "mode": "auto"}}}
+{"why": "reflex_enable senza rule", "doc": {"id": 1, "cmd": "reflex_enable"}}
+{"why": "rule su un comando che non la prende", "doc": {"id": 1, "cmd": "reflex_list", "rule": "zzz_dodge"}}

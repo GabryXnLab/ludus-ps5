@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/observation.schema.json",
+  "title": "Osservazione compatta (ARCHITETTURA §8.3)",
+  "description": "Forma strutturata di ciò che observe() rende in testo (~60-150 token). delta=true: contiene solo ciò che è cambiato dalla precedente sulla stessa schermata.",
+  "type": "object",
+  "required": ["t", "scr"],
+  "properties": {
+    "t": {"type": "number", "minimum": 0},
+    "delta": {"type": "boolean", "default": false},
+    "scr": {
+      "oneOf": [
+        {"type": "null", "description": "schermata sconosciuta"},
+        {
+          "type": "object",
+          "required": ["id", "conf"],
+          "properties": {
+            "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$"},
+            "conf": {"type": "number", "minimum": 0, "maximum": 1}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "focus": {"type": ["integer", "null"], "minimum": 1, "description": "numero dell'elemento con il fuoco"},
+    "el": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["n", "text"],
+        "properties": {
+          "n": {"type": "integer", "minimum": 1},
+          "text": {"type": "string"},
+          "role": {"enum": ["tile", "button", "tab", "item", "field", "label"]},
+          "box": {"$ref": "#/$defs/box"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "ev": {"type": "array", "items": {"$ref": "event.schema.json"}},
+    "last": {
+      "type": "object",
+      "required": ["act", "result"],
+      "properties": {
+        "act": {"type": "string", "description": "testo LAN o nome di macro/skill/obiettivo"},
+        "result": {"enum": ["ok", "fail", "cancelled", "preempted", "running"]},
+        "note": {"type": "string", "description": "effetto osservato, es. «focus 2→3»"}
+      },
+      "additionalProperties": false
+    },
+    "conf_low": {"type": "boolean", "description": "confidenza della percezione sotto soglia"}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "box": {
+      "description": "x, y, larghezza, altezza in pixel del frame 1280×720",
+      "type": "array",
+      "prefixItems": [
+        {"type": "integer", "minimum": 0},
+        {"type": "integer", "minimum": 0},
+        {"type": "integer", "minimum": 1},
+        {"type": "integer", "minimum": 1}
+      ],
+      "items": false,
+      "minItems": 4
+    }
+  }
+}

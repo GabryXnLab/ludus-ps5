@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/map.schema.json",
+  "title": "Intestazione di una voce della mappa (ARCHITETTURA §9.1)",
+  "description": "Prima riga JSON del file <id>.md nel workspace; sotto, testo libero per chi legge. Descrive col testo visibile, mai coordinate. Ciclo di vita e affidabilità stanno nel registry, non qui.",
+  "type": "object",
+  "required": ["id", "kind", "title"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^(ps5|shared|games/[a-z0-9_-]+)/map/(page|route|lesson|fact)/[a-z0-9_]+$"},
+    "kind": {"enum": ["page", "route", "lesson", "fact"]},
+    "title": {"type": "string", "minLength": 3, "maxLength": 100, "description": "riga dell'indice nel prompt: cosa si trova o si fa, in italiano"},
+    "tags": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 12},
+    "screen_title": {"type": "string", "description": "page: titolo letto a schermo"},
+    "items": {"type": "array", "items": {"type": "string"}, "description": "page: voci visibili nell'ordine a schermo"},
+    "exits": {
+      "type": "array",
+      "description": "page: voce scelta → pagina d'arrivo (id di una page)",
+      "items": {"type": "object", "required": ["item", "to"], "properties": {"item": {"type": "string"}, "to": {"type": "string"}}, "additionalProperties": false}
+    },
+    "from": {"type": "string", "description": "route: pagina di partenza (id di una page) o 'any'"},
+    "to": {"type": "string", "description": "route: pagina d'arrivo"},
+    "steps": {"type": "array", "items": {"type": "string", "minLength": 2}, "minItems": 1, "description": "route: passi descritti col testo visibile; <segnaposto> per le parti variabili"},
+    "text": {"type": "string", "minLength": 3, "description": "lesson: la regola"},
+    "evidence": {"type": "string", "description": "lesson: corsa o osservazione che la sostiene"},
+    "value": {"type": "string", "description": "fact: il dato letto"},
+    "read_at": {"type": "string", "format": "date-time", "description": "fact: quando è stato letto (i fatti invecchiano)"},
+    "exec": {
+      "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"},
+      "description": "route: gli stessi passi di steps per il camminatore (percorri), per etichetta e mai coordinate; con exec la route diventa tested solo dopo un replay ad anello chiuso riuscito"
+    },
+    "params": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9_]+$"}, "uniqueItems": true, "description": "route: segnaposto <nome> usati in exec e steps"},
+    "source": {"type": "string", "minLength": 3, "description": "route: da dove viene (es. demo:hsr_build-2026-11-28)"}
+  },
+  "$defs": {
+    "step": {
+      "oneOf": [
+        {
+          "type": "object", "required": ["do"],
+          "properties": {
+            "do": {"type": "string", "minLength": 1, "description": "LAN"},
+            "expect": {
+              "type": "object", "minProperties": 1,
+              "properties": {"title": {"type": "string"}, "text": {"type": "string"}, "effect": {"enum": ["focus", "screen", "none"]}},
+              "additionalProperties": false
+            },
+            "risk": {"enum": ["none", "confirm"], "default": "none", "description": "confirm: ask_owner prima del passo (potenziare)"}
+          },
+          "additionalProperties": false,
+          "if": {"properties": {"do": {"pattern": "(^|\\s)X(\\s|:|$)"}}}, "then": {"required": ["expect"]}
+        },
+        {
+          "type": "object", "required": ["focus", "via"],
+          "properties": {
+            "focus": {"type": "string", "minLength": 1, "description": "regex del testo a fuoco"},
+            "via": {"enum": ["UP", "DN", "LT", "RT"]},
+            "max": {"type": "integer", "minimum": 1, "maximum": 50},
+            "n": {"type": "integer", "minimum": 0, "description": "conteggio registrato: ripiego se il fuoco non si legge"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object", "required": ["read"],
+          "properties": {"read": {"type": "string", "pattern": "^[a-z0-9_]+$", "description": "nome del blocco letto"}},
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "page"}}}, "then": {"required": ["screen_title", "items"]}},
+    {"if": {"properties": {"kind": {"const": "route"}}}, "then": {"required": ["from", "to", "steps"]}, "else": {"not": {"anyOf": [{"required": ["exec"]}, {"required": ["params"]}, {"required": ["source"]}]}}},
+    {"if": {"properties": {"kind": {"const": "lesson"}}}, "then": {"required": ["text"]}},
+    {"if": {"properties": {"kind": {"const": "fact"}}}, "then": {"required": ["value", "read_at"]}}
+  ]
+}

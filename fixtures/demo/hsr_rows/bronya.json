@@ -1,0 +1,83 @@
+{
+ "pages": {
+  "stats": [
+   "Bronya",
+   "Lv. 80/80",
+   "HP 1,242",
+   "ATK 582",
+   "DEF 533",
+   "SPD 133",
+   "CRIT Rate 5.O%",
+   "CRIT DMG 15O.O%",
+   "Energy Regeneration Rate 119.4%"
+  ],
+  "traces": [
+   "Basic ATK: Lv. 6",
+   "Skill: Lv. 1O",
+   "Ultimate: Lv. ?",
+   "Talent: Lv. 10"
+  ],
+  "light_cone": [
+   "But the Battle Isn't Over",
+   "Lv. 70/80",
+   "Superimposition 1"
+  ],
+  "relic_1": [
+   "Messenger's Holy Hat",
+   "+15",
+   "HP 705",
+   "5PD +2.3",
+   "CRIT DMG +5.8%",
+   "ATK +4.2%",
+   "DEF +5.2%"
+  ],
+  "relic_2": [
+   "Messenger's Gloves",
+   "+12",
+   "ATK 282",
+   "Ef#e@t H1t R?te +3.?%",
+   "CRIT DMG +6.9%",
+   "SPD +2.3",
+   "HP 42"
+  ],
+  "relic_3": [
+   "Messenger's Vest",
+   "+15",
+   "CRIT DMG 62.2%",
+   "SPD +4.6",
+   "Effect RES ?.?%",
+   "ATK +4.2%",
+   "DEF 37"
+  ],
+  "relic_4": [
+   "Messenger's Boots",
+   "+15",
+   "SPD 25",
+   "CRIT DMG +5.8%",
+   "HP +3.4%",
+   "Break Effect +5.4%",
+   "DEF 21"
+  ],
+  "relic_5": [
+   "Fleet of the Ageless",
+   "+15",
+   "HP +43.2%",
+   "SPD +2.3",
+   "CRIT DMG +6.9%",
+   "ATK 19",
+   "Effect RES +3.4%"
+  ],
+  "relic_6": [
+   "Ornamental Rope",
+   "+15",
+   "Energy Regeneration Rate 19.4%",
+   "CRIT DMG +5.8%",
+   "SPD +2.3",
+   "HP +4.3%",
+   "ATK +3.9%"
+  ],
+  "eidolon": [
+   "E0"
+  ]
+ }
+}

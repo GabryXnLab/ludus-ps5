@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/lan.schema.json",
+  "title": "Azione LAN analizzata (ARCHITETTURA §4.1)",
+  "description": "Albero prodotto dal parser LAN (ludusd e gemello in harness). Il testo è la forma per l'LLM; questo è il formato che passa fra i componenti.",
+  "$ref": "#/$defs/action",
+  "$defs": {
+    "ms": {"type": "integer", "minimum": 1, "maximum": 600000},
+    "angle": {"type": "number", "minimum": 0, "exclusiveMaximum": 360, "description": "bussola: 0=su, 90=destra"},
+    "intensity": {"type": "number", "minimum": 0, "maximum": 1, "description": "logica: la calibrazione per gioco la converte in int16"},
+    "button": {"enum": ["X", "O", "Q", "T", "L1", "R1", "L3", "R3", "UP", "DN", "LT", "RT", "OPT", "PS", "TP"]},
+    "action": {
+      "oneOf": [
+        {"$ref": "#/$defs/press"},
+        {"$ref": "#/$defs/trigger"},
+        {"$ref": "#/$defs/stick"},
+        {"$ref": "#/$defs/parallel"},
+        {"$ref": "#/$defs/sequence"},
+        {"$ref": "#/$defs/wait"}
+      ]
+    },
+    "press": {
+      "type": "object",
+      "required": ["kind", "button", "hold_ms"],
+      "properties": {
+        "kind": {"const": "press"},
+        "button": {"$ref": "#/$defs/button"},
+        "hold_ms": {"$ref": "#/$defs/ms", "description": "80 se il testo non lo indica"}
+      },
+      "additionalProperties": false
+    },
+    "trigger": {
+      "type": "object",
+      "required": ["kind", "side", "value", "ms"],
+      "properties": {
+        "kind": {"const": "trigger"},
+        "side": {"enum": ["L2", "R2"]},
+        "value": {"$ref": "#/$defs/intensity"},
+        "ms": {"$ref": "#/$defs/ms"}
+      },
+      "additionalProperties": false
+    },
+    "stick": {
+      "type": "object",
+      "required": ["kind", "stick", "motion"],
+      "properties": {
+        "kind": {"const": "stick"},
+        "stick": {"enum": ["L", "R"]},
+        "motion": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "angle", "intensity", "ms"],
+              "properties": {
+                "type": {"const": "hold"},
+                "angle": {"$ref": "#/$defs/angle"},
+                "intensity": {"$ref": "#/$defs/intensity"},
+                "ms": {"$ref": "#/$defs/ms"}
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "from_angle", "to_angle", "intensity", "ms"],
+              "properties": {
+                "type": {"const": "arc"},
+                "from_angle": {"$ref": "#/$defs/angle"},
+                "to_angle": {"$ref": "#/$defs/angle"},
+                "intensity": {"$ref": "#/$defs/intensity"},
+                "ms": {"$ref": "#/$defs/ms"}
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "angle", "from_intensity", "to_intensity", "ms"],
+              "properties": {
+                "type": {"const": "ramp"},
+                "angle": {"$ref": "#/$defs/angle"},
+                "from_intensity": {"$ref": "#/$defs/intensity"},
+                "to_intensity": {"$ref": "#/$defs/intensity"},
+                "ms": {"$ref": "#/$defs/ms"}
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "intensity", "ms", "dir"],
+              "properties": {
+                "type": {"const": "circle"},
+                "intensity": {"$ref": "#/$defs/intensity"},
+                "ms": {"$ref": "#/$defs/ms"},
+                "dir": {"enum": ["cw", "ccw"]}
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "angle"],
+              "properties": {
+                "type": {"const": "flick"},
+                "angle": {"$ref": "#/$defs/angle"}
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "parallel": {
+      "description": "[ a ; +500 b ; ... ]: tracce che partono insieme, ciascuna col suo ritardo",
+      "type": "object",
+      "required": ["kind", "tracks"],
+      "properties": {
+        "kind": {"const": "parallel"},
+        "tracks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["at_ms", "action"],
+            "properties": {
+              "at_ms": {"type": "integer", "minimum": 0, "maximum": 600000},
+              "action": {"$ref": "#/$defs/action"}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "sequence": {
+      "description": "più righe LAN una dopo l'altra (corpo di una macro)",
+      "type": "object",
+      "required": ["kind", "steps"],
+      "properties": {
+        "kind": {"const": "sequence"},
+        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/action"}}
+      },
+      "additionalProperties": false
+    },
+    "wait": {
+      "description": "wait <condizione> <timeout>: allo scadere l'azione fallisce",
+      "type": "object",
+      "required": ["kind", "until", "timeout_ms"],
+      "properties": {
+        "kind": {"const": "wait"},
+        "until": {"type": "string", "pattern": "^[a-z_]+(=|!=)[A-Za-z0-9_.*:-]+$"},
+        "timeout_ms": {"$ref": "#/$defs/ms"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,471 @@
+//! Motore dei riflessi v1 (ARCHITETTURA §6, traccia D DB.5): puro e deterministico, il tempo lo passa il chiamante.
+//!
+//! Semantica:
+//! - ogni nodo dell'albero filtra il proprio valore con l'isteresi: si accende dopo `hold_frames` valutazioni vere di
+//!   fila e `stable_ms` di verità continua, si spegne dopo `release_frames` valutazioni false (predefiniti 1, 0, 1);
+//! - una regola si valuta solo sugli ingressi da cui dipende (audio, frame, schermata, evento): per una regola di soli
+//!   colori una valutazione è un frame; `audio` ed `event` sono impulsi, veri solo nella valutazione che li porta e
+//!   seguiti da una valutazione di assestamento (che conta come una in più per `hold_frames`/`release_frames`);
+//! - la regola scatta sul fronte di salita della radice: dopo uno scatto si riarma solo quando la radice si spegne. Se il
+//!   cooldown blocca, la regola resta armata e scatta alla prima valutazione utile con la radice ancora accesa;
+//! - un ttl scaduto, `max_fires` raggiunto o più di `rate_limit.count` scatti in `per_ms` sospendono la regola
+//!   (`Outcome::Suspended`, una volta sola): niente più scatti finché non la si ricarica.
+//!
+//! `template`, `hash` e `ocr` (F3.3) non sono ancora supportati: `add` li rifiuta.
+
+use std::collections::VecDeque;
+
+use ludus_proto::event::{Priority, SuspendReason};
+use ludus_proto::lan::{self, Action, Button};
+use ludus_sense::sound::{Matcher, SoundParams};
+
+use crate::rule::{Condition, Do, Hysteresis, Leaf, Roi, Rule};
+
+/// Tolleranza per canale di una condizione `color` senza `tolerance`.
+pub const DEFAULT_TOLERANCE: u8 = 16;
+/// Durata massima del `do` di una regola di assistenza (K3).
+pub const ASSIST_MAX_MS: u32 = 1000;
+/// Al più tanti pixel campionati per roi di colore.
+const COLOR_SAMPLES: u32 = 4096;
+
+const AUDIO: u8 = 1;
+const FRAME: u8 = 2;
+const SCREEN: u8 = 4;
+const EVENT: u8 = 8;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fire {
+    pub rule: String,
+    pub t_ms: u64,
+    /// Scatti della regola compreso questo.
+    pub count: u32,
+    pub act: Do,
+    /// L'azione già analizzata se `act` è testo LAN.
+    pub lan: Option<Action>,
+    pub priority: Priority,
+    pub wake_agent: bool,
+    /// Se lo scatto viene da un suono: stima dei ms fra l'inizio del suono e `t_ms` (da `sound::Hit`).
+    pub signal_ago_ms: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Fired(Fire),
+    Suspended { rule: String, t_ms: u64, reason: SuspendReason },
+}
+
+/// Campione audio risolto per nome (`<scope>/sounds/<nome>.wav` + sidecar): PCM mono 48 kHz e parametri.
+pub type SoundResolver<'a> = dyn FnMut(&str) -> Result<(Vec<i16>, SoundParams), String> + 'a;
+
+enum Node {
+    Leaf(usize),
+    All(Vec<usize>),
+    Any(Vec<usize>),
+    Not(usize),
+}
+
+#[derive(Default)]
+struct Filter {
+    hyst: Hysteresis,
+    on: bool,
+    true_run: u32,
+    false_run: u32,
+    since: Option<u64>,
+}
+
+impl Filter {
+    fn step(&mut self, raw: bool, t_ms: u64) -> bool {
+        if raw {
+            self.false_run = 0;
+            self.true_run = self.true_run.saturating_add(1);
+            let since = *self.since.get_or_insert(t_ms);
+            if !self.on
+                && self.true_run >= self.hyst.hold_frames.unwrap_or(1)
+                && t_ms.saturating_sub(since) >= self.hyst.stable_ms.unwrap_or(0)
+            {
+                self.on = true;
+            }
+        } else {
+            self.true_run = 0;
+            self.since = None;
+            self.false_run = self.false_run.saturating_add(1);
+            if self.on && self.false_run >= self.hyst.release_frames.unwrap_or(1) {
+                self.on = false;
+            }
+        }
+        self.on
+    }
+}
+
+enum LeafRt {
+    Color { rgb: [u8; 3], roi: Roi, tol: u8 },
+    Audio(Box<Matcher>),
+    Screen { pattern: String, negate: bool },
+    Event(String),
+}
+
+struct Slot {
+    rule: Rule,
+    lan: Option<Action>,
+    nodes: Vec<(Node, Filter)>,
+    leaves: Vec<LeafRt>,
+    values: Vec<bool>,
+    deps: u8,
+    loaded_ms: u64,
+    fires: u32,
+    last_fire: Option<u64>,
+    recent: VecDeque<u64>,
+    /// Radice accesa e non ancora scattata da quando si è accesa.
+    pending: bool,
+    suspended: Option<SuspendReason>,
+    signal_ago: Option<f32>,
+    /// Spenta da `set_enabled`: resta caricata ma non valuta né scatta.
+    enabled: bool,
+}
+
+#[derive(Default)]
+pub struct Engine {
+    slots: Vec<Slot>,
+    screen: Option<String>,
+}
+
+impl Engine {
+    pub fn new() -> Engine {
+        Engine::default()
+    }
+
+    /// Carica una regola al tempo `t_ms` (da qui parte il suo ttl). Errore su id doppio, condizioni non supportate,
+    /// LAN non valida, `do` di un'assistenza oltre K3 (solo tasti e grilletti, niente PS, ≤ 1 s) o campione mancante.
+    pub fn add(&mut self, rule: Rule, t_ms: u64, sounds: &mut SoundResolver) -> Result<(), String> {
+        if self.slots.iter().any(|s| s.rule.id == rule.id) {
+            return Err(format!("regola «{}» già caricata", rule.id));
+        }
+        let lan = match &rule.act {
+            Do::Lan(text) => Some(lan::parse(text).map_err(|e| format!("{}: do «{text}»: {e}", rule.id))?),
+            _ => None,
+        };
+        if rule.assist {
+            let ms = assist_ms(lan.as_ref().unwrap()).map_err(|e| format!("{}: assistenza: {e}", rule.id))?;
+            if ms > ASSIST_MAX_MS {
+                return Err(format!("{}: assistenza: il do dura {ms} ms, al più {ASSIST_MAX_MS}", rule.id));
+            }
+        }
+        let (mut nodes, mut leaves, mut deps) = (Vec::new(), Vec::new(), 0u8);
+        build(&rule.when, &mut nodes, &mut leaves, &mut deps, sounds).map_err(|e| format!("{}: {e}", rule.id))?;
+        let values = leaves.iter().map(|l| screen_value(l, self.screen.as_deref())).collect();
+        self.slots.push(Slot {
+            rule,
+            lan,
+            nodes,
+            leaves,
+            values,
+            deps,
+            loaded_ms: t_ms,
+            fires: 0,
+            last_fire: None,
+            recent: VecDeque::new(),
+            pending: false,
+            suspended: None,
+            signal_ago: None,
+            enabled: true,
+        });
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: &str) -> bool {
+        let n = self.slots.len();
+        self.slots.retain(|s| s.rule.id != id);
+        self.slots.len() != n
+    }
+
+    pub fn rules(&self) -> impl Iterator<Item = &Rule> {
+        self.slots.iter().map(|s| &s.rule)
+    }
+
+    pub fn fires(&self, id: &str) -> Option<u32> {
+        self.slot(id).map(|s| s.fires)
+    }
+
+    /// Abilita o disabilita una regola caricata (non tocca contatori né sospensione); `false` se l'id non c'è.
+    pub fn set_enabled(&mut self, id: &str, enabled: bool) -> bool {
+        match self.slots.iter_mut().find(|s| s.rule.id == id) {
+            Some(s) => {
+                s.enabled = enabled;
+                s.pending = false;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn enabled(&self, id: &str) -> Option<bool> {
+        self.slot(id).map(|s| s.enabled)
+    }
+
+    pub fn suspended(&self, id: &str) -> Option<SuspendReason> {
+        self.slot(id).and_then(|s| s.suspended)
+    }
+
+    fn slot(&self, id: &str) -> Option<&Slot> {
+        self.slots.iter().find(|s| s.rule.id == id)
+    }
+
+    /// Un blocco PCM (s16 interleaved a `ludus_sense::audio::CHANNELS` canali) che finisce a `t_ms`.
+    pub fn on_audio(&mut self, t_ms: u64, pcm: &[i16]) -> Vec<Outcome> {
+        self.run(t_ms, AUDIO, |slot| {
+            let mut ago: Option<f32> = None;
+            for (l, v) in slot.leaves.iter_mut().zip(slot.values.iter_mut()) {
+                if let LeafRt::Audio(m) = l {
+                    let hit = m.push(pcm);
+                    *v = hit.is_some();
+                    if let Some(h) = hit {
+                        ago = Some(ago.map_or(h.onset_ago_ms, |a| a.max(h.onset_ago_ms)));
+                    }
+                }
+            }
+            slot.signal_ago = ago;
+        })
+    }
+
+    /// Un frame BGRx `width`×`height` (le roi sono nel frame logico 1280×720 e si scalano).
+    pub fn on_frame(&mut self, t_ms: u64, width: u32, height: u32, bgrx: &[u8]) -> Vec<Outcome> {
+        self.run(t_ms, FRAME, |slot| {
+            for (l, v) in slot.leaves.iter().zip(slot.values.iter_mut()) {
+                if let LeafRt::Color { rgb, roi, tol } = l {
+                    *v = color_match(width, height, bgrx, *roi, *rgb, *tol);
+                }
+            }
+        })
+    }
+
+    /// Schermata corrente (`None` = sconosciuta).
+    pub fn on_screen(&mut self, t_ms: u64, screen: Option<&str>) -> Vec<Outcome> {
+        self.screen = screen.map(String::from);
+        let cur = self.screen.clone();
+        self.run(t_ms, SCREEN, |slot| {
+            for (l, v) in slot.leaves.iter().zip(slot.values.iter_mut()) {
+                if matches!(l, LeafRt::Screen { .. }) {
+                    *v = screen_value(l, cur.as_deref());
+                }
+            }
+        })
+    }
+
+    /// Un evento del demone come `tipo[:dettaglio]` (es. `goal.failed:stuck`). Una condizione senza dettaglio vale
+    /// per ogni dettaglio.
+    pub fn on_event(&mut self, t_ms: u64, event: &str) -> Vec<Outcome> {
+        self.run(t_ms, EVENT, |slot| {
+            for (l, v) in slot.leaves.iter().zip(slot.values.iter_mut()) {
+                if let LeafRt::Event(p) = l {
+                    *v = event == p || event.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with(':'));
+                }
+            }
+        })
+    }
+
+    /// Solo le scadenze dei ttl, per chi non ha ingressi da passare.
+    pub fn tick(&mut self, t_ms: u64) -> Vec<Outcome> {
+        let mut out = Vec::new();
+        for s in &mut self.slots {
+            expire(s, t_ms, &mut out);
+        }
+        out
+    }
+
+    fn run(&mut self, t_ms: u64, source: u8, mut feed: impl FnMut(&mut Slot)) -> Vec<Outcome> {
+        let mut out = Vec::new();
+        for s in &mut self.slots {
+            if !s.enabled || s.deps & source == 0 || expire(s, t_ms, &mut out) {
+                continue;
+            }
+            feed(s);
+            let root = evaluate(s, t_ms);
+            if root {
+                attempt(s, t_ms, &mut out);
+            } else {
+                s.pending = false;
+            }
+            // impulsi: valgono solo per questa valutazione; se ce n'era uno, una valutazione di assestamento lo spegne
+            // perché il prossimo sia un fronte nuovo
+            let mut pulse = false;
+            for (l, v) in s.leaves.iter().zip(s.values.iter_mut()) {
+                if matches!(l, LeafRt::Audio(_) | LeafRt::Event(_)) {
+                    pulse |= *v;
+                    *v = false;
+                }
+            }
+            if pulse && !evaluate(s, t_ms) {
+                s.pending = false;
+            }
+        }
+        out
+    }
+}
+
+/// Valuta l'albero; ritorna il valore filtrato della radice e tiene `pending` sul fronte di salita.
+fn evaluate(s: &mut Slot, t_ms: u64) -> bool {
+    let mut vals = vec![false; s.nodes.len()];
+    let was_on = s.nodes.last().is_some_and(|(_, f)| f.on);
+    for i in 0..s.nodes.len() {
+        let raw = match &s.nodes[i].0 {
+            Node::Leaf(l) => s.values[*l],
+            Node::All(c) => c.iter().all(|&j| vals[j]),
+            Node::Any(c) => c.iter().any(|&j| vals[j]),
+            Node::Not(j) => !vals[*j],
+        };
+        vals[i] = s.nodes[i].1.step(raw, t_ms);
+    }
+    let on = *vals.last().unwrap();
+    if on && !was_on {
+        s.pending = true;
+    }
+    on
+}
+
+fn attempt(s: &mut Slot, t_ms: u64, out: &mut Vec<Outcome>) {
+    if !s.pending || s.suspended.is_some() {
+        return;
+    }
+    let r = &s.rule;
+    if let (Some(cd), Some(last)) = (r.cooldown_ms, s.last_fire) {
+        if t_ms.saturating_sub(last) < cd {
+            return;
+        }
+    }
+    if let Some(rl) = r.rate_limit {
+        while s.recent.front().is_some_and(|&f| t_ms.saturating_sub(f) >= rl.per_ms) {
+            s.recent.pop_front();
+        }
+        if s.recent.len() as u32 >= rl.count {
+            suspend(s, t_ms, SuspendReason::Burst, out);
+            return;
+        }
+    }
+    s.fires += 1;
+    s.last_fire = Some(t_ms);
+    s.recent.push_back(t_ms);
+    s.pending = false;
+    out.push(Outcome::Fired(Fire {
+        rule: s.rule.id.clone(),
+        t_ms,
+        count: s.fires,
+        act: s.rule.act.clone(),
+        lan: s.lan.clone(),
+        priority: s.rule.priority,
+        wake_agent: s.rule.wake_agent,
+        signal_ago_ms: s.signal_ago,
+    }));
+    if s.rule.max_fires.is_some_and(|m| s.fires >= m) {
+        suspend(s, t_ms, SuspendReason::MaxFires, out);
+    }
+}
+
+/// `true` se la regola è (o diventa ora) sospesa.
+fn expire(s: &mut Slot, t_ms: u64, out: &mut Vec<Outcome>) -> bool {
+    if s.suspended.is_none() && s.rule.ttl_s.is_some_and(|ttl| t_ms >= s.loaded_ms.saturating_add(ttl * 1000)) {
+        suspend(s, t_ms, SuspendReason::Ttl, out);
+    }
+    s.suspended.is_some()
+}
+
+fn suspend(s: &mut Slot, t_ms: u64, reason: SuspendReason, out: &mut Vec<Outcome>) {
+    s.suspended = Some(reason);
+    s.pending = false;
+    out.push(Outcome::Suspended { rule: s.rule.id.clone(), t_ms, reason });
+}
+
+fn build(c: &Condition, nodes: &mut Vec<(Node, Filter)>, leaves: &mut Vec<LeafRt>, deps: &mut u8, sounds: &mut SoundResolver) -> Result<usize, String> {
+    let (node, hyst) = match c {
+        Condition::Leaf(leaf, h) => {
+            let (rt, dep) = match leaf {
+                Leaf::Color { rgb, roi, tolerance } => {
+                    (LeafRt::Color { rgb: *rgb, roi: *roi, tol: tolerance.unwrap_or(DEFAULT_TOLERANCE) }, FRAME)
+                }
+                Leaf::Audio { sample, threshold } => {
+                    let (pcm, mut params) = sounds(sample).map_err(|e| format!("campione «{sample}»: {e}"))?;
+                    if let Some(t) = threshold {
+                        params.threshold = *t as f32;
+                    }
+                    let m = Matcher::new(&pcm, params).map_err(|e| format!("campione «{sample}»: {e}"))?;
+                    (LeafRt::Audio(Box::new(m)), AUDIO)
+                }
+                Leaf::Screen { pattern, negate } => (LeafRt::Screen { pattern: pattern.clone(), negate: *negate }, SCREEN),
+                Leaf::Event(e) => (LeafRt::Event(e.clone()), EVENT),
+                Leaf::Template { .. } | Leaf::Hash { .. } | Leaf::Ocr { .. } => {
+                    return Err("condizioni template/hash/ocr non ancora supportate (F3.3)".into());
+                }
+            };
+            *deps |= dep;
+            leaves.push(rt);
+            (Node::Leaf(leaves.len() - 1), *h)
+        }
+        Condition::All(cs, h) | Condition::Any(cs, h) => {
+            let kids = cs.iter().map(|c| build(c, nodes, leaves, deps, sounds)).collect::<Result<Vec<_>, _>>()?;
+            (if matches!(c, Condition::All(..)) { Node::All(kids) } else { Node::Any(kids) }, *h)
+        }
+        Condition::Not(inner) => (Node::Not(build(inner, nodes, leaves, deps, sounds)?), Hysteresis::default()),
+    };
+    nodes.push((node, Filter { hyst, ..Filter::default() }));
+    Ok(nodes.len() - 1)
+}
+
+fn screen_value(l: &LeafRt, screen: Option<&str>) -> bool {
+    match l {
+        LeafRt::Screen { pattern, negate } => screen.is_some_and(|s| glob(pattern, s)) != *negate,
+        _ => false,
+    }
+}
+
+/// `*` vale qualunque sequenza (anche vuota).
+fn glob(pattern: &str, s: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == s,
+        Some((head, tail)) => {
+            let Some(rest) = s.strip_prefix(head) else { return false };
+            (0..=rest.len()).filter(|&i| rest.is_char_boundary(i)).any(|i| glob(tail, &rest[i..]))
+        }
+    }
+}
+
+/// Almeno metà dei pixel (campionati) della roi entro `tol` per canale da `rgb`.
+fn color_match(width: u32, height: u32, bgrx: &[u8], roi: Roi, rgb: [u8; 3], tol: u8) -> bool {
+    if width == 0 || height == 0 || bgrx.len() < (width * height * 4) as usize {
+        return false;
+    }
+    let sx = |x: u32| (x as u64 * width as u64 / 1280) as u32;
+    let sy = |y: u32| (y as u64 * height as u64 / 720) as u32;
+    let (x0, y0) = (sx(roi[0]), sy(roi[1]));
+    let (x1, y1) = (sx((roi[0] + roi[2]).min(1280)).max(x0 + 1).min(width), sy((roi[1] + roi[3]).min(720)).max(y0 + 1).min(height));
+    let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+    if w == 0 || h == 0 {
+        return false;
+    }
+    let step = ((w as u64 * h as u64 / COLOR_SAMPLES as u64) as f64).sqrt().ceil().max(1.0) as u32;
+    let (mut hits, mut total) = (0u32, 0u32);
+    for y in (y0..y1).step_by(step as usize) {
+        for x in (x0..x1).step_by(step as usize) {
+            let i = ((y * width + x) * 4) as usize;
+            let px = [bgrx[i + 2], bgrx[i + 1], bgrx[i]];
+            total += 1;
+            if px.iter().zip(rgb).all(|(&a, b)| a.abs_diff(b) <= tol) {
+                hits += 1;
+            }
+        }
+    }
+    hits * 2 >= total
+}
+
+/// Durata del `do` di un'assistenza; errore se esce da K3 (levette, attese, PS).
+fn assist_ms(a: &Action) -> Result<u32, String> {
+    Ok(match a {
+        Action::Press { button: Button::PS, .. } => return Err("niente PS".into()),
+        Action::Press { hold_ms, .. } => *hold_ms,
+        Action::Trigger { ms, .. } => *ms,
+        Action::Stick { .. } => return Err("niente levette".into()),
+        Action::Wait { .. } => return Err("niente wait".into()),
+        Action::Sequence { steps } => steps.iter().map(assist_ms).sum::<Result<u32, _>>()?,
+        Action::Parallel { tracks } => {
+            tracks.iter().map(|t| Ok(t.at_ms + assist_ms(&t.action)?)).collect::<Result<Vec<u32>, String>>()?.into_iter().max().unwrap_or(0)
+        }
+    })
+}

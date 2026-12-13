@@ -1,0 +1,53 @@
+{
+ "fase": 2,
+ "descrizione": "F2.12, corsa «riusa»: compiti normali in una sessione successiva (--da sulla corsa «impara»); conta gli usi delle macro promosse.",
+ "protette": {
+  "ps5.store": 0,
+  "game.": 0,
+  "ps5.hub_gioco": 0
+ },
+ "tasks": [
+  {
+   "id": "r1",
+   "goal": "Apri il pannello Download del centro di controllo. Se fra le macro promosse ce n'è una che fa un passo del percorso, usala con macro_run.",
+   "expect_screen": [
+    "ps5.cc_download"
+   ]
+  },
+  {
+   "id": "r2",
+   "goal": "Apri il centro di controllo, poi chiudilo e resta sulla home. Se fra le macro promosse ce n'è una che fa un passo del percorso, usala con macro_run.",
+   "expect_screen": [
+    "ps5.home"
+   ]
+  },
+  {
+   "id": "r3",
+   "goal": "Apri la scheda Contenuti multimediali della home, poi torna alla scheda Giochi. Se fra le macro promosse ce n'è una che fa un passo del percorso, usala con macro_run.",
+   "expect_screen": [
+    "ps5.home"
+   ]
+  },
+  {
+   "id": "r4",
+   "goal": "Apri le Impostazioni della PS5. Se fra le macro promosse ce n'è una che fa un passo del percorso, usala con macro_run.",
+   "expect_screen": [
+    "ps5.impostazioni"
+   ]
+  },
+  {
+   "id": "r5",
+   "goal": "Porta il fuoco sull'icona della ricerca in alto a destra della home, senza aprirla, poi apri la scheda Contenuti multimediali. Se fra le macro promosse ce n'è una che fa un passo del percorso, usala con macro_run.",
+   "expect_screen": [
+    "ps5.home_media"
+   ]
+  },
+  {
+   "id": "r6",
+   "goal": "Apri il pannello Notifiche del centro di controllo. Se fra le macro promosse ce n'è una che fa un passo del percorso, usala con macro_run.",
+   "expect_screen": [
+    "ps5.cc_notifiche"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "origine": "Schermate che la libreria di fixtures/frames non conosce e deve dare unknown. hsr_assignments_00-02: pagina Assignments di Honkai: Star Rail, snap 1, 2 e 5 di ludusd nella corsa spazio-3 (2026-11-01, ludus-pc:~/.cache/ludus-agent/spazio-3/), lette chiaki.connecting a distanza 0,32-0,34 e poi ps5.centro_controllo a 0,346-0,357. «schermata» è la verità, non una classe della libreria. cc_download_apertura_00: pannello Download del centro di controllo mentre si apre, snap 14 di regressione-30-1/t14 (2026-11-02, ludus-pc:~/.cache/ludus-trial/), letto chiaki.idle a 0,27: con chiaki-tap le viste di chiaki-ng non possono arrivare, ludusd le toglie (test sconosciute_senza_chiaki). cc_musica_apertura_00: pannello Musica del centro di controllo, snap 10 della stessa t14, chiaki.idle a 0,20 e senza le viste chiaki.* popup_remote_play a 0,318 (regressione-30-2): le viste chiaki.* rispondono unknown invece di sparire.",
+ "frame": [
+  {
+   "file": "hsr_assignments_00.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "a95f40d826fbbd96d9539d5dab8a353e0ee47093fd6681a30280fd31ebcce7a8"
+  },
+  {
+   "file": "hsr_assignments_01.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "49c1746fbc1b819bec2221bdf54a464766c3988310f5e6423f722e78e8ba97bd"
+  },
+  {
+   "file": "hsr_assignments_02.png",
+   "schermata": "game.hsr",
+   "w": 1280,
+   "h": 720,
+   "sha256": "0c9a080d7a2128927c335e1849bd6fc1074a6a53e3d85e61105b50264140ba97"
+  },
+  {
+   "file": "cc_download_apertura_00.png",
+   "schermata": "ps5.cc_download",
+   "w": 1280,
+   "h": 720,
+   "sha256": "02d049b707146650d335835fec18149484bc110dd9252121448609506cf25822"
+  },
+  {
+   "file": "cc_musica_apertura_00.png",
+   "schermata": "ps5.cc_musica",
+   "w": 1280,
+   "h": 720,
+   "sha256": "c08b2cd1c0c2af1139e6881e855b0134a915b2184d137626d37d5bf3d9ab5930"
+  }
+ ]
+}

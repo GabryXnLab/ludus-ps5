@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/event.schema.json",
+  "title": "Evento di ludusd (ARCHITETTURA §2, §4, §6, §7, §8.1)",
+  "description": "Una riga JSON del flusso di eventi sul socket Unix. t = secondi dall'avvio della sessione (orologio monotono).",
+  "type": "object",
+  "required": ["t", "type"],
+  "properties": {
+    "t": {"type": "number", "minimum": 0},
+    "type": {"type": "string"},
+    "wake_agent": {"type": "boolean", "description": "evento marcato per svegliare l'agente (§8.1)"}
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/action_event"},
+    {"$ref": "#/$defs/action_effect"},
+    {"$ref": "#/$defs/goal_event"},
+    {"$ref": "#/$defs/screen_changed"},
+    {"$ref": "#/$defs/unknown_screen"},
+    {"$ref": "#/$defs/reflex_fired"},
+    {"$ref": "#/$defs/rule_suspended"},
+    {"$ref": "#/$defs/audio"},
+    {"$ref": "#/$defs/notif"},
+    {"$ref": "#/$defs/owner_input"},
+    {"$ref": "#/$defs/safety"},
+    {"$ref": "#/$defs/stream"}
+  ],
+  "$defs": {
+    "priority": {"enum": ["safety", "owner", "reflex", "skill", "plan"]},
+    "channel": {"type": "string", "pattern": "^(btn:(X|O|Q|T|L1|R1|L3|R3|UP|DN|LT|RT|OPT|PS|TP)|stick:(L|R)|trig:(L2|R2))$"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$"},
+    "base": {
+      "properties": {
+        "t": true,
+        "type": true,
+        "wake_agent": true
+      }
+    },
+    "action_event": {
+      "$ref": "#/$defs/base",
+      "required": ["action_id", "priority"],
+      "properties": {
+        "type": {"enum": ["action.started", "action.done", "action.cancelled", "action.preempted"]},
+        "action_id": {"type": "string", "minLength": 1},
+        "priority": {"$ref": "#/$defs/priority"},
+        "channels": {"type": "array", "items": {"$ref": "#/$defs/channel"}, "uniqueItems": true},
+        "by": {"$ref": "#/$defs/priority", "description": "solo per preempted: chi ha preso il canale"},
+        "lan": {"type": "string", "description": "testo LAN eseguito, per il log"}
+      },
+      "unevaluatedProperties": false
+    },
+    "action_effect": {
+      "$ref": "#/$defs/base",
+      "description": "effetto visibile di un'azione, frame prima contro frame dopo (F2.2): conferma dell'input senza conoscere la schermata",
+      "required": ["action_id", "effect", "frac", "settled"],
+      "properties": {
+        "type": {"const": "action.effect"},
+        "action_id": {"type": "string", "minLength": 1},
+        "effect": {"enum": ["none", "focus", "screen", "other"], "description": "none: nulla di visibile (input forse perso); focus: fuoco spostato; screen: altra schermata o sovrapposizione; other: cambi piccoli senza zona"},
+        "frac": {"type": "number", "minimum": 0, "maximum": 1, "description": "frazione di punti cambiati"},
+        "to": {"$ref": "#/$defs/roi", "description": "zona dove arriva il fuoco (schiarisce)"},
+        "from": {"$ref": "#/$defs/roi", "description": "zona da cui parte il fuoco (scurisce)"},
+        "settled": {"type": "boolean", "description": "false: lo schermo non si è fermato entro l'attesa massima, il dopo è un frame in movimento"}
+      },
+      "unevaluatedProperties": false
+    },
+    "roi": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4, "description": "x, y, w, h in coordinate logiche 1280×720"},
+    "goal_event": {
+      "$ref": "#/$defs/base",
+      "required": ["goal_id"],
+      "properties": {
+        "type": {"enum": ["goal.progress", "goal.done", "goal.failed"]},
+        "goal_id": {"type": "string", "minLength": 1},
+        "d": {"type": "number", "description": "distanza residua (goal.progress)"},
+        "reason": {"enum": ["stuck", "lost_target", "timeout", "preempted"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"const": "goal.failed"}}}, "then": {"required": ["reason"]}}
+      ],
+      "unevaluatedProperties": false
+    },
+    "screen_changed": {
+      "$ref": "#/$defs/base",
+      "required": ["screen", "conf"],
+      "properties": {
+        "type": {"const": "screen.changed"},
+        "screen": {"$ref": "#/$defs/id"},
+        "conf": {"type": "number", "minimum": 0, "maximum": 1},
+        "prev": {"$ref": "#/$defs/id"}
+      },
+      "unevaluatedProperties": false
+    },
+    "unknown_screen": {
+      "$ref": "#/$defs/base",
+      "properties": {
+        "type": {"const": "unknown_screen"},
+        "best": {"$ref": "#/$defs/id"},
+        "conf": {"type": "number", "minimum": 0, "maximum": 1}
+      },
+      "unevaluatedProperties": false
+    },
+    "reflex_fired": {
+      "$ref": "#/$defs/base",
+      "required": ["rule"],
+      "properties": {
+        "type": {"const": "reflex.fired"},
+        "rule": {"$ref": "#/$defs/id"},
+        "count": {"type": "integer", "minimum": 1, "description": "scatti aggregati (×N nell'osservazione)"},
+        "lat_ms": {"type": "number", "minimum": 0, "description": "inizio del segnale (es. del suono) → submit al mixer, in ms"},
+        "shadow": {"const": true, "description": "ombra: scatto solo annotato, nessun input; assente se ha premuto"}
+      },
+      "unevaluatedProperties": false
+    },
+    "rule_suspended": {
+      "$ref": "#/$defs/base",
+      "required": ["rule", "reason"],
+      "properties": {
+        "type": {"const": "rule_suspended"},
+        "rule": {"$ref": "#/$defs/id"},
+        "reason": {"enum": ["max_fires", "burst", "ttl", "error"]}
+      },
+      "unevaluatedProperties": false
+    },
+    "audio": {
+      "$ref": "#/$defs/base",
+      "required": ["label"],
+      "properties": {
+        "type": {"const": "audio"},
+        "label": {"$ref": "#/$defs/id"},
+        "conf": {"type": "number", "minimum": 0, "maximum": 1}
+      },
+      "unevaluatedProperties": false
+    },
+    "notif": {
+      "$ref": "#/$defs/base",
+      "required": ["text"],
+      "properties": {
+        "type": {"const": "notif"},
+        "text": {"type": "string"}
+      },
+      "unevaluatedProperties": false
+    },
+    "owner_input": {
+      "$ref": "#/$defs/base",
+      "required": ["state"],
+      "properties": {
+        "type": {"const": "owner_input"},
+        "state": {"enum": ["active", "idle"], "description": "active: tracce dell'agente in pausa (precedenza del proprietario)"}
+      },
+      "unevaluatedProperties": false
+    },
+    "safety": {
+      "$ref": "#/$defs/base",
+      "required": ["reason"],
+      "properties": {
+        "type": {"const": "safety"},
+        "reason": {"enum": ["rate_limit", "forbidden_input", "stop", "session_time", "session_budget", "low_confidence", "goal_failures", "owner"], "description": "owner: act rifiutato perché gioca il proprietario (ARCHITETTURA §4, Modalità)"},
+        "detail": {"type": "string"}
+      },
+      "unevaluatedProperties": false
+    },
+    "stream": {
+      "$ref": "#/$defs/base",
+      "required": ["state"],
+      "properties": {
+        "type": {"const": "stream"},
+        "state": {"enum": ["connecting", "up", "down", "reconnecting"]}
+      },
+      "unevaluatedProperties": false
+    }
+  }
+}

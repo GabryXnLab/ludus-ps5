@@ -1,0 +1,31 @@
+{"id": 1, "cmd": "status"}
+{"id": 2, "cmd": "subscribe"}
+{"id": 3, "cmd": "stop"}
+{"id": 4, "cmd": "act", "lan": "X"}
+{"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 12.5, "console": "unknown", "stream": "down"}}
+{"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 80.0, "console": "ready", "stream": "up", "screen": "ps5.home", "frames": 2400}}
+{"id": 2, "ok": true}
+{"id": 4, "ok": true, "action_id": "a1"}
+{"id": 9, "ok": false, "error": "comando sconosciuto: jump"}
+{"id": 5, "cmd": "up"}
+{"id": 6, "cmd": "down"}
+{"id": 7, "cmd": "snap", "path": "/tmp/x.png"}
+{"id": 8, "cmd": "rec", "path": "/tmp/ludus-rec/s1"}
+{"id": 9, "cmd": "rec_stop"}
+{"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 90.0, "console": "ready", "stream": "up", "frames": 2700, "rec": "/tmp/ludus-rec/s1"}}
+{"id": 10, "cmd": "pause"}
+{"id": 11, "cmd": "resume"}
+{"id": 12, "cmd": "goal", "text": "porta Trailblazer al livello 20"}
+{"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 95.0, "console": "ready", "stream": "up", "paused": true, "goal": "porta Trailblazer al livello 20"}}
+{"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 40.0, "console": "standby", "stream": "reconnecting", "screen": "chiaki.connecting", "stream_error": "Session request connect failed: No route to host"}}
+{"id": 30, "cmd": "approve", "ttl_ms": 10000}
+{"id": 40, "cmd": "assist", "on": true, "rules": ["games/zzz/triggers/dodge"], "shadow": true, "ttl_s": 3600}
+{"id": 41, "cmd": "assist", "on": false}
+{"id": 42, "cmd": "demo", "scope": "games/hsr", "name": "build"}
+{"id": 43, "cmd": "demo_mark", "text": "qui si legge la scheda dei relic"}
+{"id": 44, "cmd": "demo_stop"}
+{"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 99.0, "console": "ready", "stream": "up", "mode": "demo", "owner": "active"}}
+{"id": 45, "cmd": "reflex_list"}
+{"id": 46, "cmd": "reflex_enable", "rule": "zzz_dodge"}
+{"id": 47, "cmd": "reflex_disable", "rule": "zzz_dodge"}
+{"id": 2, "ok": true, "reflexes": [{"id": "zzz_dodge", "assist": true, "fires": 3, "enabled": true}, {"id": "low_hp", "assist": false, "fires": 50, "enabled": false, "suspended": "max_fires"}]}

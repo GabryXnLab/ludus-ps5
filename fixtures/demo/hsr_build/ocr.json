@@ -1,0 +1,268 @@
+{
+ "frames": {
+  "key/0001-pre.png": "characters",
+  "key/0001-post.png": "characters",
+  "key/0002-post.png": "characters",
+  "key/0003-post.png": "details",
+  "key/0004-post.png": "relics",
+  "key/0005-post.png": "relics",
+  "key/0006-post.png": "relics",
+  "key/0007-post.png": "relics",
+  "key/0008-post.png": "relics",
+  "key/0009-post.png": "equip",
+  "key/0010-post.png": "relics",
+  "key/0011-post.png": "relics",
+  "key/0012-post.png": "enhance",
+  "key/0013-post.png": "relics",
+  "key/0014-post.png": "relics",
+  "key/0015-post.png": "salvage"
+ },
+ "pages": {
+  "characters": {
+   "lines": [
+    "Characters",
+    "Dan Heng",
+    "March 7th",
+    "Firefly",
+    "Ruan Mei"
+   ],
+   "boxes": [
+    [
+     40,
+     18,
+     200,
+     30
+    ],
+    [
+     60,
+     120,
+     300,
+     40
+    ],
+    [
+     60,
+     190,
+     300,
+     40
+    ],
+    [
+     60,
+     260,
+     300,
+     40
+    ],
+    [
+     60,
+     330,
+     300,
+     40
+    ]
+   ]
+  },
+  "details": {
+   "lines": [
+    "Details",
+    "Firefly",
+    "Path of Destruction",
+    "Traces",
+    "Eidolons"
+   ],
+   "boxes": [
+    [
+     40,
+     18,
+     200,
+     30
+    ],
+    [
+     60,
+     120,
+     300,
+     40
+    ],
+    [
+     60,
+     190,
+     300,
+     40
+    ],
+    [
+     60,
+     260,
+     300,
+     40
+    ],
+    [
+     60,
+     330,
+     300,
+     40
+    ]
+   ]
+  },
+  "relics": {
+   "lines": [
+    "Relics",
+    "Head",
+    "Hands",
+    "Body",
+    "Feet",
+    "Equip",
+    "Enhance",
+    "Salvage"
+   ],
+   "boxes": [
+    [
+     40,
+     18,
+     200,
+     30
+    ],
+    [
+     60,
+     120,
+     300,
+     40
+    ],
+    [
+     60,
+     190,
+     300,
+     40
+    ],
+    [
+     60,
+     260,
+     300,
+     40
+    ],
+    [
+     60,
+     330,
+     300,
+     40
+    ],
+    [
+     700,
+     620,
+     160,
+     40
+    ],
+    [
+     900,
+     620,
+     160,
+     40
+    ],
+    [
+     1100,
+     620,
+     160,
+     40
+    ]
+   ]
+  },
+  "equip": {
+   "lines": [
+    "Equip",
+    "Spirit Whip of the Thief",
+    "Switch",
+    "Unequip"
+   ],
+   "boxes": [
+    [
+     40,
+     18,
+     200,
+     30
+    ],
+    [
+     60,
+     120,
+     300,
+     40
+    ],
+    [
+     60,
+     190,
+     300,
+     40
+    ],
+    [
+     60,
+     260,
+     300,
+     40
+    ]
+   ]
+  },
+  "enhance": {
+   "lines": [
+    "Enhance",
+    "Level Up",
+    "Auto Add",
+    "Fuel Selected"
+   ],
+   "boxes": [
+    [
+     40,
+     18,
+     200,
+     30
+    ],
+    [
+     60,
+     120,
+     300,
+     40
+    ],
+    [
+     60,
+     190,
+     300,
+     40
+    ],
+    [
+     60,
+     260,
+     300,
+     40
+    ]
+   ]
+  },
+  "salvage": {
+   "lines": [
+    "Salvage",
+    "Select All",
+    "Rarity Filter",
+    "Confirm Salvage"
+   ],
+   "boxes": [
+    [
+     40,
+     18,
+     200,
+     30
+    ],
+    [
+     60,
+     120,
+     300,
+     40
+    ],
+    [
+     60,
+     190,
+     300,
+     40
+    ],
+    [
+     60,
+     260,
+     300,
+     40
+    ]
+   ]
+  }
+ }
+}

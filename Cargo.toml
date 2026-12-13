@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ludus-proto = { path = "crates/ludus-proto" }
+ludus-pad = { path = "crates/ludus-pad" }
+ludus-sense = { path = "crates/ludus-sense" }
+ludus-reflex = { path = "crates/ludus-reflex" }
+ludus-rec = { path = "crates/ludus-rec" }
+ludus-life = { path = "crates/ludus-life" }
+
+# Dipendenze ottimizzate anche in debug: i test della percezione decodificano decine di PNG
+# (60 s senza, ~2 s con).
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.ludus-sense]
+opt-level = 2

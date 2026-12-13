@@ -1,0 +1,13 @@
+{"why": "regola dell'agente senza ttl_s", "doc": {"id": "r", "owner": "agent", "scope": "ps5", "when": {"screen": "ps5.home"}, "do": "X", "max_fires": 3}}
+{"why": "regola dell'agente senza max_fires", "doc": {"id": "r", "owner": "agent", "scope": "ps5", "when": {"screen": "ps5.home"}, "do": "X", "ttl_s": 60}}
+{"why": "l'agente non può usare la priorità safety", "doc": {"id": "r", "owner": "agent", "scope": "ps5", "when": {"screen": "ps5.home"}, "do": "X", "ttl_s": 60, "max_fires": 3, "priority": "safety"}}
+{"why": "template senza roi", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"template": "t"}, "do": "X"}}
+{"why": "due condizioni nello stesso nodo", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"template": "t", "roi": [0, 0, 10, 10], "screen": "ps5.home"}, "do": "X"}}
+{"why": "roi fuori dal frame 1280×720", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"template": "t", "roi": [1300, 0, 10, 10]}, "do": "X"}}
+{"why": "scope malformato", "doc": {"id": "r", "owner": "system", "scope": "astrobot", "when": {"screen": "ps5.home"}, "do": "X"}}
+{"why": "do con due azioni", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"screen": "ps5.home"}, "do": {"macro": "a", "emit": "b"}}}
+{"why": "manca scope", "doc": {"id": "r", "owner": "system", "when": {"screen": "ps5.home"}, "do": "X"}}
+{"why": "assist con owner agent", "doc": {"id": "r", "owner": "agent", "assist": true, "scope": "game.zzz", "when": {"audio": "c"}, "do": "R1", "cooldown_ms": 400, "max_fires": 20, "ttl_s": 60}}
+{"why": "assist senza max_fires", "doc": {"id": "r", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"audio": "c"}, "do": "R1", "cooldown_ms": 400}}
+{"why": "assist senza cooldown_ms", "doc": {"id": "r", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"audio": "c"}, "do": "R1", "max_fires": 20}}
+{"why": "assist con una macro invece del testo LAN", "doc": {"id": "r", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"audio": "c"}, "do": {"macro": "m"}, "cooldown_ms": 400, "max_fires": 20}}

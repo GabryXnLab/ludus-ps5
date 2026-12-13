@@ -1,0 +1,5 @@
+# Versione unica per dev-server (rustup) e ludus-pc (flake.nix, dal flake comune di build-kit), allineata ad Athena.
+[toolchain]
+channel = "1.99.0"
+profile = "minimal"
+components = ["clippy", "rust-src"]

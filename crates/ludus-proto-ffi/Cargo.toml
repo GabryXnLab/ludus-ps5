@@ -1,0 +1,27 @@
+[package]
+name = "ludus-proto-ffi"
+description = "Binding uniffi di ludus-proto per l'app Android (traccia C, voce C3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# `cdylib` è la `.so` caricata da JNA su Android; `lib` serve ai test e a `uniffi-bindgen`.
+crate-type = ["cdylib", "lib"]
+name = "ludus_proto_ffi"
+
+# Il generatore gira sull'host in library mode; dietro una feature perché `uniffi/cli` porta
+# askama, goblin e clap, che non devono finire nella compilazione per Android né nel workspace.
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+ludus-proto.workspace = true
+serde_json.workspace = true
+uniffi = "0.32"

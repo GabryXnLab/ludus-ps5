@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/sound.schema.json",
+  "title": "Campione audio di un riflesso (ARCHITETTURA §6)",
+  "description": "Sidecar <nome>.json accanto a <nome>.wav (48 kHz, mono, s16, ≤ 2 s). La soglia della regola vince su quella del sidecar.",
+  "type": "object",
+  "required": ["id", "duration_ms", "prefix_ms", "threshold", "bands"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_]*$"},
+    "duration_ms": {"type": "integer", "minimum": 1, "maximum": 2000},
+    "prefix_ms": {"type": "integer", "minimum": 40, "maximum": 500, "description": "parte iniziale su cui si correla: il rilevamento arriva dopo prefix_ms"},
+    "threshold": {"type": "number", "minimum": 0, "maximum": 1},
+    "bands": {
+      "type": "array",
+      "description": "[Hz minimo, Hz massimo] dei filtri mel",
+      "prefixItems": [
+        {"type": "number", "minimum": 0, "maximum": 24000},
+        {"type": "number", "minimum": 0, "maximum": 24000}
+      ],
+      "items": false,
+      "minItems": 2
+    },
+    "calibrated": {
+      "type": "object",
+      "required": ["occurrences", "false_per_hour", "at"],
+      "properties": {
+        "occurrences": {"type": "integer", "minimum": 0},
+        "false_per_hour": {"type": "number", "minimum": 0},
+        "at": {"type": "string", "format": "date-time"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

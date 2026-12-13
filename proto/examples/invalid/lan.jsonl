@@ -1,0 +1,7 @@
+{"why": "intensità oltre 1", "doc": {"kind": "stick", "stick": "L", "motion": {"type": "hold", "angle": 90, "intensity": 1.5, "ms": 800}}}
+{"why": "angolo 360 (la bussola va da 0 a <360)", "doc": {"kind": "stick", "stick": "L", "motion": {"type": "flick", "angle": 360}}}
+{"why": "L2 non è un tasto: è un grilletto", "doc": {"kind": "press", "button": "L2", "hold_ms": 80}}
+{"why": "durata zero", "doc": {"kind": "press", "button": "X", "hold_ms": 0}}
+{"why": "wait senza timeout", "doc": {"kind": "wait", "until": "screen=ps5.home"}}
+{"why": "campo sconosciuto", "doc": {"kind": "press", "button": "X", "hold_ms": 80, "x": 3}}
+{"why": "parallelo vuoto", "doc": {"kind": "parallel", "tracks": []}}

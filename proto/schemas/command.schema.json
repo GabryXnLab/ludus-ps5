@@ -1,0 +1,602 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/command.schema.json",
+  "title": "Comando e risposta sul socket di ludusd (ARCHITETTURA §2)",
+  "description": "Una riga JSON sul socket Unix: richiesta del client (cmd) o risposta di ludusd (ok). Dopo subscribe il socket porta anche righe di event.schema.json, riconoscibili perché hanno type e non id.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/reply"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": [
+        "id",
+        "cmd"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "scelto dal client, ripetuto nella risposta"
+        },
+        "cmd": {
+          "enum": [
+            "status",
+            "subscribe",
+            "stop",
+            "act",
+            "up",
+            "down",
+            "snap",
+            "rec",
+            "rec_stop",
+            "pause",
+            "resume",
+            "goal",
+            "approve",
+            "assist",
+            "demo",
+            "demo_stop",
+            "demo_mark",
+            "reflex_list",
+            "reflex_enable",
+            "reflex_disable"
+          ],
+          "description": "snap: salva l'ultimo frame dello stream come PNG in path e risponde col numero del frame (frame); rec: registra in path (cartella nuova, ARCHITETTURA §10) finché arriva rec_stop; up: console sveglia e stream su (ARCHITETTURA §3); down: chiude lo stream e mette la console a riposo; pause: rifiuta act finché arriva resume (cancella le azioni in corso; la navigazione propria di ludusd prosegue); goal: obiettivo corrente dell'agente in text, lo sostituisce; approve: il proprietario autorizza ✕ sulle schermate a rischio acquisto per ttl_ms (guardrail F2.9, crates/ludusd/src/guard.rs); assist: il proprietario accende (on true) o spegne la modalità assist, con le sole regole owner: \"owner\" e assist: true, solo tasti e grilletti, act rifiutato, scadenza ttl_s (ARCHITETTURA §4, Modalità); demo: il proprietario gioca e ludusd registra i suoi passi come dimostrazione name sotto scope, act rifiutato fino a demo_stop; demo_mark: nota del proprietario (text) nella demo in corso; reflex_list: elenca le regole dei riflessi nel motore (reply.reflexes); reflex_enable e reflex_disable: riaccendono o spengono la regola rule (resta caricata ma non scatta)"
+        },
+        "lan": {
+          "type": "string",
+          "minLength": 1,
+          "description": "solo per act: testo LAN (lan.md)"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "solo per snap (file PNG da scrivere) e rec (cartella della sessione, non deve contenerne già una)"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "solo per goal (obiettivo in linguaggio naturale) e demo_mark (nota nella demo)"
+        },
+        "ttl_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "description": "solo per approve"
+        },
+        "look": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "solo per act: frame (reply.frame) di uno snap fatto dall'agente; richiesto se l'azione contiene ✕ (guardrail F2.9: non precedente all'ultimo cambio di schermata, al massimo 30 s, un solo ✕ per snap)"
+        },
+        "expect": {
+          "type": "string",
+          "minLength": 3,
+          "description": "solo per act: conseguenza attesa dichiarata; richiesta se l'azione contiene ✕, finisce nel log"
+        },
+        "on": {
+          "type": "boolean",
+          "description": "solo per assist: accende o spegne"
+        },
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.-]*(/[a-z0-9][a-z0-9_.-]*)*$"
+          },
+          "description": "solo per assist con on true: percorsi delle regole (es. games/zzz/triggers/dodge); assenti = quelle già caricate"
+        },
+        "shadow": {
+          "type": "boolean",
+          "description": "solo per assist con on true: ombra, reflex.fired con shadow senza premere"
+        },
+        "ttl_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7200,
+          "description": "solo per assist con on true: scadenza in secondi, predefinita 7200"
+        },
+        "scope": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*(/[a-z0-9][a-z0-9_.-]*)*$",
+          "description": "solo per demo: ambito degli artefatti (es. games/hsr)"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+          "description": "solo per demo: nome della dimostrazione"
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_]*$",
+          "description": "solo per reflex_enable e reflex_disable: id della regola"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "act"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "lan"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "lan"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "enum": [
+                  "snap",
+                  "rec"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "path"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "path"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "enum": [
+                  "goal",
+                  "demo_mark"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "text"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "approve"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ttl_ms"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "ttl_ms"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "act"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "look"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "act"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "expect"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "assist"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "on"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "on"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "assist"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "rules"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "assist"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "shadow"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "assist"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "ttl_s"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "demo"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "scope"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "scope"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "demo"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "name"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "const": "assist"
+              },
+              "on": {
+                "const": false
+              }
+            },
+            "required": [
+              "cmd",
+              "on"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "rules"
+                  ]
+                },
+                {
+                  "required": [
+                    "shadow"
+                  ]
+                },
+                {
+                  "required": [
+                    "ttl_s"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cmd": {
+                "enum": [
+                  "reflex_enable",
+                  "reflex_disable"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "rule"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "rule"
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "reply": {
+      "type": "object",
+      "required": [
+        "id",
+        "ok"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "action_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "risposta ad act"
+        },
+        "error": {
+          "type": "string",
+          "minLength": 1
+        },
+        "frame": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "risposta a snap: numero (Frame.seq) del frame salvato, da citare come look in un act con ✕"
+        },
+        "reflexes": {
+          "type": "array",
+          "description": "risposta a reflex_list",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "assist",
+              "fires",
+              "enabled"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "assist": {
+                "type": "boolean"
+              },
+              "fires": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "suspended": {
+                "enum": [
+                  "max_fires",
+                  "burst",
+                  "ttl",
+                  "error"
+                ],
+                "description": "motivo della sospensione, assente se attiva"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "error"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "object",
+      "required": [
+        "version",
+        "uptime_s",
+        "console",
+        "stream"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "uptime_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "console": {
+          "enum": [
+            "unknown",
+            "ready",
+            "standby",
+            "absent"
+          ]
+        },
+        "stream": {
+          "enum": [
+            "connecting",
+            "up",
+            "down",
+            "reconnecting"
+          ]
+        },
+        "screen": {
+          "type": "string",
+          "description": "ultima schermata riconosciuta, se c'è"
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "frame ricevuti dalla sorgente video dall'avvio; assente se la percezione non è attiva"
+        },
+        "rec": {
+          "type": "string",
+          "minLength": 1,
+          "description": "cartella della registrazione in corso, se c'è"
+        },
+        "paused": {
+          "const": true,
+          "description": "presente solo dopo pause e fino a resume"
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "description": "obiettivo corrente, se c'è"
+        },
+        "stream_error": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ultimo errore di connessione di chiaki-ng, dal suo stderr (in modalità stream non mostra schermate d'errore); si azzera quando lo stream sale"
+        },
+        "mode": {
+          "enum": [
+            "agent",
+            "demo",
+            "assist"
+          ],
+          "description": "chi gioca (ARCHITETTURA §4, Modalità); assente = agent"
+        },
+        "owner": {
+          "enum": [
+            "absent",
+            "idle",
+            "active"
+          ],
+          "description": "DualSense del proprietario: non trovato, fermo, in uso; assente = lettura spenta (LUDUS_OWNER=off)"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,72 @@
+name: Build App
+
+# Build dell'app Android di controllo remoto (Kotlin + Compose, `app/`). La logica sta nel reusable
+# GabryXnLab/android-ci (`android-build.yml`): qui ci sono solo le scelte. Il build Gradle lancia
+# `crates/ludus-proto-ffi/build-android.sh` (cargo-ndk) per le ABI di `ludus.abis`; Rust e cargo-ndk
+# li prepara il reusable (input `rust`, default true). Firma: quella di debug del progetto.
+run-name: >-
+  Build App${{ inputs.debug == true && ' · debug' || '' }}${{ inputs.abis != 'arm64-v8a,x86_64' && format(' · {0}', inputs.abis) || '' }}${{ inputs.runner == 'github' && ' · GitHub' || '' }}${{ inputs.max_workers != 'auto' && format(' · {0} worker', inputs.max_workers) || '' }}${{ inputs.clear_cache == true && ' · cache pulita' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Dove buildare: self-hosted (dev-server, Linux ARM64) | github (runner GitHub-hosted, consuma minuti Actions)'
+        required: false
+        default: 'self-hosted'
+        type: choice
+        options:
+          - self-hosted
+          - github
+      max_workers:
+        description: '⚙️ Worker di Gradle/cargo. auto = le CPU libere di dev-server in quel momento (mai sotto 2), su GitHub tutte. 4 = tutta la macchina, 2 = lascia spazio a un altra build.'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - '4'
+          - '2'
+      clear_cache:
+        description: '🧹 Solo self-hosted: cancella la cartella target di cargo di Ludus e per questo run Gradle, ccache e sccache ricompilano invece di fidarsi delle cache condivise.'
+        required: false
+        default: false
+        type: boolean
+      abis:
+        description: '🧬 ABI della libreria nativa (CSV). arm64-v8a = telefoni, x86_64 = emulatore di ludus-pc.'
+        required: false
+        default: 'arm64-v8a,x86_64'
+        type: choice
+        options:
+          - 'arm64-v8a,x86_64'
+          - 'arm64-v8a'
+          - 'x86_64'
+      debug:
+        description: 'APK debug (assembleDebug) invece di release.'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    uses: GabryXnLab/android-ci/.github/workflows/android-build.yml@main
+    with:
+      app_name: Ludus
+      runner: ${{ inputs.runner }}
+      max_workers: ${{ inputs.max_workers }}
+      clear_cache: ${{ inputs.clear_cache == true }}
+      project_dir: app
+      gradle_task: ':app:assembleRelease'
+      abis: ${{ inputs.abis }}
+      abis_property: ludus.abis
+      debug: ${{ inputs.debug == true }}
+      artifact_name: Ludus-app
+      # Topic "Build" del gruppo Telegram delle notifiche (id nei secret).
+      telegram_topic_id: '6'
+    secrets:
+      BUILD_CACHE_S3: ${{ secrets.BUILD_CACHE_S3 }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

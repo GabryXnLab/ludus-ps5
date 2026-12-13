@@ -1,0 +1,25 @@
+# Istanza privata per l'agente di Ludus: solo mesh (MESH_IP:8101) e loopback, nessun accesso pubblico.
+# secret_key e limiter non servono a un servizio che nessun utente raggiunge: la chiave viene generata da deploy.sh.
+use_default_settings: true
+general:
+  instance_name: "ludus-search"
+  enable_metrics: false
+search:
+  safe_search: 0
+  formats: [html, json]   # json è ciò che legge l'agente
+server:
+  limiter: false
+  image_proxy: false
+  secret_key: "__SECRET__"
+  bind_address: "0.0.0.0"
+  port: 8080
+ui:
+  static_use_hash: true
+# brave, duckduckgo e google cse vengono sospesi a intermittenza (too many requests, CAPTCHA, dal 2026-11-02 ~12:00):
+# motori in più spenti di default, attivati con l'autorizzazione del proprietario (2026-11-02 sera).
+# Provati e tolti: qwant e mojeek («access denied» dall'IP di dev-server), startpage (captcha a prova di lavoro).
+engines:
+  - name: bing
+    disabled: false
+  - name: yahoo
+    disabled: false

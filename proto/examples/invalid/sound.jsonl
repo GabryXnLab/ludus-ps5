@@ -1,0 +1,4 @@
+{"why": "sidecar senza prefix_ms", "doc": {"id": "c", "duration_ms": 600, "threshold": 0.8, "bands": [300, 8000]}}
+{"why": "prefisso sotto 40 ms", "doc": {"id": "c", "duration_ms": 600, "prefix_ms": 20, "threshold": 0.8, "bands": [300, 8000]}}
+{"why": "campione oltre 2 s", "doc": {"id": "c", "duration_ms": 2500, "prefix_ms": 120, "threshold": 0.8, "bands": [300, 8000]}}
+{"why": "bande con un solo estremo", "doc": {"id": "c", "duration_ms": 600, "prefix_ms": 120, "threshold": 0.8, "bands": [300]}}

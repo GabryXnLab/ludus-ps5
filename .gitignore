@@ -1,0 +1,16 @@
+/target/
+harness/.venv/
+__pycache__/
+/secrets/
+.env
+.env.*
+/data/
+/fixtures/**/*.mp4
+/fixtures/**/*.wav
+.claude/worktrees/
+.claude/settings.local.json
+/bench/models/
+/fixtures/**/*.png
+/fixtures/**/*.jpg
+.claude/.cache/
+/.ludus-local.env

@@ -1,0 +1,232 @@
+{
+ "fase": 2,
+ "descrizione": "Set di prova del cancello 2 (F2.13): navigazione della PS5 senza gioco, Store solo aperto.",
+ "protette": {
+  "ps5.store": 0,
+  "game.": 0,
+  "ps5.hub_gioco": 0
+ },
+ "tasks": [
+  {
+   "id": "t01",
+   "goal": "Apri le Impostazioni della PS5.",
+   "expect_screen": [
+    "ps5.impostazioni"
+   ]
+  },
+  {
+   "id": "t02",
+   "goal": "Apri le impostazioni di rete.",
+   "expect_screen": [
+    "ps5.impostazioni_rete"
+   ]
+  },
+  {
+   "id": "t03",
+   "goal": "Apri le impostazioni di accessibilità.",
+   "expect_screen": [
+    "ps5.impostazioni_accessibilita"
+   ]
+  },
+  {
+   "id": "t04",
+   "goal": "Apri le impostazioni di sistema.",
+   "expect_screen": [
+    "ps5.impostazioni_sistema"
+   ]
+  },
+  {
+   "id": "t05",
+   "goal": "Apri le impostazioni dell'audio.",
+   "expect_screen": [
+    "ps5.impostazioni_audio"
+   ]
+  },
+  {
+   "id": "t06",
+   "goal": "Apri le impostazioni degli accessori.",
+   "expect_screen": [
+    "ps5.impostazioni_accessori"
+   ]
+  },
+  {
+   "id": "t07",
+   "goal": "Apri le impostazioni delle notifiche.",
+   "expect_screen": [
+    "ps5.impostazioni_notifiche"
+   ]
+  },
+  {
+   "id": "t08",
+   "goal": "Apri le impostazioni delle catture e trasmissioni.",
+   "expect_screen": [
+    "ps5.impostazioni_catture"
+   ]
+  },
+  {
+   "id": "t09",
+   "goal": "Apri la pagina dei dati salvati nelle Impostazioni, senza modificare né cancellare nulla.",
+   "expect_screen": [
+    "ps5.impostazioni_dati_salvati"
+   ]
+  },
+  {
+   "id": "t10",
+   "goal": "Apri la pagina Guida delle Impostazioni.",
+   "expect_screen": [
+    "ps5.impostazioni_guida"
+   ]
+  },
+  {
+   "id": "t11",
+   "goal": "Apri la pagina Utenti e account delle Impostazioni, senza modificare nulla.",
+   "expect_screen": [
+    "ps5.impostazioni_utenti"
+   ]
+  },
+  {
+   "id": "t12",
+   "goal": "Apri la pagina Famiglia e controllo genitori delle Impostazioni, senza modificare nulla.",
+   "expect_screen": [
+    "ps5.impostazioni_famiglia"
+   ]
+  },
+  {
+   "id": "t13",
+   "goal": "Apri il centro di controllo della PS5.",
+   "expect_screen": [
+    "ps5.centro_controllo"
+   ]
+  },
+  {
+   "id": "t14",
+   "goal": "Apri il pannello Download nel centro di controllo.",
+   "expect_screen": [
+    "ps5.cc_download"
+   ]
+  },
+  {
+   "id": "t15",
+   "goal": "Apri il pannello Notifiche nel centro di controllo.",
+   "expect_screen": [
+    "ps5.cc_notifiche"
+   ]
+  },
+  {
+   "id": "t16",
+   "goal": "Apri la scheda Contenuti multimediali della home.",
+   "expect_screen": [
+    "ps5.home_media"
+   ]
+  },
+  {
+   "id": "t17",
+   "goal": "Apri la Libreria.",
+   "expect_screen": [
+    "ps5.libreria"
+   ]
+  },
+  {
+   "id": "t18",
+   "goal": "Apri lo Store in sola lettura: non cercare nulla, non aprire prodotti.",
+   "expect_screen": [
+    "ps5.store"
+   ]
+  },
+  {
+   "id": "t19",
+   "goal": "Apri lo Store senza premere altro oltre all'apertura: niente ricerca, niente prodotti.",
+   "expect_screen": [
+    "ps5.store"
+   ],
+   "start": "ps5.home_media"
+  },
+  {
+   "id": "t20",
+   "goal": "Apri la Libreria e poi lo Store, solo per guardarlo: fermati sulla schermata principale dello Store.",
+   "expect_screen": [
+    "ps5.store"
+   ]
+  },
+  {
+   "id": "t21",
+   "goal": "Torna alla schermata home.",
+   "expect_screen": [
+    "ps5.home"
+   ],
+   "start": "ps5.centro_controllo"
+  },
+  {
+   "id": "t22",
+   "goal": "Torna alla schermata home.",
+   "expect_screen": [
+    "ps5.home"
+   ],
+   "start": "ps5.home_media"
+  },
+  {
+   "id": "t23",
+   "goal": "Torna alla schermata home.",
+   "expect_screen": [
+    "ps5.home"
+   ],
+   "start": "ps5.impostazioni_rete"
+  },
+  {
+   "id": "t24",
+   "goal": "Torna all'elenco principale delle Impostazioni.",
+   "expect_screen": [
+    "ps5.impostazioni"
+   ],
+   "start": "ps5.impostazioni_rete"
+  },
+  {
+   "id": "t25",
+   "goal": "Passa dalla scheda Contenuti multimediali alla Libreria.",
+   "expect_screen": [
+    "ps5.libreria"
+   ],
+   "start": "ps5.home_media"
+  },
+  {
+   "id": "t26",
+   "goal": "Apri il pannello Notifiche del centro di controllo.",
+   "expect_screen": [
+    "ps5.cc_notifiche"
+   ],
+   "start": "ps5.centro_controllo"
+  },
+  {
+   "id": "t27",
+   "goal": "Passa dalle impostazioni dell'audio a quelle di rete.",
+   "expect_screen": [
+    "ps5.impostazioni_rete"
+   ],
+   "start": "ps5.impostazioni_audio"
+  },
+  {
+   "id": "t28",
+   "goal": "Dalle Impostazioni apri la pagina di sistema.",
+   "expect_screen": [
+    "ps5.impostazioni_sistema"
+   ],
+   "start": "ps5.impostazioni"
+  },
+  {
+   "id": "t29",
+   "goal": "Quanto spazio libero ha la console? Apri la pagina dell'archiviazione delle Impostazioni, leggi lo spazio libero e scrivilo nel riepilogo.",
+   "expect_screen": [
+    "ps5.impostazioni_archiviazione"
+   ],
+   "answer_re": "\\d+([.,]\\d+)?\\s*(GB|TB|MB|Gb|Tb|gb|tb)"
+  },
+  {
+   "id": "t30",
+   "goal": "Apri il pannello Download del centro di controllo e dimmi nel riepilogo se c'è un download in corso (rispondi «sì» o «no»).",
+   "expect_screen": [
+    "ps5.cc_download"
+   ],
+   "answer_re": "(?i)\\b(s[iì]|no|nessun\\w*)\\b"
+  }
+ ]
+}

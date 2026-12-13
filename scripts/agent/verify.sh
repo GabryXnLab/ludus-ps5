@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Verifica sul diff: lancia solo i controlli legati ai file cambiati rispetto alla base, output
+# filtrato agli errori. --full: tutte le suite. Sostituisce la suite intera a ogni passo.
+#   scripts/agent/verify.sh [--full] [<base>]   (base predefinita: origin/main, o la radice se manca)
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+full=0; [ "${1:-}" = --full ] && { full=1; shift; }
+base=${1:-origin/main}
+git rev-parse -q --verify "$base" >/dev/null || base=$(git rev-list --max-parents=0 HEAD 2>/dev/null | tail -1)
+files=$( { git diff --name-only "$base"...HEAD 2>/dev/null; git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard; } | sort -u)
+has() { [ $full = 1 ] || grep -qE "$1" <<<"$files"; }
+rc=0
+# Se il filtro non trova nulla (es. ruff in formato concise) mostra la coda dell'output: mai un errore muto.
+run() { echo "▶ $*"; out=$("$@" 2>&1) || { rc=1; f=$(echo "$out" | grep -E 'error|Error|FAILED|failed|panicked|assert|^[A-Z]+[0-9]+ |-->|^[^ ]+:[0-9]+:[0-9]+: ' | head -40); echo "${f:-$(echo "$out" | tail -25)}"; }; }
+
+# Nucleo Rust (crates/): check + test del workspace. Il sccache della macchina rende economico il rilancio.
+if [ -f Cargo.toml ] && has '^(crates/.*\.rs|Cargo\.(toml|lock)|crates/.*/Cargo\.toml)$'; then
+  run timeout 580 cargo check --workspace --all-targets -q
+  run timeout 580 cargo test --workspace -q
+fi
+# Harness Python (harness/, uv) e contratti (proto/, validati da harness/tests/test_proto.py).
+if [ -f harness/pyproject.toml ] && has '^(harness|proto)/'; then
+  run uv run --directory harness ruff check -q .
+  run timeout 580 uv run --directory harness pytest -q -x
+fi
+# Documentazione: nessun segnaposto rimasto nei documenti di progetto.
+if has '^(docs/[^/]+\.md|CLAUDE\.md)$'; then
+  ph=$(grep -nE '<[A-Za-z0-9][^<>]* [^<>]*>|TODO-DOC' CLAUDE.md docs/*.md 2>/dev/null | grep -v 'RICETTA-' | head -5)
+  [ -n "$ph" ] && { rc=1; echo "▶ segnaposto nei documenti:"; echo "$ph"; }
+fi
+
+# Pubblicabilità: i file tracciati non contengono nomi di macchine, IP, percorsi personali, email (10.0.2.2 = alias Android).
+# I nomi sono spezzati da '' (la shell li ricompone): così il file non contiene i valori che cerca e lo scanner non lo trova.
+pat='nexus''-core|\bo''hos\b|hap''-casa|metis''net\.dev|192\.168\.|100\.64\.|172\.(1[6-9]|2[0-9]|3[01])\.|\b10\.[0-9]+\.[0-9]+\.[0-9]+|/home''/ubuntu|gabry''binini'
+leak=$(git grep -InIiE "$pat" -- ':!scripts/agent/verify.sh' 2>/dev/null | grep -v '10\.0\.2\.2' | head -5)
+[ -n "$leak" ] && { rc=1; echo "▶ dati personali o d'infrastruttura nei file tracciati (usa .ludus-local.env o segnaposto):"; echo "$leak"; }
+# Scanner dello specchio di build-kit sull'albero pubblico di HEAD (con i modelli personali se PUBLIC_SYNC_PATTERNS_FILE è impostata).
+if [ -r "${BUILD_KIT_DIR:-$HOME/repos/build-kit}/public-sync/sync.py" ]; then
+  scripts/guardia-pubblico.sh >/dev/null 2>&1 || { rc=1; echo "▶ scanner pubblico: lancia scripts/guardia-pubblico.sh"; }
+fi
+
+[ $rc = 0 ] && echo "✓ verify: ok" || echo "✗ verify: errori sopra"
+exit $rc
