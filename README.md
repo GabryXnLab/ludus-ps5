@@ -13,7 +13,7 @@ only signal is the video and audio stream, the only actuator is the controller.
 sound or image, learned micro-models, game play) are planned in [`docs/ROADMAP.md`](docs/ROADMAP.md) and not built.
 This is a personal test tool, not a product, and it is not distributed.
 
-*Built by directing AI coding agents; every claim below is backed by a test or a measurement in this repository.*
+*Built by directing AI coding agents; every claim below is backed by a test or a measurement in this repository. The method and its tools: [turncost](https://github.com/GabryXnLab/turncost).*
 
 ## What was measured
 
