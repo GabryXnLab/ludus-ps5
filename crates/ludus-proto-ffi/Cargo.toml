@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
+doctest = false
 # `cdylib` è la `.so` caricata da JNA su Android; `lib` serve ai test e a `uniffi-bindgen`.
 crate-type = ["cdylib", "lib"]
 name = "ludus_proto_ffi"

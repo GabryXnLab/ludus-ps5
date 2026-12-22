@@ -14,9 +14,16 @@ rc=0
 run() { echo "▶ $*"; out=$("$@" 2>&1) || { rc=1; f=$(echo "$out" | grep -E 'error|Error|FAILED|failed|panicked|assert|^[A-Z]+[0-9]+ |-->|^[^ ]+:[0-9]+:[0-9]+: ' | head -40); echo "${f:-$(echo "$out" | tail -25)}"; }; }
 
 # Nucleo Rust (crates/): check + test del workspace. Il sccache della macchina rende economico il rilancio.
-if [ -f Cargo.toml ] && has '^(crates/.*\.rs|Cargo\.(toml|lock)|crates/.*/Cargo\.toml)$'; then
-  run timeout 580 cargo check --workspace --all-targets -q
-  run timeout 580 cargo test --workspace -q
+if [ -f Cargo.toml ] && has '^(crates/.*\.rs|Cargo\.(toml|lock)|tachys\.toml|crates/.*/Cargo\.toml|fixtures/|proto/)'; then
+  # tachys prova compila, prova ciò che il diff tocca (con la cache degli esiti) e controlla la forma dei crate.
+  # Senza tachys (devShell di ludus-pc) e con --full: tutto, senza cache.
+  if [ $full = 0 ] && command -v tachys >/dev/null; then
+    run timeout 580 tachys prova --base "$base"
+  else
+    run timeout 580 cargo check --workspace --all-targets -q
+    if cargo nextest --version >/dev/null 2>&1; then run timeout 580 cargo nextest run --workspace
+    else run timeout 580 cargo test --workspace -q; fi
+  fi
 fi
 # Harness Python (harness/, uv) e contratti (proto/, validati da harness/tests/test_proto.py).
 if [ -f harness/pyproject.toml ] && has '^(harness|proto)/'; then

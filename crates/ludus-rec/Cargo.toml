@@ -4,9 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+autoexamples = false
+
+[lib]
+doctest = false
 
 [dependencies]
 ludus-pad.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[[example]]
+name = "replay_info"

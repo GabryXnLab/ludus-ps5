@@ -31,6 +31,8 @@
 
 ## Non provato
 
+- 2026-12-22, adozione di tachys (`handoff/tachys/`): `verify.sh --full` su `ludus-pc` (senza `tachys`) mai eseguito; due test a tempo (`ludusd` `rec::recorded_session…`, `ludus-sense` `slow_consumer…`) rossi a macchina molto carica.
+
 - C3 (2026-11-28): app Compose mai provata sul telefono né via mesh; stop misurato solo sull'emulatore di ludus-pc
   (MISURE §C3).
 - 2026-11-01 (sessione 15): `goto` dell'agente (31d0401) provato solo in cancello2-4; corse su copia del workspace (M1, 8eeed25) mai su ludus-pc; migrazione della mappa (M3) solo su copia, workspace vero non migrato.

@@ -54,7 +54,7 @@ X, test Y» in ≤ 8 righe.
 - Un `Permission … denied` non si ritenta con varianti dello stesso comando (nella 4816356f: 11 rifiuti di fila
   su `cat …; ls …; wc …`): un comando per volta, o `rg`/`Read`; se serve una lettura vietata, riportalo.
 - Itera col controllo più veloce (`cargo check -p <crate>`, `uv run --directory harness ruff check <file>`),
-  poi solo i test che hai toccato o scritto (`cargo test -p <crate> <filtro>`, `uv run --directory harness pytest -q <file>`). La suite intera la lancia il
+  poi solo i test che hai toccato o scritto (`cargo nextest run -p <crate> <filtro>`; i test d'integrazione stanno in `tests/it/<nome>.rs`, un `mod` in `tests/it/main.rs`, `uv run --directory harness pytest -q <file>`). La suite intera la lancia il
   principale (o l'`integratore`).
 - Su errori di compilazione correggi tutti quelli dell'output prima di ricompilare.
 - Scrivi il modulo e il suo test, poi un controllo veloce: un controllo per ogni funzione moltiplica i

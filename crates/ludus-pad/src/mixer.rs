@@ -77,6 +77,8 @@ struct Segment {
     start: u64,
     end: u64,
     shape: Shape,
+    /// Già passato da un tick: prima di allora non si scarta.
+    shown: bool,
 }
 
 impl Segment {
@@ -109,7 +111,7 @@ pub fn polar_to_axes(angle_deg: f64, intensity: f64) -> (i16, i16) {
 /// Albero LAN → segmenti con tempi relativi; restituisce anche la durata totale.
 fn compile(action: &Action, at: u64, out: &mut Vec<Segment>) -> Result<u64, String> {
     let mut seg = |channel, len: u64, shape| {
-        out.push(Segment { channel, start: at, end: at + len, shape });
+        out.push(Segment { channel, start: at, end: at + len, shape, shown: false });
         Ok(at + len)
     };
     match action {
@@ -155,15 +157,6 @@ fn compile(action: &Action, at: u64, out: &mut Vec<Segment>) -> Result<u64, Stri
     }
 }
 
-fn holds_ps_long(action: &Action) -> bool {
-    match action {
-        Action::Press { button: Button::PS, hold_ms } => *hold_ms >= PS_LONG_MS,
-        Action::Parallel { tracks } => tracks.iter().any(|t| holds_ps_long(&t.action)),
-        Action::Sequence { steps } => steps.iter().any(holds_ps_long),
-        _ => false,
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rejection {
     /// `None`: azione non eseguibile (errore del chiamante), non un intervento di sicurezza.
@@ -192,6 +185,8 @@ pub struct Mixer {
     actions: Vec<Active>,
     seq: u64,
     recent: VecDeque<u64>,
+    /// PS premuto adesso: primo e ultimo tick della pressione.
+    ps_down: Option<(u64, u64)>,
 }
 
 impl Mixer {
@@ -203,10 +198,37 @@ impl Mixer {
         self.actions.is_empty()
     }
 
+    /// PS resterebbe premuto ≥ `PS_LONG_MS`: contano insieme i segmenti di `new`, quelli in corso e la pressione già sul
+    /// pad, perché due pressioni che si toccano sono per la PS5 una sola.
+    fn holds_ps_long(&self, new: &[Segment]) -> bool {
+        let ps = |s: &&Segment| s.channel == Channel::Btn(Button::PS);
+        if !new.iter().any(|s| ps(&s)) {
+            return false;
+        }
+        let active = self.actions.iter().flat_map(|a| &a.segments);
+        let mut spans: Vec<(u64, u64)> = new.iter().chain(active).filter(ps).map(|s| (s.start, s.end)).collect();
+        spans.extend(self.ps_down.map(|(from, last)| (from, last + TICK_MS)));
+        spans.sort_unstable();
+        let (mut from, mut to) = spans[0];
+        for (s, e) in spans {
+            // Un rilascio più corto di un tick può non arrivare al pad.
+            if s > to + TICK_MS {
+                from = s;
+            }
+            to = to.max(e);
+            if to - from >= u64::from(PS_LONG_MS) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Accoda un'azione che parte al tick `now`; restituisce l'evento `action.started`.
     pub fn submit(&mut self, id: &str, priority: Priority, action: &Action, lan: Option<&str>, now: u64) -> Result<EventKind, Rejection> {
         let agent = priority > Priority::Owner;
-        if agent && holds_ps_long(action) {
+        let mut segments = Vec::new();
+        compile(action, now, &mut segments).map_err(|detail| Rejection { safety: None, detail })?;
+        if agent && self.holds_ps_long(&segments) {
             return Err(Rejection { safety: Some(SafetyReason::ForbiddenInput), detail: format!("PS tenuto ≥ {PS_LONG_MS} ms (menu di spegnimento)") });
         }
         if agent {
@@ -217,8 +239,6 @@ impl Mixer {
                 return Err(Rejection { safety: Some(SafetyReason::RateLimit), detail: format!("più di {MAX_ACTIONS_PER_S} azioni al secondo") });
             }
         }
-        let mut segments = Vec::new();
-        compile(action, now, &mut segments).map_err(|detail| Rejection { safety: None, detail })?;
         if agent {
             self.recent.push_back(now);
         }
@@ -255,6 +275,11 @@ impl Mixer {
                     s.start += d;
                     s.end += d;
                 }
+            }
+            // Un segmento più corto di un tick, o saltato da un tick in ritardo, si preme almeno una volta.
+            for s in a.segments.iter_mut().filter(|s| !s.shown && s.start <= now) {
+                s.end = s.end.max(now + 1);
+                s.shown = true;
             }
         }
 
@@ -305,8 +330,10 @@ impl Mixer {
             }
         }
 
+        self.ps_down = state.pressed(Button::PS).then(|| (self.ps_down.map_or(now, |d| d.0), now));
+
         self.actions.retain_mut(|a| {
-            a.segments.retain(|s| s.end > now + TICK_MS);
+            a.segments.retain(|s| !s.shown || s.end > now + TICK_MS);
             if a.segments.is_empty() {
                 events.push(EventKind::ActionDone(a.event(Vec::new())));
                 false
@@ -446,5 +473,43 @@ mod tests {
     fn wait_is_rejected_without_safety() {
         let r = submit(&mut Mixer::new(), "w", Priority::Plan, "wait screen=ps5.home 100", 0).unwrap_err();
         assert_eq!(r.safety, None);
+    }
+
+    #[test]
+    fn ps_long_is_forbidden_even_in_pieces() {
+        for lan in ["[ PS:700 ; +600 PS:700 ]", "[ PS:500 ; +500 PS:500 ]", "[ PS:500 ; +505 PS:500 ]"] {
+            let r = submit(&mut Mixer::new(), "ps", Priority::Plan, lan, 0).expect_err(lan);
+            assert_eq!(r.safety, Some(SafetyReason::ForbiddenInput), "{lan}");
+        }
+        assert!(submit(&mut Mixer::new(), "ps", Priority::Plan, "PS:700\nPS:700", 0).is_ok(), "la pausa fra i passi rilascia");
+        // Due azioni: la seconda arriva mentre la prima tiene PS, oppure subito dopo il suo `done`.
+        for at in [600, 697] {
+            let mut m = Mixer::new();
+            submit(&mut m, "a", Priority::Plan, "PS:700", 0).unwrap();
+            run(&mut m, 0, at);
+            let r = submit(&mut m, "b", Priority::Plan, "PS:700", at).expect_err("PS prolungato");
+            assert_eq!(r.safety, Some(SafetyReason::ForbiddenInput), "seconda pressione a {at} ms");
+            assert!(submit(&mut m, "c", Priority::Plan, "O", at).is_ok(), "gli altri tasti passano");
+        }
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, "PS:700", 0).unwrap();
+        run(&mut m, 0, 760);
+        assert!(submit(&mut m, "b", Priority::Plan, "PS:700", 760).is_ok(), "PS era già rilasciato");
+    }
+
+    #[test]
+    fn a_segment_shorter_than_a_tick_is_still_pressed() {
+        // X da 121 a 126 ms: fra i tick 120 e 128.
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, "O:81\nX:5", 0).unwrap();
+        let ticks = run(&mut m, 0, 300);
+        assert_eq!(ticks.iter().filter(|(_, s, _)| s.pressed(Button::X)).count(), 1);
+        // Un tick in ritardo di 60 ms salta tutto il secondo passo (120-140 ms).
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, "O\nX:20", 0).unwrap();
+        run(&mut m, 0, 100);
+        assert!(m.tick(160).0.pressed(Button::X));
+        assert!(!m.tick(168).0.pressed(Button::X));
+        assert!(m.is_idle());
     }
 }

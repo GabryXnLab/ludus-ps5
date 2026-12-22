@@ -218,15 +218,17 @@ fn run_once(shared: &Shared, cfg: &SourceConfig, on_read: &dyn Fn()) -> io::Resu
     if shared.stop.load(Ordering::Relaxed) {
         return Ok(());
     }
+    // Buffer dell'ultimo frame uscito dall'anello, se nessuno lo tiene più: evita 3,7 MB nuovi a ogni frame.
+    let mut spare: Option<Vec<u8>> = None;
     loop {
-        let mut buf = vec![0u8; cfg.frame_len()];
+        let mut buf = spare.take().unwrap_or_else(|| vec![0u8; cfg.frame_len()]);
         stdout.read_exact(&mut buf)?;
         on_read();
         let seq = shared.count.fetch_add(1, Ordering::Relaxed) + 1;
         let frame = Frame { seq, at: Instant::now(), width: cfg.width, height: cfg.height, bgrx: Arc::new(buf) };
         let mut ring = shared.ring.lock().unwrap();
         if ring.len() == RING_LEN {
-            ring.pop_front();
+            spare = ring.pop_front().and_then(|f| Arc::try_unwrap(f.bgrx).ok());
         }
         ring.push_back(frame.clone());
         drop(ring);

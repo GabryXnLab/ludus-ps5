@@ -3,7 +3,7 @@
 
 use std::process::Command;
 
-mod common;
+use crate::common;
 
 use common::{frame_session, session, tmp, FRAME_MS, START_MS};
 use ludusd::reflex_cli::{format, test};

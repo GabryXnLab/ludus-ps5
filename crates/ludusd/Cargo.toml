@@ -13,6 +13,9 @@ path = "src/bin/ludusd.rs"
 name = "ludus"
 path = "src/bin/ludus.rs"
 
+[lib]
+doctest = false
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

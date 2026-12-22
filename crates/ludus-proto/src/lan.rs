@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_HOLD_MS: u32 = 80;
 pub const MAX_MS: u32 = 600_000;
+/// Parentesi annidate: il parser è ricorsivo e una riga di sole «[» esaurirebbe lo stack, abbattendo il demone.
+const MAX_DEPTH: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -109,7 +111,7 @@ pub fn parse(text: &str) -> Result<Action, String> {
     for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
         let spaced = line.replace('[', " [ ").replace(']', " ] ").replace(';', " ; ");
         let tokens: Vec<&str> = spaced.split_whitespace().collect();
-        let mut p = Parser { tokens: &tokens, pos: 0 };
+        let mut p = Parser { tokens: &tokens, pos: 0, depth: 0 };
         let action = p.action().map_err(|e| format!("riga {}: {e}", n + 1))?;
         if let Some(extra) = p.peek() {
             return Err(format!("riga {}: testo in più da «{extra}»", n + 1));
@@ -126,6 +128,7 @@ pub fn parse(text: &str) -> Result<Action, String> {
 struct Parser<'a> {
     tokens: &'a [&'a str],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -200,6 +203,10 @@ impl<'a> Parser<'a> {
     }
 
     fn parallel(&mut self) -> Result<Action, String> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(format!("più di {MAX_DEPTH} parentesi annidate"));
+        }
         let mut tracks = Vec::new();
         loop {
             let at_ms = match self.peek() {
@@ -212,7 +219,10 @@ impl<'a> Parser<'a> {
             tracks.push(Track { at_ms, action: self.action()? });
             match self.next("«]»")? {
                 ";" => continue,
-                "]" => return Ok(Action::Parallel { tracks }),
+                "]" => {
+                    self.depth -= 1;
+                    return Ok(Action::Parallel { tracks });
+                }
                 other => return Err(format!("atteso «;» o «]», trovato «{other}»")),
             }
         }
@@ -295,5 +305,13 @@ mod tests {
     #[test]
     fn brackets_need_no_spaces() {
         assert_eq!(parse("[X;+100 O]").unwrap(), parse("[ X ; +100 O ]").unwrap());
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_stack_overflow() {
+        let nested = |n: usize| format!("{}X{}", "[".repeat(n), "]".repeat(n));
+        assert!(parse(&nested(MAX_DEPTH)).is_ok());
+        assert!(parse(&nested(MAX_DEPTH + 1)).unwrap_err().contains("annidat"));
+        assert!(parse(&nested(100_000)).is_err());
     }
 }

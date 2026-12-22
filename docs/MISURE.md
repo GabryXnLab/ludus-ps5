@@ -419,7 +419,7 @@ Data 2026-10-31, su `ludus-pc` (`scripts/agent/remoto.sh`, build release). **`lu
   (≤ 0,2 core per i livelli 0-1) e sotto i ~5 ms per frame. Esclusa la conversione BGRx→grigio 640×360 (0,64 ms, §F0.3).
 - Prima versione (template a piena scala su ogni frame di assestamento), su dev-server: p95 32 ms. Da qui la ricerca a metà
   scala con rifinitura ±2 px e i template solo sul primo frame fermo (o uno ogni 10 durante un cambio continuo).
-- **Livello 2, OCR** (`cargo test --release -p ludus-sense --test cascade -- --include-ignored`, `ProcessOcr` → `python -m
+- **Livello 2, OCR** (`cargo test --release -p ludus-sense --test it -- cascade --include-ignored`, `ProcessOcr` → `python -m
   ludus.ocr_server`, rapidocr 3.10, `Det.limit_type=max`, lato 400, senza cls): ROI 640×120 del titolo delle impostazioni
   letta come «Impostazioni»; **107-114 ms a caldo**, 3,6 s a freddo (avvio del processo e dei modelli; 44 s la prima volta
   con l'installazione del gruppo `ocr`). Gira nel thread `ludus-ocr`: il ciclo non lo aspetta.

@@ -115,7 +115,7 @@ fn ocr_asincrono_una_volta_per_schermata_stabile() {
 
 /// OCR vero sulle fixtures: gira solo dove il gruppo `ocr` dell'harness è installabile (ludus-pc).
 #[test]
-#[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test cascade -- --ignored"]
+#[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test it -- cascade --ignored"]
 fn ocr_vero_legge_il_titolo_delle_impostazioni() {
     let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
     let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness");
@@ -282,7 +282,7 @@ fn il_titolo_decide_la_pagina_delle_impostazioni() {
 
 /// OCR vero sul titolo di ogni fixture delle Impostazioni (ludus-pc): la pagina letta è l'etichetta.
 #[test]
-#[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test cascade -- --ignored"]
+#[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test it -- cascade --ignored"]
 fn ocr_vero_riconosce_tutte_le_pagine_delle_impostazioni() {
     let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
     let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness");
@@ -307,7 +307,7 @@ fn ocr_vero_riconosce_tutte_le_pagine_delle_impostazioni() {
 /// OCR vero sulla fascia del titolo di home, Store e Raccolta giochi (ludus-pc): la regola di testo dà l'etichetta,
 /// qualunque sia lo sfondo (la home col fuoco su Store o PS Plus, lo Store con la copertina del giorno).
 #[test]
-#[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test cascade -- --ignored"]
+#[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test it -- cascade --ignored"]
 fn ocr_vero_regole_di_testo_su_home_store_e_libreria() {
     let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
     let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness");

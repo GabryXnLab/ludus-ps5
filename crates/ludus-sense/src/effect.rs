@@ -5,6 +5,8 @@
 //! parte si scurisce. La destinazione è quindi la zona connessa più grande dei punti schiariti, l'origine quella
 //! dei punti scuriti. A 320×180 il bordo (1-2 px a 1280) sparisce nella riduzione: si lavora a 640×360.
 
+use std::borrow::Cow;
+
 use image::{imageops, GrayImage};
 use serde::{Deserialize, Serialize};
 
@@ -68,11 +70,11 @@ pub struct Effect {
     pub from: Option<Roi>,
 }
 
-fn work(img: &GrayImage) -> GrayImage {
+fn work(img: &GrayImage) -> Cow<'_, GrayImage> {
     if img.dimensions() == (W, H) {
-        img.clone()
+        Cow::Borrowed(img)
     } else {
-        imageops::resize(img, W, H, imageops::FilterType::Triangle)
+        Cow::Owned(imageops::resize(img, W, H, imageops::FilterType::Triangle))
     }
 }
 
@@ -178,8 +180,12 @@ fn runs(m: &[bool]) -> Vec<(i32, i32, i32)> {
 /// Nelle liste che scorrono (Impostazioni da Audio in giù) il riquadro resta fermo e la voce cambia sotto: la zona
 /// del cambio fra due frame sono le righe di testo spostate, non il fuoco (MISURE §Varianza, c03).
 pub fn focus_box(img: &GrayImage) -> Option<Roi> {
-    // Il primo dei più larghi, come prima che i candidati uscissero tutti.
-    focus_boxes(img).into_iter().fold(None, |best: Option<Roi>, r| if best.is_none_or(|b| r[2] > b[2]) { Some(r) } else { best })
+    widest_box(&focus_boxes(img))
+}
+
+/// Il primo dei più larghi, come prima che i candidati uscissero tutti.
+fn widest_box(boxes: &[Roi]) -> Option<Roi> {
+    boxes.iter().copied().fold(None, |best: Option<Roi>, r| if best.is_none_or(|b| r[2] > b[2]) { Some(r) } else { best })
 }
 
 /// Tutti i riquadri con bordo chiaro su quattro lati (candidati di `focus_box`), in coordinate logiche 1280×720.
@@ -285,8 +291,9 @@ pub fn effect(before: &GrayImage, after: &GrayImage) -> Effect {
         let mask: Vec<bool> = up.iter().zip(&down).map(|(u, d)| *u || *d).collect();
         let still = |r: Roi| inner_changed(&mask, r) < BOX_INNER_FRAC && outside(&mask, r) * OUTSIDE_DIV <= changed;
         let none = Effect { kind: EffectKind::None, frac, to: None, from: None };
-        if let Some(bx) = focus_box(&b) {
-            let prev = focus_box(&a);
+        let (boxes_a, boxes_b) = (focus_boxes(&a), focus_boxes(&b));
+        let prev = widest_box(&boxes_a);
+        if let Some(bx) = widest_box(&boxes_b) {
             if inner_changed(&mask, bx) >= BOX_INNER_FRAC {
                 let from = prev.filter(|f| *f != bx);
                 return Effect { kind: EffectKind::Focus, frac, to: Some(bx), from };
@@ -295,7 +302,7 @@ pub fn effect(before: &GrayImage, after: &GrayImage) -> Effect {
             // (interno fermo) mentre il carosello sotto scorre; le zone di cambio davano un pezzo del carosello.
             // Un riquadro che c'è solo dopo e uno che c'era solo prima, in posti diversi, sono il fuoco che si è spostato;
             // i riquadri presenti in tutti e due (riquadri fermi più larghi del fuoco, 1020,544 in a101) non contano.
-            if let Some((p, q)) = moved_box(&focus_boxes(before), &focus_boxes(after)) {
+            if let Some((p, q)) = moved_box(&boxes_a, &boxes_b) {
                 return Effect { kind: EffectKind::Focus, frac, to: Some(q), from: Some(p) };
             }
             // varianza-16/17 c03: ↓ sull'ultima voce lascia il riquadro dov'era e i cambi piccoli altrove (luce dello
@@ -303,7 +310,7 @@ pub fn effect(before: &GrayImage, after: &GrayImage) -> Effect {
             if prev.is_some_and(|p| p.iter().zip(&bx).all(|(u, v)| u.abs_diff(*v) <= 6)) || still(bx) {
                 return none;
             }
-        } else if focus_box(&a).is_some_and(|p| outside(&mask, p) * OUTSIDE_DIV <= changed) {
+        } else if prev.is_some_and(|p| outside(&mask, p) * OUTSIDE_DIV <= changed) {
             // Riquadro solo prima e cambi solo dentro di esso: un fuoco spostato si accenderebbe fuori. Qui l'interno
             // non conta: il riquadro pieno schiarisce l'interno oltre DIFF_T (fixture bordo-a20).
             return none;

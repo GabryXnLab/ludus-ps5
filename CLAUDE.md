@@ -41,7 +41,7 @@ remoto (traccia C). `bench/`, `bridge/`, `fixtures/` nascono in fase 0 (F0.3-F0.
 ```bash
 scripts/agent/verify.sh            # verifica sul diff; --full: tutte le suite
 scripts/agent/session-brief.sh     # stato del repo (lo lancia già l'hook SessionStart)
-cargo check/test --workspace · uv run --directory harness pytest   # proto/ validato da harness/tests/test_proto.py
+tachys prova · cargo check --workspace · uv run --directory harness pytest   # proto/ validato da harness/tests/test_proto.py
 scripts/agent/remoto.sh -- <cmd>   # su ludus-pc (x86) nel devShell di flake.nix; 01-08 o ludus-pc giù → in locale
 scripts/agent/app-gradle.sh <task>     # Gradle dell'app Android (app/); app-stop-misura.sh: stop sull'emulatore di ludus-pc
 ```

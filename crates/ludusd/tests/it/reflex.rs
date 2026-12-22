@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-mod common;
+use crate::common;
 
 use common::{session, tmp, START_MS};
 use ludus_pad::{PadSink, PadState};
@@ -244,4 +244,10 @@ fn list_enable_disable_control_the_loaded_rules() {
 
     let bad = f.client.call(Command::ReflexEnable { rule: "nessuna".into() }).unwrap();
     assert!(!bad.ok && bad.error.unwrap().contains("non caricata"));
+}
+
+/// Il motore conta la durata del `do` come la esegue il mixer: le due pause devono restare uguali.
+#[test]
+fn step_gap_is_the_same_in_engine_and_mixer() {
+    assert_eq!(u64::from(ludus_reflex::engine::STEP_GAP_MS), ludus_pad::mixer::STEP_GAP_MS);
 }

@@ -172,3 +172,14 @@ fn ps5_in_uso_non_si_riprova() {
     }
     assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1);
 }
+
+/// Una riga non UTF-8 non deve chiudere il lettore: l'errore che segue è la causa da mostrare.
+#[test]
+fn errore_dopo_una_riga_non_utf8_si_vede() {
+    let d = tempdir("life-latin1-out");
+    let sh = script(&d, r"printf '[I] console Nicol\362\n'; sleep 0.2; echo '[E] connect failed: No route to host'; exit 1");
+    let (mut sup, frames, clock) = setup(sh);
+    let last_error = sup.last_error();
+    drive(&mut sup, &frames, &clock, &[Down], |_| false);
+    assert_eq!(last_error.lock().unwrap().as_deref(), Some("connect failed: No route to host"));
+}

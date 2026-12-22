@@ -113,8 +113,8 @@ fn owner_sequence_gives_steps_and_keyframes() {
 fn demo_command_creates_session_and_refuses_act() {
     let base = tmp("daemon");
     let _ = std::fs::remove_dir_all(&base);
-    std::env::set_var("LUDUS_DEMO_DIR", &base);
     let daemon = Daemon::new();
+    daemon.set_demo_dir(base.clone());
     let path = tmp("daemon.sock");
     let listener = bind(&path).unwrap();
     thread::spawn({
@@ -132,4 +132,21 @@ fn demo_command_creates_session_and_refuses_act() {
     assert!(d.file_name().unwrap().to_string_lossy().starts_with("build-"));
     assert!(d.join("steps.jsonl").exists() && d.join("meta.json").exists(), "{d:?}: demo = sessione di ludus-rec");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Senza frame (percezione spenta, o prima del primo) l'effetto non arriva mai: i passi restano comunque.
+#[test]
+fn steps_without_frames_are_all_written() {
+    let dir = tmp("noframe");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut r = Rig { rec: DemoRec::create(&dir).unwrap(), tracker: EffectTracker::default(), pad: PadState::default() };
+    for (i, b) in [Button::DN, Button::X, Button::O, Button::UP].into_iter().enumerate() {
+        r.pad(1000 * (i as u64 + 1), press(b));
+        r.pad(1000 * (i as u64 + 1) + 80, PadState::default());
+    }
+    assert_eq!(r.rec.finish().unwrap(), 4);
+    let text = std::fs::read_to_string(dir.join("steps.jsonl")).unwrap();
+    let lans: Vec<String> = text.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["lan"].as_str().unwrap().into()).collect();
+    assert_eq!(lans, ["DN", "X", "O", "UP"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

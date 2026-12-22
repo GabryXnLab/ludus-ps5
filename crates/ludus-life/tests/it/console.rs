@@ -81,6 +81,25 @@ fn errore_chiave_non_la_rivela() {
     assert!(!err.contains("SEGRETO1"));
 }
 
+/// Il nome della console è libero: un byte non UTF-8 non deve far passare per assente una PS5 che risponde.
+#[test]
+fn risposta_con_byte_non_utf8_si_legge() {
+    let d = tempdir("life-latin1");
+    let sh = script(&d, r"printf '[I] Host Name: PS5 di Nicol\362\n[I] State: ready\n'");
+    assert_eq!(Console::new(cfg(&d, sh)).discover(), ConsoleState::Ready);
+}
+
+/// Un `wakeup` che non torna (rete giù) non deve bloccare `up` oltre il suo timeout.
+#[test]
+fn wakeup_appeso_rispetta_il_timeout() {
+    let d = tempdir("life-wake-hang");
+    let sh = script(&d, r#"case "$1" in discover) echo "State: standby";; wakeup) exec sleep 4;; esac"#);
+    let t = std::time::Instant::now();
+    let r = Console::new(cfg(&d, sh)).wake_until_ready(Duration::from_millis(300));
+    assert!(matches!(r, Err(LifeError::Timeout(ConsoleState::Standby))), "{r:?}");
+    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+}
+
 fn tempdir(name: &str) -> std::path::PathBuf {
     let p = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
