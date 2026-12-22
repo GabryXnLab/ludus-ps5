@@ -1,0 +1,13 @@
+# Contratto tachys (handoff/tachys). Le fixture e i contratti sono condivisi con harness/ e stanno fuori dai crate:
+# per questo l'ermeticità è dichiarata qui invece che per convenzione.
+[ermetici]
+pacchetti = ["*"]
+input = ["fixtures/**", "proto/**"]
+
+# File che nessun test eseguito legge (harness/ solo dai test `ignored` della cascata).
+[selezione]
+ignora = ["docs/**", "handoff/**", "harness/**", "app/**", "bench/**", "scripts/**", ".claude/**", "*.md"]
+
+# Nessun test lancia un esempio: basta il check.
+[compila]
+esempi = "check"

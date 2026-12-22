@@ -1,12 +1,13 @@
 //! Socket Unix JSON Lines: una richiesta per riga, una risposta per riga; dopo `subscribe` il
 //! socket porta anche il flusso di eventi.
 
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -53,7 +54,11 @@ pub struct Daemon {
     sense: Mutex<Option<FrameSource>>,
     audio: Mutex<Option<AudioSource>>,
     rec: Arc<Mutex<Option<Recording>>>,
+    /// Un avvio di registrazione alla volta, senza tenere `rec` durante la rotazione (vedi `rec_start`).
+    rec_starting: Mutex<()>,
     rec_limits: Mutex<RecLimits>,
+    /// Radice delle demo; `None` = `LUDUS_DEMO_DIR` o la predefinita (vedi `demo_dir`).
+    demo_base: Mutex<Option<PathBuf>>,
     screens: Mutex<Option<Cascade>>,
     /// Con l'OCR attivo la cascata riceve il frame a piena risoluzione (vedi `on_screen_frame`).
     ocr_on: AtomicBool,
@@ -61,6 +66,8 @@ pub struct Daemon {
     effects: Mutex<EffectTracker>,
     guard: Mutex<Guarded>,
     paused: AtomicBool,
+    /// Quanti `stop` finora: la navigazione alla home che ne vede uno nuovo si ferma.
+    stops: AtomicU64,
     goal: Mutex<Option<String>>,
     /// Modalità e DualSense del proprietario (traccia D, `owner.rs`).
     owner: Mutex<Gate>,
@@ -79,11 +86,18 @@ pub struct Daemon {
 #[derive(Default)]
 struct Guarded {
     guard: PurchaseGuard,
-    /// Sequenza della cascata all'ultimo cambio di schermata: un OCR di un frame precedente è della vecchia.
+    /// Primo frame della cascata sulla schermata attuale: un OCR di un frame precedente è della vecchia.
     screen_seq: u64,
-    /// Righe già lette dal frame `ocr_frame`: le ROI dello stesso frame arrivano in `poll` diversi.
-    ocr_frame: u64,
-    ocr_lines: Vec<String>,
+    /// Ultima lettura di ogni ROI sulla schermata attuale: (frame, righe). Il titolo si rilegge da solo, quindi una
+    /// ROI non dice niente su ciò che si legge nelle altre.
+    ocr: BTreeMap<String, (u64, Vec<String>)>,
+}
+
+impl Guarded {
+    fn apply_ocr(&mut self) {
+        let lines: Vec<String> = self.ocr.values().flat_map(|(_, l)| l).cloned().collect();
+        self.guard.on_ocr(&lines);
+    }
 }
 
 /// Tetti di disco delle registrazioni (ARCHITETTURA §10): per sessione e per la cartella madre.
@@ -144,8 +158,11 @@ impl Daemon {
             sense: Mutex::new(None),
             audio: Mutex::new(None),
             rec: Arc::new(Mutex::new(None)),
+            rec_starting: Mutex::new(()),
             rec_limits: Mutex::new(RecLimits::default()),
+            demo_base: Mutex::new(None),
             paused: AtomicBool::new(false),
+            stops: AtomicU64::new(0),
             goal: Mutex::new(None),
             owner: Mutex::new(Gate::new(Policy::Off)),
             owner_reader: Mutex::new(None),
@@ -159,6 +176,10 @@ impl Daemon {
 
     pub fn set_rec_limits(&self, limits: RecLimits) {
         *self.rec_limits.lock().unwrap() = limits;
+    }
+
+    pub fn set_demo_dir(&self, base: PathBuf) {
+        *self.demo_base.lock().unwrap() = Some(base);
     }
 
     /// Orologio del mixer: millisecondi monotoni dall'avvio del demone.
@@ -243,14 +264,13 @@ impl Daemon {
             self.emit(EventKind::ActionEffect(e), false);
         }
         if let Some(change) = p.screen {
-            self.guard.lock().unwrap().screen_seq = p.seq;
             match change {
                 ScreenChange::Changed { screen, conf, prev } => {
-                    self.observe_screen_at(Some(&screen), f.seq);
+                    self.screen_changed(Some(&screen), f.seq, p.screen_from);
                     self.emit(EventKind::ScreenChanged { screen, conf: f64::from(conf), prev }, false);
                 }
                 ScreenChange::Unknown { best, conf } => {
-                    self.observe_screen_at(None, f.seq);
+                    self.screen_changed(None, f.seq, p.screen_from);
                     self.emit(EventKind::UnknownScreen { best, conf: Some(f64::from(conf)) }, false);
                 }
             }
@@ -269,8 +289,19 @@ impl Daemon {
     /// Come `observe_screen`, col `Frame.seq` in cui il cambio è stato visto (serve a invalidare gli snap precedenti).
     #[doc(hidden)]
     pub fn observe_screen_at(&self, screen: Option<&str>, frame: u64) {
+        let from = self.guard.lock().unwrap().screen_seq;
+        self.guard.lock().unwrap().ocr.clear();
+        self.screen_changed(screen, frame, from);
+    }
+
+    /// `from`: primo frame della cascata già sulla schermata nuova; le letture da lì in poi restano valide.
+    fn screen_changed(&self, screen: Option<&str>, frame: u64, from: u64) {
         self.state.lock().unwrap().screen = screen.map(str::to_string);
-        self.guard.lock().unwrap().guard.on_screen(frame);
+        let mut g = self.guard.lock().unwrap();
+        g.screen_seq = from;
+        g.guard.on_screen(frame);
+        g.ocr.retain(|_, (f, _)| *f >= from);
+        g.apply_ocr();
     }
 
     /// Uno snap ha consegnato all'agente il frame `frame`: solo questi valgono come `look` di un ✕.
@@ -280,7 +311,7 @@ impl Daemon {
         self.guard.lock().unwrap().guard.on_snap(frame, now);
     }
 
-    /// Risultato OCR di una ROI: le righe delle ROI dello stesso frame si uniscono prima del guardrail;
+    /// Risultato OCR di una ROI: sostituisce la sua lettura precedente e il guardrail vede le righe di tutte le ROI;
     /// un frame precedente all'ultimo cambio di schermata si scarta.
     #[doc(hidden)]
     pub fn observe_ocr(&self, r: &OcrResult) {
@@ -288,13 +319,20 @@ impl Daemon {
         if r.frame < g.screen_seq {
             return;
         }
-        if g.ocr_frame != r.frame {
-            g.ocr_frame = r.frame;
-            g.ocr_lines.clear();
+        // Vuota anche quando il server OCR è caduto o non vede un testo che c'è: non smentisce la lettura di prima.
+        if r.lines.iter().all(|l| l.trim().is_empty()) {
+            return;
         }
-        g.ocr_lines.extend(r.lines.iter().cloned());
-        let lines = g.ocr_lines.clone();
-        g.guard.on_ocr(&lines);
+        let (frame, lines) = g.ocr.entry(r.name.clone()).or_default();
+        if r.frame < *frame {
+            return;
+        }
+        if r.frame > *frame {
+            *frame = r.frame;
+            lines.clear();
+        }
+        lines.extend(r.lines.iter().cloned());
+        g.apply_ocr();
     }
 
     /// Collega la sorgente video: ogni frame con un'immagine vale `mark_frame` per il supervisore dello
@@ -422,13 +460,21 @@ impl Daemon {
 
     /// Annulla tutte le tracce; con `by` le riporta come `preempted` da quella priorità.
     fn stop_tracks(&self, by: Option<Priority>) {
-        let events = self.mixer.lock().unwrap().stop();
-        for event in events {
+        let mut mixer = self.mixer.lock().unwrap();
+        for event in mixer.stop() {
+            self.action_ended(&event, self.now_ms());
             let event = match (event, by) {
                 (EventKind::ActionCancelled(a), Some(p)) => EventKind::ActionPreempted(ludus_proto::event::ActionEvent { by: Some(p), ..a }),
                 (e, _) => e,
             };
             self.emit(event, false);
+        }
+    }
+
+    /// Un'azione finita, comunque sia finita: da qui l'`EffectTracker` aspetta il suo `action.effect`.
+    fn action_ended(&self, event: &EventKind, now_ms: u64) {
+        if let EventKind::ActionDone(a) | EventKind::ActionCancelled(a) | EventKind::ActionPreempted(a) = event {
+            self.effects.lock().unwrap().on_end(&a.action_id, now_ms);
         }
     }
 
@@ -448,8 +494,9 @@ impl Daemon {
 
     /// Una cartella che contiene già una sessione non si riusa: la registrazione la sovrascriverebbe.
     fn rec_start(&self, id: u64, path: &str) -> Reply {
-        let mut rec = self.rec.lock().unwrap();
-        if let Some(r) = rec.as_ref() {
+        // La rotazione può cancellare decine di GB: col lock `rec` preso fermerebbe il mixer, che ci passa a ogni tick.
+        let _starting = self.rec_starting.lock().unwrap();
+        if let Some(r) = self.rec.lock().unwrap().as_ref() {
             return Reply::err(id, format!("rec: registrazione già in corso in {}", r.path));
         }
         if Path::new(path).join("meta.json").exists() {
@@ -478,7 +525,7 @@ impl Daemon {
         match Recorder::start(Path::new(path), cfg) {
             Ok(recorder) => {
                 let recorder = recorder.with_max_bytes(limits.session_bytes);
-                *rec = Some(Recording { path: path.to_string(), recorder });
+                *self.rec.lock().unwrap() = Some(Recording { path: path.to_string(), recorder });
                 Reply::ok(id)
             }
             Err(e) => Reply::err(id, format!("rec: {path}: {e}")),
@@ -490,6 +537,14 @@ impl Daemon {
         match r.recorder.finish() {
             Ok(()) => Reply::ok(id),
             Err(e) => Reply::err(id, format!("rec_stop: {}: {e}", r.path)),
+        }
+    }
+
+    /// Chiude la registrazione in corso solo se è quella in `path`: `demo_stop` chiude la sua, non una di altri.
+    fn rec_close(&self, path: &str) {
+        let r = self.rec.lock().unwrap().take_if(|r| r.path == path);
+        if let Some(Err(e)) = r.map(|r| r.recorder.finish()) {
+            self.emit(EventKind::Notif { text: format!("registrazione in {path} non chiusa: {e}") }, true);
         }
     }
 
@@ -604,6 +659,7 @@ impl Daemon {
     /// cambiata, oppure dopo `NAV_SETTLE` se l'azione non ha cambiato niente.
     fn navigate_home(&self, timeout: Duration, stop: &AtomicBool) -> Result<(), String> {
         let deadline = Instant::now() + timeout;
+        let stops = self.stops.load(Ordering::Relaxed);
         let mut last: Option<(&str, Instant, Option<String>)> = None;
         loop {
             let screen = self.state.lock().unwrap().screen.clone();
@@ -616,16 +672,22 @@ impl Daemon {
             if Instant::now() >= deadline {
                 return Err(format!("timeout di {} s, ultima schermata {}", timeout.as_secs(), screen.as_deref().unwrap_or("ignota")));
             }
-            let busy = !self.mixer.lock().unwrap().is_idle();
             let settled = last.as_ref().is_none_or(|(_, at, before)| *before != screen || at.elapsed() >= NAV_SETTLE);
-            if !busy && settled {
-                if let Some(step) = nav::next_step(screen.as_deref(), last.as_ref().map(|l| l.0)) {
-                    let reply = self.submit_action(0, step, None, None);
+            let mixer = self.mixer.lock().unwrap();
+            // Sotto il lock: uno `stop` arrivato dopo annulla il passo appena mandato.
+            if self.stops.load(Ordering::Relaxed) != stops {
+                return Err("fermata da stop".into());
+            }
+            let ready = mixer.is_idle() && settled;
+            match nav::next_step(screen.as_deref(), last.as_ref().map(|l| l.0)).filter(|_| ready) {
+                Some(step) => {
+                    let reply = self.submit_nav(mixer, step);
                     if !reply.ok {
                         return Err(format!("{step}: {}", reply.error.unwrap_or_default()));
                     }
                     last = Some((step, Instant::now(), screen));
                 }
+                None => drop(mixer),
             }
             thread::sleep(NAV_POLL);
         }
@@ -689,20 +751,10 @@ impl Daemon {
                 });
                 Reply::ok(request.id)
             }
-            // Gioca il proprietario (demo, assist, o attivo con LUDUS_OWNER=precedence): l'agente no.
-            Command::Act { .. } if self.owner.lock().unwrap().blocks_act().is_some() => {
-                let detail = self.owner.lock().unwrap().blocks_act().unwrap_or_default().to_string();
-                self.emit(EventKind::Safety { reason: SafetyReason::Owner, detail: Some(detail.clone()) }, true);
-                Reply::err(request.id, detail)
-            }
-            // Solo l'act dei client: la navigazione alla home di `up` chiama `act` direttamente e prosegue.
-            Command::Act { .. } if self.paused.load(Ordering::Relaxed) => Reply::err(request.id, "act rifiutato: agente in pausa (resume per riprendere)"),
             Command::Act { lan, look, expect } => self.act(request.id, &lan, look, expect.as_deref()),
             Command::Pause => {
                 if !self.paused.swap(true, Ordering::Relaxed) {
-                    for event in self.mixer.lock().unwrap().stop() {
-                        self.emit(event, false);
-                    }
+                    self.stop_tracks(None);
                     self.emit(EventKind::Notif { text: "agente in pausa".into() }, true);
                 }
                 Reply::ok(request.id)
@@ -764,7 +816,7 @@ impl Daemon {
                 if let Err(e) = r {
                     return Reply::err(request.id, e);
                 }
-                let dir = demo_dir(&scope, &name);
+                let dir = demo_dir(self.demo_base.lock().unwrap().clone(), &scope, &name);
                 let rec = match demo::DemoRec::create(&dir) {
                     Ok(rec) => rec,
                     Err(e) => {
@@ -779,20 +831,25 @@ impl Daemon {
                 self.emit(EventKind::Notif { text: format!("demo {scope}/{name} in {}: gioca il proprietario", dir.display()) }, true);
                 Reply::ok(request.id)
             }
-            Command::DemoStop => match self.owner.lock().unwrap().demo_stop() {
-                Some(d) => {
-                    let rec = self.demo.lock().unwrap().take();
-                    let steps = rec.map(|r| (r.dir().display().to_string(), r.finish()));
-                    let text = match steps {
-                        Some((dir, Ok(n))) => format!("demo {}/{} finita: {n} passi in {dir}", d.scope, d.name),
-                        Some((dir, Err(e))) => format!("demo {}/{} finita, steps.jsonl in {dir}: {e}", d.scope, d.name),
-                        None => format!("demo {}/{} finita", d.scope, d.name),
-                    };
-                    self.emit(EventKind::Notif { text }, true);
-                    Reply::ok(request.id)
+            Command::DemoStop => {
+                // `owner` si rilascia prima di prendere `demo`: chi tiene `demo` aspetta `state`, e `status` tiene
+                // `state` mentre aspetta `owner`.
+                let Some(d) = self.owner.lock().unwrap().demo_stop() else {
+                    return Reply::err(request.id, "demo_stop: nessuna demo in corso");
+                };
+                let rec = self.demo.lock().unwrap().take();
+                let steps = rec.map(|r| (r.dir().display().to_string(), r.finish()));
+                if let Some((dir, _)) = &steps {
+                    self.rec_close(dir);
                 }
-                None => Reply::err(request.id, "demo_stop: nessuna demo in corso"),
-            },
+                let text = match steps {
+                    Some((dir, Ok(n))) => format!("demo {}/{} finita: {n} passi in {dir}", d.scope, d.name),
+                    Some((dir, Err(e))) => format!("demo {}/{} finita, steps.jsonl in {dir}: {e}", d.scope, d.name),
+                    None => format!("demo {}/{} finita", d.scope, d.name),
+                };
+                self.emit(EventKind::Notif { text }, true);
+                Reply::ok(request.id)
+            }
             Command::DemoMark { text } => {
                 if self.owner.lock().unwrap().demo().is_none() {
                     return Reply::err(request.id, "demo_mark: nessuna demo in corso");
@@ -809,11 +866,8 @@ impl Daemon {
             Command::Up => self.up(request.id),
             Command::Down => self.down(request.id),
             Command::Stop => {
-                let mut mixer = self.mixer.lock().unwrap();
-                for event in mixer.stop() {
-                    self.emit(event, false);
-                }
-                drop(mixer);
+                self.stops.fetch_add(1, Ordering::Relaxed);
+                self.stop_tracks(None);
                 self.owner.lock().unwrap().assist_off();
                 *self.reflex.lock().unwrap() = None;
                 self.emit(EventKind::Safety { reason: SafetyReason::Stop, detail: None }, true);
@@ -822,7 +876,20 @@ impl Daemon {
         }
     }
 
+    /// L'`act` dei client. Il lock del mixer copre controlli e submit: un `look` vale un solo ✕ anche con due client
+    /// insieme, e un act non scavalca una pausa o il proprietario arrivati fra il controllo e il submit.
     fn act(&self, id: u64, text: &str, look: Option<u64>, expect: Option<&str>) -> Reply {
+        let mixer = self.mixer.lock().unwrap();
+        // Gioca il proprietario (demo, assist, o attivo con LUDUS_OWNER=precedence): l'agente no.
+        let blocked = self.owner.lock().unwrap().blocks_act();
+        if let Some(detail) = blocked {
+            self.emit(EventKind::Safety { reason: SafetyReason::Owner, detail: Some(detail.into()) }, true);
+            return Reply::err(id, detail);
+        }
+        // Solo i client: la navigazione alla home di `up` passa da `submit_nav` e prosegue.
+        if self.paused.load(Ordering::Relaxed) {
+            return Reply::err(id, "act rifiutato: agente in pausa (resume per riprendere)");
+        }
         let action = match lan::parse(text) {
             Ok(a) => a,
             Err(e) => return Reply::err(id, format!("LAN non valida: {e}")),
@@ -831,28 +898,30 @@ impl Daemon {
             self.emit(EventKind::Safety { reason: SafetyReason::ForbiddenInput, detail: Some(detail.clone()) }, true);
             return Reply::err(id, detail);
         }
-        self.submit_action(id, text, look, expect)
+        self.submit_locked(mixer, id, &action, text, look, expect)
     }
 
     /// Passi di navigazione propri di ludusd (`up`) entrano da qui: non sono scelte dell'agente, quindi
     /// senza la regola di ✕ (`look`/`expect`).
-    fn submit_action(&self, id: u64, text: &str, look: Option<u64>, expect: Option<&str>) -> Reply {
-        let action = match lan::parse(text) {
-            Ok(a) => a,
-            Err(e) => return Reply::err(id, format!("LAN non valida: {e}")),
-        };
+    fn submit_nav(&self, mixer: MutexGuard<Mixer>, text: &str) -> Reply {
+        match lan::parse(text) {
+            Ok(action) => self.submit_locked(mixer, 0, &action, text, None, None),
+            Err(e) => Reply::err(0, format!("LAN non valida: {e}")),
+        }
+    }
+
+    /// Il lock resta preso fino all'emissione: il tick non può mandare `done` prima di `started`.
+    fn submit_locked(&self, mut mixer: MutexGuard<Mixer>, id: u64, action: &lan::Action, text: &str, look: Option<u64>, expect: Option<&str>) -> Reply {
         let action_id = format!("a{}", self.next_action.fetch_add(1, Ordering::Relaxed));
-        // Il lock resta preso fino all'emissione: il tick non può mandare `done` prima di `started`.
-        let mut mixer = self.mixer.lock().unwrap();
-        match mixer.submit(&action_id, Priority::Plan, &action, Some(text), self.now_ms()) {
+        match mixer.submit(&action_id, Priority::Plan, action, Some(text), self.now_ms()) {
             Ok(started) => {
                 let closed = self.effects.lock().unwrap().on_started(&action_id);
                 if let Some(e) = closed {
                     self.emit(EventKind::ActionEffect(e), false);
                 }
                 self.emit(started, false);
-                self.guard.lock().unwrap().guard.consume(&action, look);
-                if let Some(expect) = expect.filter(|_| crate::guard::count_x(&action) > 0) {
+                self.guard.lock().unwrap().guard.consume(action, look);
+                if let Some(expect) = expect.filter(|_| crate::guard::count_x(action) > 0) {
                     // Serve a verificare dopo se la conseguenza dichiarata è avvenuta.
                     eprintln!("ludusd: ✕ {action_id} look={} expect: {expect}", look.map_or("-".into(), |l| l.to_string()));
                 }
@@ -926,7 +995,7 @@ impl Daemon {
             return self.emit(EventKind::Safety { reason: SafetyReason::ForbiddenInput, detail: Some(format!("{rule}: {detail}")) }, false);
         }
         let action_id = format!("a{}", self.next_action.fetch_add(1, Ordering::Relaxed));
-        // come in `submit_action`: il lock resta preso fino all'emissione di `started`
+        // come in `submit_locked`: il lock resta preso fino all'emissione di `started`
         let mut mixer = self.mixer.lock().unwrap();
         match mixer.submit(&action_id, Priority::Reflex, action, Some(text), self.now_ms()) {
             Ok(started) => {
@@ -957,9 +1026,7 @@ fn mixer_loop(daemon: Weak<Daemon>, mut pad: Box<dyn PadSink>) {
         let now = daemon.now_ms();
         let (state, events) = mixer.tick(now);
         for event in events {
-            if let EventKind::ActionDone(a) | EventKind::ActionCancelled(a) | EventKind::ActionPreempted(a) = &event {
-                daemon.effects.lock().unwrap().on_end(&a.action_id, now);
-            }
+            daemon.action_ended(&event, now);
             daemon.emit(event, false);
         }
         drop(mixer);
@@ -1063,10 +1130,234 @@ fn run_quiet(cmd: &[String]) -> bool {
 }
 
 /// `LUDUS_DEMO_DIR` (predefinito `~/.local/share/ludus/demos`)/<scope>/<nome>-<secondi unix>.
-fn demo_dir(scope: &str, name: &str) -> PathBuf {
-    let base = std::env::var_os("LUDUS_DEMO_DIR").map(PathBuf::from).unwrap_or_else(|| {
+fn demo_dir(base: Option<PathBuf>, scope: &str, name: &str) -> PathBuf {
+    let base = base.or_else(|| std::env::var_os("LUDUS_DEMO_DIR").map(PathBuf::from)).unwrap_or_else(|| {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/ludus/demos")
     });
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     base.join(scope).join(format!("{name}-{secs}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::GrayImage;
+    use ludus_sense::cascade::{ps5_settings_titles, OCR_AFTER};
+
+    fn call(d: &Arc<Daemon>, cmd: Command) -> Reply {
+        let (a, _b) = UnixStream::pair().unwrap();
+        d.handle(Request { id: 1, cmd }, &Arc::new(Mutex::new(a)))
+    }
+
+    fn act(lan: &str) -> Command {
+        Command::Act { lan: lan.into(), look: None, expect: None }
+    }
+
+    /// ✕ con uno snap fresco e la conseguenza dichiarata: lo ferma solo il testo della schermata.
+    fn press_x(d: &Arc<Daemon>, frame: u64) -> Reply {
+        d.observe_snap(frame);
+        call(d, Command::Act { lan: "X".into(), look: Some(frame), expect: Some("apre il menu".into()) })
+    }
+
+    fn ocr(name: &str, frame: u64, lines: &[&str]) -> OcrResult {
+        OcrResult { name: name.into(), frame, lines: lines.iter().map(|l| l.to_string()).collect(), ms: 1.0 }
+    }
+
+    fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !ok() {
+            assert!(Instant::now() < end, "{what}");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn payment_text_survives_the_reading_of_another_roi() {
+        let d = Daemon::new();
+        d.observe_ocr(&ocr("dialogo", 10, &["Conferma acquisto"]));
+        // Sfondo animato: si rilegge il solo titolo, da un frame più nuovo.
+        d.observe_ocr(&ocr("titolo", 25, &["PlayStation Store"]));
+        assert!(press_x(&d, 30).error.unwrap_or_default().contains("pagamento"));
+        // La stessa ROI riletta senza il testo di pagamento sblocca.
+        d.observe_ocr(&ocr("dialogo", 40, &["Giochi"]));
+        assert!(press_x(&d, 41).ok);
+    }
+
+    #[test]
+    fn empty_reading_is_not_a_missing_payment_text() {
+        let d = Daemon::new();
+        d.observe_ocr(&ocr("dialogo", 10, &["Conferma acquisto"]));
+        d.observe_ocr(&ocr("dialogo", 20, &[]));
+        assert!(press_x(&d, 21).error.unwrap_or_default().contains("pagamento"), "il server OCR caduto risponde vuoto");
+        d.observe_screen(Some("ps5.home"));
+        assert!(press_x(&d, 22).ok, "un cambio di schermata riparte da zero");
+    }
+
+    #[test]
+    fn payment_read_while_the_title_decides_the_screen_still_blocks() {
+        let px: Vec<u8> = (0..1280 * 720).flat_map(|i| [(i % 1280 / 6) as u8; 4]).collect();
+        let frame = |seq| Frame { seq, at: Instant::now(), width: 1280, height: 720, bgrx: Arc::new(px.clone()) };
+        let mut lib = Library::new(vec![], 0.2);
+        lib.add("ps5.impostazioni", &frame(0).to_gray_scaled(320, 180));
+        struct Fake;
+        impl OcrEngine for Fake {
+            /// La ROI alta 480 è il dialogo, l'altra il titolo.
+            fn read(&mut self, roi: &GrayImage) -> Vec<String> {
+                vec![if roi.height() == 480 { "Conferma acquisto" } else { "Sistema" }.to_string()]
+            }
+        }
+        let (title_roi, titles) = ps5_settings_titles();
+        let dialog = OcrRoi { name: "dialogo".into(), roi: [240, 120, 800, 480], screen: None };
+        let d = Daemon::new();
+        d.attach_screens_ocr(lib, Fake, vec![dialog, title_roi], Some(titles));
+        let mut seq = 0;
+        wait_until("titolo mai letto", || {
+            seq += 1;
+            d.on_screen_frame(&frame(seq));
+            d.status().screen.as_deref() == Some("ps5.impostazioni_sistema")
+        });
+        for _ in 0..OCR_AFTER {
+            seq += 1;
+            d.on_screen_frame(&frame(seq));
+        }
+        assert!(press_x(&d, seq).error.unwrap_or_default().contains("pagamento"));
+    }
+
+    #[test]
+    fn one_look_is_worth_one_x_even_with_two_clients() {
+        let d = Daemon::new();
+        d.observe_snap(5);
+        let x = Command::Act { lan: "X".into(), look: Some(5), expect: Some("apre il menu".into()) };
+        // Col mixer occupato i due client arrivano insieme al submit.
+        let mixer = d.mixer.lock().unwrap();
+        let ts: Vec<_> = (0..2)
+            .map(|_| {
+                let (d, x) = (Arc::clone(&d), x.clone());
+                thread::spawn(move || call(&d, x).ok)
+            })
+            .collect();
+        thread::sleep(Duration::from_millis(100));
+        drop(mixer);
+        assert_eq!(ts.into_iter().map(|t| t.join().unwrap()).filter(|ok| *ok).count(), 1);
+    }
+
+    #[test]
+    fn act_waiting_for_the_mixer_does_not_slip_past_pause_or_owner() {
+        type Block = fn(&Daemon);
+        let blocks: [(&str, Block); 2] = [
+            ("pausa", |d| d.paused.store(true, Ordering::Relaxed)),
+            ("demo", |d| d.owner.lock().unwrap().demo_start("s".into(), "n".into()).unwrap()),
+        ];
+        for (name, block) in blocks {
+            let d = Daemon::new();
+            let mixer = d.mixer.lock().unwrap();
+            let t = thread::spawn({
+                let d = Arc::clone(&d);
+                move || call(&d, act("O"))
+            });
+            thread::sleep(Duration::from_millis(100));
+            block(&d);
+            drop(mixer);
+            assert!(!t.join().unwrap().ok, "{name}: act eseguito dopo il blocco");
+        }
+    }
+
+    #[test]
+    fn stop_ends_the_navigation_home() {
+        let d = Daemon::new();
+        d.observe_screen(Some("ps5.libreria"));
+        let t = thread::spawn({
+            let d = Arc::clone(&d);
+            move || d.navigate_home(Duration::from_secs(4), &AtomicBool::new(false))
+        });
+        wait_until("nessun passo di navigazione", || d.next_action.load(Ordering::Relaxed) > 1);
+        assert!(call(&d, Command::Stop).ok);
+        let after = d.next_action.load(Ordering::Relaxed);
+        assert!(t.join().unwrap().unwrap_err().contains("stop"));
+        assert_eq!(d.next_action.load(Ordering::Relaxed), after, "la navigazione preme ancora dopo stop");
+    }
+
+    #[test]
+    fn stopped_actions_still_get_their_effect() {
+        type Stop = fn(&Arc<Daemon>);
+        let stops: [(&str, Stop); 3] = [
+            ("pause", |d| assert!(call(d, Command::Pause).ok)),
+            ("stop", |d| assert!(call(d, Command::Stop).ok)),
+            ("proprietario", |d| d.stop_tracks(Some(Priority::Owner))),
+        ];
+        let still = GrayImage::from_pixel(640, 360, image::Luma([40]));
+        for (name, stop) in stops {
+            let d = Daemon::new();
+            d.effects.lock().unwrap().on_frame(&still, 10, 0);
+            let id = call(&d, act("L 90 1 5000")).action_id.unwrap();
+            stop(&d);
+            let later = d.now_ms() + 60_000;
+            let e = d.effects.lock().unwrap().on_frame(&still, 10, later);
+            assert_eq!(e.map(|e| e.action_id), Some(id), "{name}: action.effect mai emesso");
+        }
+    }
+
+    #[test]
+    fn demo_stop_does_not_hold_the_owner_gate_while_it_waits() {
+        let d = Daemon::new();
+        d.set_demo_dir(std::env::temp_dir().join(format!("ludus-test-{}-demolock", std::process::id())));
+        assert!(call(&d, Command::Demo { scope: "s".into(), name: "n".into() }).ok);
+        // Come `demo_edge` e `on_screen_frame`, che tengono `demo` mentre chiedono `state`; `status` tiene `state` e
+        // chiede `owner`: se demo_stop tiene `owner` mentre aspetta `demo`, il cerchio si chiude.
+        let demo = d.demo.lock().unwrap();
+        let t = thread::spawn({
+            let d = Arc::clone(&d);
+            move || call(&d, Command::DemoStop)
+        });
+        wait_until("demo_stop aspetta `demo` tenendo `owner`", || d.owner.try_lock().is_ok_and(|o| o.demo().is_none()));
+        drop(demo);
+        assert!(t.join().unwrap().ok);
+        let _ = std::fs::remove_dir_all(d.demo_base.lock().unwrap().as_ref().unwrap());
+    }
+
+    #[test]
+    fn demo_stop_closes_the_recording_it_opened() {
+        let base = std::env::temp_dir().join(format!("ludus-test-{}-demorec", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let d = Daemon::new();
+        d.set_demo_dir(base.clone());
+        let demo = Command::Demo { scope: "s".into(), name: "n".into() };
+        assert!(call(&d, demo.clone()).ok);
+        let dir = d.status().rec.expect("la demo registra");
+        assert!(call(&d, Command::DemoStop).ok);
+        assert_eq!(d.status().rec, None, "la registrazione della demo continua dopo demo_stop");
+        assert!(ludus_rec::Replay::open(Path::new(&dir)).is_ok());
+
+        // Una registrazione aperta da altri resta.
+        let mine = base.join("mia").display().to_string();
+        assert!(call(&d, Command::Rec { path: mine.clone() }).ok);
+        assert!(call(&d, demo).ok);
+        assert!(call(&d, Command::DemoStop).ok);
+        assert_eq!(d.status().rec, Some(mine));
+        assert!(call(&d, Command::RecStop).ok);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rotation_does_not_hold_the_recording_lock() {
+        let parent = std::env::temp_dir().join(format!("ludus-test-{}-rotlock", std::process::id()));
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::create_dir_all(parent.join("lenta")).unwrap();
+        // Una FIFO al posto di meta.json: la rotazione resta ferma in lettura finché il test non la chiude.
+        let fifo = parent.join("lenta/meta.json");
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+        let d = Daemon::new();
+        let t = thread::spawn({
+            let (d, path) = (Arc::clone(&d), parent.join("nuova").display().to_string());
+            move || call(&d, Command::Rec { path })
+        });
+        let writer = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+        // Il mixer passa da `rec` a ogni tick: fermo qui, il pad resta com'era.
+        let free = d.rec.try_lock().is_ok();
+        drop(writer);
+        assert!(t.join().unwrap().ok);
+        assert!(call(&d, Command::RecStop).ok);
+        let _ = std::fs::remove_dir_all(&parent);
+        assert!(free, "la rotazione tiene il lock della registrazione");
+    }
 }

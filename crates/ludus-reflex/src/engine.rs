@@ -25,6 +25,8 @@ use crate::rule::{Condition, Do, Hysteresis, Leaf, Roi, Rule};
 pub const DEFAULT_TOLERANCE: u8 = 16;
 /// Durata massima del `do` di una regola di assistenza (K3).
 pub const ASSIST_MAX_MS: u32 = 1000;
+/// Pausa che il mixer mette fra i passi di una sequenza (`ludus_pad::STEP_GAP_MS`): conta nella durata del `do`.
+pub const STEP_GAP_MS: u32 = 40;
 /// Al più tanti pixel campionati per roi di colore.
 const COLOR_SAMPLES: u32 = 4096;
 
@@ -362,7 +364,7 @@ fn attempt(s: &mut Slot, t_ms: u64, out: &mut Vec<Outcome>) {
 
 /// `true` se la regola è (o diventa ora) sospesa.
 fn expire(s: &mut Slot, t_ms: u64, out: &mut Vec<Outcome>) -> bool {
-    if s.suspended.is_none() && s.rule.ttl_s.is_some_and(|ttl| t_ms >= s.loaded_ms.saturating_add(ttl * 1000)) {
+    if s.suspended.is_none() && s.rule.ttl_s.is_some_and(|ttl| t_ms >= s.loaded_ms.saturating_add(ttl.saturating_mul(1000))) {
         suspend(s, t_ms, SuspendReason::Ttl, out);
     }
     s.suspended.is_some()
@@ -463,9 +465,12 @@ fn assist_ms(a: &Action) -> Result<u32, String> {
         Action::Trigger { ms, .. } => *ms,
         Action::Stick { .. } => return Err("niente levette".into()),
         Action::Wait { .. } => return Err("niente wait".into()),
-        Action::Sequence { steps } => steps.iter().map(assist_ms).sum::<Result<u32, _>>()?,
+        Action::Sequence { steps } => {
+            let gaps = STEP_GAP_MS.saturating_mul(steps.len().saturating_sub(1) as u32);
+            steps.iter().try_fold(gaps, |tot, s| Ok::<_, String>(tot.saturating_add(assist_ms(s)?)))?
+        }
         Action::Parallel { tracks } => {
-            tracks.iter().map(|t| Ok(t.at_ms + assist_ms(&t.action)?)).collect::<Result<Vec<u32>, String>>()?.into_iter().max().unwrap_or(0)
+            tracks.iter().map(|t| Ok(t.at_ms.saturating_add(assist_ms(&t.action)?))).collect::<Result<Vec<u32>, String>>()?.into_iter().max().unwrap_or(0)
         }
     })
 }

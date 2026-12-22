@@ -59,17 +59,18 @@ fn record(outcomes: Vec<Outcome>, t: f64, fires: &mut Vec<(f64, Option<f64>)>, s
     }
 }
 
-/// Frame della sessione (tempo, larghezza, altezza, BGRx) in ordine di tempo; vuoto se non ne ha.
-fn frames(session: &Path) -> Result<Vec<(u64, u32, u32, Vec<u8>)>, String> {
-    let r = Replay::open(session).map_err(|e| format!("{}: {e}", session.display()))?;
-    let mut out = Vec::new();
-    for ev in r.events() {
-        if let Event::Frame { t_ms, width, height, rgb } = ev.map_err(|e| format!("{}: {e}", session.display()))? {
-            let bgrx = rgb.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-            out.push((t_ms, width, height, bgrx));
+/// Un frame della sessione: tempo, larghezza, altezza, BGRx.
+type SessionFrame = (u64, u32, u32, Vec<u8>);
+
+/// Frame della sessione in ordine di tempo, letti uno alla volta: una sessione da un'ora non sta in memoria.
+fn frames<'a>(replay: &'a Replay, session: &'a Path) -> impl Iterator<Item = Result<SessionFrame, String>> + 'a {
+    replay.events().filter_map(move |ev| match ev {
+        Ok(Event::Frame { t_ms, width, height, rgb }) => {
+            Some(Ok((t_ms, width, height, rgb.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0], 255]).collect())))
         }
-    }
-    Ok(out)
+        Ok(_) => None,
+        Err(e) => Some(Err(format!("{}: {e}", session.display()))),
+    })
 }
 
 pub fn test(rule: &Path, session: &Path, marks: &[f64]) -> Result<Report, String> {
@@ -81,24 +82,24 @@ pub fn test(rule: &Path, session: &Path, marks: &[f64]) -> Result<Report, String
     engine.add(rule, s.t0_ms as u64, &mut resolve)?;
 
     let (mut fires, mut suspended) = (Vec::new(), None);
-    let frames = frames(session)?;
-    let mut next = 0;
+    let replay = Replay::open(session).map_err(|e| format!("{}: {e}", session.display()))?;
+    let mut frames = frames(&replay, session).peekable();
     let mut feed_frames = |until: f64, engine: &mut Engine, fires: &mut Vec<(f64, Option<f64>)>, suspended: &mut Option<(f64, SuspendReason)>| {
-        while next < frames.len() && frames[next].0 as f64 <= until {
-            let (t, w, h, bgrx) = &frames[next];
-            next += 1;
-            record(engine.on_frame(*t, *w, *h, bgrx), *t as f64, fires, suspended);
+        while let Some(f) = frames.next_if(|f| f.as_ref().map_or(true, |f| f.0 as f64 <= until)) {
+            let (t, w, h, bgrx) = f?;
+            record(engine.on_frame(t, w, h, &bgrx), t as f64, fires, suspended);
         }
+        Ok::<(), String>(())
     };
     let mut block = Vec::with_capacity(CHUNK_FRAMES * CHANNELS as usize);
     for (b, chunk) in s.mono.chunks(CHUNK_FRAMES).enumerate() {
         block.clear();
         chunk.iter().for_each(|&x| block.extend(std::iter::repeat_n(x, CHANNELS as usize)));
         let t = s.t0_ms + (b * CHUNK_FRAMES + chunk.len()) as f64 * 1000.0 / RATE as f64;
-        feed_frames(t, &mut engine, &mut fires, &mut suspended);
+        feed_frames(t, &mut engine, &mut fires, &mut suspended)?;
         record(engine.on_audio(t.round() as u64, &block), t, &mut fires, &mut suspended);
     }
-    feed_frames(f64::MAX, &mut engine, &mut fires, &mut suspended);
+    feed_frames(f64::MAX, &mut engine, &mut fires, &mut suspended)?;
 
     let mut used = vec![false; fires.len()];
     let mut delays = Vec::new();

@@ -9,10 +9,13 @@ publish.workspace = true
 name = "ludus-gateway"
 path = "src/main.rs"
 
+[lib]
+doctest = false
+
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 axum = { version = "0.8", features = ["ws"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
 sha2 = "0.10"
 rand = "0.9"
 serde.workspace = true

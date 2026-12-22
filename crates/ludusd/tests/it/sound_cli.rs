@@ -3,7 +3,7 @@
 
 use std::process::Command;
 
-mod common;
+use crate::common;
 
 use common::{session, tmp, RATE, START_MS};
 use ludusd::sound_cli::{cut, format_tune, scan, tune};

@@ -304,6 +304,9 @@ pub struct Perception {
     /// Frame consecutivi senza cambiamenti (0 sul frame che cambia).
     pub stable: u32,
     pub screen: Option<ScreenChange>,
+    /// Con `screen`: primo frame della cascata già sulla schermata nuova. Un cambio deciso dal titolo esce frame dopo, e
+    /// le ROI lette nel frattempo sono della nuova.
+    pub screen_from: u64,
     /// Template trovati sopra soglia (ultimo calcolo, vedi [`TEMPLATE_EVERY`]).
     pub hits: Vec<TemplateHit>,
     pub ocr: Vec<OcrResult>,
@@ -586,11 +589,16 @@ impl Cascade {
         ink_distance(&ink_hash(&imageops::crop_imm(frame, x, y, w, h).to_image()), &prev) > TITLE_SAME_BITS
     }
 
+    /// Frame del cambio in attesa del titolo.
+    fn waiting_since(&self) -> Option<u64> {
+        self.pending.as_ref().map(|p| p.2).or(self.pending_unknown.as_ref().map(|u| u.1))
+    }
+
     /// Lettura del titolo: cambio da emettere e motivo della decisione (per il journal).
     fn on_title(&mut self, r: &OcrResult) -> (Option<ScreenChange>, &'static str) {
         let Some(rule) = self.titles.as_ref() else { return (None, "") };
         // Una lettura di prima del cambio in attesa descrive la schermata vecchia.
-        let since = self.pending.as_ref().map(|p| p.2).or(self.pending_unknown.as_ref().map(|u| u.1));
+        let since = self.waiting_since();
         if r.name != rule.roi {
             return (None, "");
         }
@@ -638,7 +646,7 @@ impl Cascade {
         if changed {
             self.title_retries = 0;
         }
-        let mut p = Perception { seq: self.seq, changed, stable: self.stable, ..Default::default() };
+        let mut p = Perception { seq: self.seq, screen_from: self.seq, changed, stable: self.stable, ..Default::default() };
         p.timings.diff_us = us(t0);
 
         if self.stable <= SETTLE_FRAMES {
@@ -649,12 +657,16 @@ impl Cascade {
         if let Some((s, c, at)) = self.pending.clone() {
             if self.seq - at > TITLE_WAIT_FRAMES {
                 p.screen = self.emit(s, c);
+                p.screen_from = at;
             }
         }
         if self.pending_unknown.as_ref().is_some_and(|u| self.seq - u.1 > TITLE_WAIT_FRAMES) {
             self.by_text = false;
             self.emitted = None;
-            p.screen = self.pending_unknown.take().map(|u| u.0);
+            if let Some((unknown, at)) = self.pending_unknown.take() {
+                p.screen = Some(unknown);
+                p.screen_from = at;
+            }
         }
         // Template: sul primo frame fermo dopo un cambio, e di rado mentre lo schermo cambia ancora.
         if self.stable == 1 || (changed && self.seq % TEMPLATE_EVERY == 0) || self.seq == 1 {
@@ -742,6 +754,7 @@ impl Cascade {
             }
             for (i, r) in p.ocr.clone().into_iter().enumerate() {
                 let tracker = self.tracker.current().map(str::to_string);
+                let since = self.waiting_since();
                 let (change, why) = self.on_title(&r);
                 if !why.is_empty() {
                     let sig = self.title_hash.map_or(0, |h| h.iter().fold(0, |a, w| a ^ w));
@@ -761,6 +774,7 @@ impl Cascade {
                 }
                 if let Some(change) = change {
                     p.screen = Some(change);
+                    p.screen_from = since.unwrap_or(r.frame);
                 }
             }
         }

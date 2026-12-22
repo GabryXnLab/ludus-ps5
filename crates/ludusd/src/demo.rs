@@ -98,6 +98,10 @@ impl DemoRec {
     /// Campione del DualSense: `prev` → `next` al tempo `t_ms`, con la schermata attuale.
     pub fn edge(&mut self, t_ms: u64, prev: &PadState, next: &PadState, screen: Option<&str>) -> io::Result<Edge> {
         if owner_lan(prev, next, 1).is_some() {
+            // L'effetto arriva subito dopo il fronte che chiude il passo, o mai (nessun frame): il passo resta comunque.
+            if let Some(w) = self.waiting.take() {
+                self.write(w.step)?;
+            }
             if let Some(mut old) = self.cur.take() {
                 old.step.dwell_ms = Some(t_ms.saturating_sub(old.released_ms.unwrap_or(old.step.t_ms)));
                 old.step.read |= old.step.dwell_ms >= Some(READ_DWELL_MS);

@@ -274,4 +274,22 @@ mod tests {
         assert!((onset_est - 1000.0).abs() <= 20.0, "inizio stimato {onset_est} ms, scatto a {} ms", f.t_ms);
         assert!(f.t_ms >= 1100 && f.t_ms <= 1160, "scatto a {} ms", f.t_ms);
     }
+
+    #[test]
+    fn assist_duration_counts_the_gaps_between_steps() {
+        let assist = |d: &str| {
+            format!(r#"{{"id":"d","owner":"owner","assist":true,"scope":"game.zzz","when":{{"event":"x"}},"do":"{d}","cooldown_ms":400,"max_fires":20}}"#)
+        };
+        let add = |d: &str| Engine::new().add(Rule::parse(&assist(d)).unwrap(), 0, &mut no_sounds);
+        assert!(add("R1:480\\nR1:480").is_ok(), "480 + 40 + 480 = 1000 ms");
+        assert!(add("R1:500\\nR1:500").is_err(), "sul pad dura 1040 ms");
+        // La somma non deve traboccare e tornare sotto il tetto.
+        assert!(add(&vec!["R1:600000"; 7159].join("\\n")).is_err());
+    }
+
+    #[test]
+    fn huge_ttl_does_not_overflow() {
+        let mut e = engine(&[r#"{"id":"t","owner":"agent","scope":"shared","when":{"event":"x"},"do":"O","ttl_s":18446744073709551615,"max_fires":5}"#]);
+        assert_eq!(fired(&e.on_event(1000, "x")).len(), 1);
+    }
 }

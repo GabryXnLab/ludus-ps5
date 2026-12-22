@@ -73,9 +73,9 @@ impl Console {
         let mut out = child.stdout.take().expect("stdout piped");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = out.read_to_string(&mut s);
-            let _ = tx.send(s);
+            let mut s = Vec::new();
+            let _ = out.read_to_end(&mut s);
+            let _ = tx.send(String::from_utf8_lossy(&s).into_owned());
         });
         match rx.recv_timeout(self.cfg.discover_timeout) {
             Ok(text) => {
@@ -91,6 +91,11 @@ impl Console {
     }
 
     pub fn wakeup(&self) -> Result<(), LifeError> {
+        self.wakeup_within(self.cfg.discover_timeout)
+    }
+
+    /// Un comando che non torna entro `limit` si chiude: il giro seguente lo rimanda se la console dorme ancora.
+    fn wakeup_within(&self, limit: Duration) -> Result<(), LifeError> {
         let key = std::fs::read_to_string(&self.cfg.key_file)
             .map_err(|e| LifeError::Key(self.cfg.key_file.clone(), e.kind().to_string()))?;
         let key = key.trim();
@@ -105,7 +110,15 @@ impl Console {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| LifeError::Spawn(e.kind().to_string()))?;
-        let _ = child.wait();
+        let deadline = Instant::now() + limit;
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         Ok(())
     }
 
@@ -116,7 +129,7 @@ impl Console {
             let state = self.discover();
             match state {
                 ConsoleState::Ready => return Ok(()),
-                ConsoleState::Standby => self.wakeup()?,
+                ConsoleState::Standby => self.wakeup_within(deadline.saturating_duration_since(Instant::now()))?,
                 _ => {}
             }
             if Instant::now() + self.cfg.poll_interval > deadline {

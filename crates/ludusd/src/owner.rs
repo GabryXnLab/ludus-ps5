@@ -25,6 +25,7 @@ impl Policy {
     }
 }
 
+/// Durata predefinita e massima dell'assistenza (ARCHITETTURA §4).
 pub const ASSIST_TTL_S: u64 = 7200;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -133,7 +134,7 @@ impl Gate {
         if self.demo.is_some() {
             return Err("assist: demo in corso (demo_stop prima)".into());
         }
-        let until_ms = now_ms + ttl_s.unwrap_or(ASSIST_TTL_S).saturating_mul(1000);
+        let until_ms = now_ms + ttl_s.unwrap_or(ASSIST_TTL_S).min(ASSIST_TTL_S) * 1000;
         self.assist = Some(Assist { rules, shadow, until_ms });
         Ok(())
     }
@@ -215,5 +216,14 @@ mod tests {
         let mut g = Gate::new(Policy::Precedence);
         g.assist_on(0, vec![], false, None).unwrap();
         assert!(!g.sample(0, &x()).preempt, "in assist l'agente è già fermo");
+    }
+
+    #[test]
+    fn assist_ttl_is_capped_at_the_contract_maximum() {
+        for ttl in [ASSIST_TTL_S + 1, u64::MAX] {
+            let mut g = Gate::new(Policy::Observe);
+            g.assist_on(5_000, vec![], false, Some(ttl)).unwrap();
+            assert_eq!(g.assist().unwrap().until_ms, 5_000 + ASSIST_TTL_S * 1000);
+        }
     }
 }

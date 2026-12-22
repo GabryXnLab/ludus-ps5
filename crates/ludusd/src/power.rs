@@ -24,13 +24,13 @@ pub fn default_path() -> PathBuf {
 
 /// `Err` con il motivo se un riposo adesso supererebbe il tetto.
 pub fn check(history: &[u64], now: u64) -> Result<(), String> {
-    if let Some(last) = history.iter().copied().filter(|&t| t <= now).max() {
-        let gap = now - last;
+    // Distanza assoluta: con l'orologio tornato indietro un riposo appena annotato risulta nel futuro, ma c'è stato.
+    if let Some(gap) = history.iter().map(|t| t.abs_diff(now)).min() {
         if gap < MIN_GAP_S {
             return Err(format!("ultimo riposo {} min fa, il minimo è {} min", gap / 60, MIN_GAP_S / 60));
         }
     }
-    let recent = history.iter().filter(|&&t| t <= now && now - t < DAY_S).count();
+    let recent = history.iter().filter(|t| t.abs_diff(now) < DAY_S).count();
     if recent >= MAX_PER_DAY {
         return Err(format!("{recent} riposi nelle ultime 24 ore, il tetto è {MAX_PER_DAY}"));
     }
@@ -107,5 +107,13 @@ mod tests {
         assert!(load(&p).is_err());
         assert!(reserve(&p, T + DAY_S).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn clock_moved_back_does_not_lift_the_cap() {
+        assert!(check(&[T + 10 * 60], T).is_err(), "riposo annotato 10 minuti «nel futuro»");
+        let full: Vec<u64> = (1..=MAX_PER_DAY as u64).map(|i| T + i * 3600).collect();
+        assert!(check(&full, T).is_err());
+        assert!(check(&[T + 2 * DAY_S], T).is_ok(), "oltre un giorno non dice più niente");
     }
 }

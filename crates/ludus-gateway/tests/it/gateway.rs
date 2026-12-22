@@ -206,3 +206,13 @@ async fn unanswered_ask_times_out_and_late_phone_sees_open_asks() {
     let closed = next_typed(&mut ws, "owner_ask_closed").await;
     assert_eq!((closed["ask_id"].clone(), closed["reason"].clone()), (ask["ask_id"].clone(), json!("timeout")));
 }
+
+/// JSON valido su più righe: sul socket di ludusd, che è a righe, deve arrivare come una richiesta sola.
+#[tokio::test]
+async fn multiline_json_is_one_request() {
+    let addr = start("righe").await;
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws?token=segreto")).await.unwrap();
+    ws.send(Message::text("{\n  \"id\": 7,\n  \"cmd\": \"status\"\n}")).await.unwrap();
+    let v = next_json(&mut ws).await;
+    assert_eq!((&v["id"], &v["ok"]), (&json!(7), &json!(true)), "{v}");
+}

@@ -143,7 +143,8 @@ async fn session(mut socket: WebSocket, gw: &Gateway) -> std::io::Result<()> {
                         }
                     }
                     Ok(None) => {}
-                    Err(()) => write.write_all(format!("{}\n", text.as_str().trim()).as_bytes()).await?,
+                    // Il socket è a righe: gli a capo di un JSON valido sono solo spazi fra i token.
+                    Err(()) => write.write_all(format!("{}\n", text.as_str().trim().replace(['\n', '\r'], " ")).as_bytes()).await?,
                 }
             }
         }

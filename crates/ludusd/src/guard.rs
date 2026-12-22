@@ -102,7 +102,7 @@ impl PurchaseGuard {
 
     /// Approvazione del proprietario: ✕ libero per `ttl_ms`.
     pub fn approve(&mut self, now_ms: u64, ttl_ms: u64) {
-        self.approved_until_ms = now_ms + ttl_ms;
+        self.approved_until_ms = now_ms.saturating_add(ttl_ms);
     }
 
     pub fn check(&self, action: &Action, look: Option<u64>, expect: Option<&str>, now_ms: u64) -> Result<(), String> {
@@ -267,5 +267,12 @@ mod tests {
             assert!(g.check(&a, Some(5), EXP, 0).unwrap_err().contains("uno alla volta"), "{lan}");
         }
         assert_eq!(g.check(&parse("DN\nX").unwrap(), Some(5), EXP, 0), Ok(()), "un ✕ in una sequenza passa");
+    }
+
+    #[test]
+    fn approve_con_ttl_enorme_non_trabocca() {
+        let mut g = PurchaseGuard::default();
+        g.approve(1_000, u64::MAX);
+        assert_eq!(g.check(&parse("X").unwrap(), None, None, 2_000), Ok(()));
     }
 }

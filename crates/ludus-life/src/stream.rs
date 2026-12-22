@@ -212,8 +212,9 @@ impl OutputReader {
 }
 
 fn read_output(pipe: Box<dyn Read + Send>, last: &Mutex<Option<String>>, saw: &AtomicBool, last_error: &Mutex<Option<String>>, tx: mpsc::Sender<()>) {
-    for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-        let line = strip_ansi(&line);
+    // Byte, non `lines()`: una riga non UTF-8 chiuderebbe il pipe, e chiaki-ng morirebbe di SIGPIPE.
+    for line in BufReader::new(pipe).split(b'\n').map_while(Result::ok) {
+        let line = strip_ansi(&String::from_utf8_lossy(&line));
         let line = line.trim();
         // La prima `[E]` del tentativo è la causa («connect failed: No route to host»); le
         // successive la riassumono («connect failed eventually.»).

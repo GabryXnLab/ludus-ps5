@@ -6,13 +6,13 @@ fn lines(text: &'static str) -> impl Iterator<Item = &'static str> {
 
 #[test]
 fn every_valid_reply_and_event_is_recognised() {
-    let replies = lines(include_str!("../../../proto/examples/valid/command.jsonl")).filter(|l| !l.contains("\"cmd\""));
+    let replies = lines(include_str!("../../../../proto/examples/valid/command.jsonl")).filter(|l| !l.contains("\"cmd\""));
     let mut n = 0;
     for line in replies {
         assert!(matches!(parse_line(line.into()), Line::Reply { .. }), "{line}");
         n += 1;
     }
-    for line in lines(include_str!("../../../proto/examples/valid/event.jsonl")) {
+    for line in lines(include_str!("../../../../proto/examples/valid/event.jsonl")) {
         assert!(matches!(parse_line(line.into()), Line::Event { .. }), "{line}");
         n += 1;
     }
