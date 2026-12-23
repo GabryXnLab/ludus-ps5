@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ludus_proto::lan::Button;
-use ludus_proto::Command;
+use ludus_proto::{Command, EventKind, ServerLine};
 use ludus_rec::{Event, Replay};
 use ludus_sense::source::SourceConfig;
 use ludusd::client::Client;
@@ -17,6 +17,15 @@ static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn tmp(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("ludus-test-{}-{name}", std::process::id()))
+}
+
+/// Aspetta un fatto, non un tempo: sotto carico i produttori finti rallentano. Il limite serve solo a non restare appesi.
+fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !ok() {
+        assert!(Instant::now() < end, "{what}");
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -46,11 +55,19 @@ fn recorded_session_replays_inputs_and_frames_on_one_clock() {
     assert!(reply.ok, "{reply:?}");
     assert_eq!(client.call(Command::Status).unwrap().status.unwrap().rec.as_deref(), Some(dir_s.as_str()));
     assert!(!client.call(Command::Rec { path: tmp("altra").to_string_lossy().into() }).unwrap().ok);
-    thread::sleep(Duration::from_millis(300));
+    let frames_on_disk = || std::fs::read_dir(dir.join("frames")).unwrap().count();
+    // Il WAV passa da un buffer: i blocchi già su disco sono al più quelli registrati.
+    let blocks_on_disk = || std::fs::metadata(dir.join("audio.wav")).unwrap().len().saturating_sub(44) / (960 * 2);
+    wait_until("nessun frame prima della pressione", || frames_on_disk() >= 2);
+    assert!(client.call(Command::Subscribe).unwrap().ok);
     // Senza percezione la schermata è sconosciuta e ✕ resta bloccato dal guardrail finché il proprietario non approva.
     assert!(client.call(Command::Approve { ttl_ms: 60_000 }).unwrap().ok);
     assert!(client.call(Command::Act { lan: "X:200".into(), look: None, expect: None }).unwrap().ok);
-    thread::sleep(Duration::from_millis(500));
+    while !matches!(client.read().unwrap(), ServerLine::Event(e) if matches!(e.kind, EventKind::ActionDone(_))) {}
+    wait_until("meno di 20 blocchi audio", || blocks_on_disk() >= 20);
+    // Per ultimi due frame nuovi: la sessione finisce con un frame dopo il rilascio e accanto all'ultimo audio.
+    let seen = frames_on_disk();
+    wait_until("meno di 5 frame, o nessuno dopo il rilascio", || frames_on_disk() >= 5.max(seen + 2));
     let reply = client.call(Command::RecStop).unwrap();
     assert!(reply.ok, "{reply:?}");
     assert_eq!(client.call(Command::Status).unwrap().status.unwrap().rec, None);
@@ -83,7 +100,7 @@ fn recorded_session_replays_inputs_and_frames_on_one_clock() {
             _ => None,
         })
         .collect();
-    // 10 fps su ~800 ms, con frame prima, durante e dopo la pressione sullo stesso orologio.
+    // 10 fps, con frame prima, durante e dopo la pressione sullo stesso orologio.
     assert!(frames.len() >= 5, "solo {} frame", frames.len());
     assert!(frames.iter().any(|&t| t < down));
     assert!(frames.iter().any(|&t| (down..up).contains(&t)));
@@ -99,7 +116,7 @@ fn recorded_session_replays_inputs_and_frames_on_one_clock() {
             _ => None,
         })
         .collect();
-    // ~800 ms di sessione: blocchi da 960 campioni dentro lo stesso intervallo dei frame.
+    // Blocchi da 960 campioni dentro lo stesso intervallo dei frame.
     assert!(audio.len() >= 20, "solo {} blocchi audio", audio.len());
     assert!(audio.iter().all(|&(_, n)| n == 960));
     assert!(audio.first().unwrap().0 + 20 >= replay.meta.start_ms && audio.last().unwrap().0 <= *frames.last().unwrap() + 200);

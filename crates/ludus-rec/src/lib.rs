@@ -288,11 +288,30 @@ pub fn rotate(parent: &Path, max_total: u64) -> io::Result<Vec<PathBuf>> {
         if total <= max_total {
             break;
         }
-        fs::remove_dir_all(&path)?;
+        remove_session(&path, remove)?;
         total -= size;
         removed.push(path);
     }
     Ok(removed)
+}
+
+fn remove(p: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(p)?.is_dir() {
+        fs::remove_dir_all(p)
+    } else {
+        fs::remove_file(p)
+    }
+}
+
+/// Cancella una sessione con `meta.json` per ultimo: se ci si ferma a metà (errore, processo ucciso) la cartella resta
+/// una sessione, che la rotazione seguente conta e finisce di togliere. Senza, i suoi GB non li vedrebbe più nessuno.
+fn remove_session(dir: &Path, rm: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    let mut entries = fs::read_dir(dir)?.map(|e| e.map(|e| e.path())).collect::<io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|p| p.file_name().is_some_and(|n| n == "meta.json"));
+    for p in &entries {
+        rm(p)?;
+    }
+    fs::remove_dir(dir)
 }
 
 fn wav_header(cfg: &Config, data_bytes: u64) -> [u8; 44] {
@@ -389,7 +408,7 @@ impl Replay {
         if declared != data.len() {
             return Err(bad("audio.wav troncato: sessione non chiusa con finish()"));
         }
-        let pcm = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let pcm = data.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
         Ok(Self {
             version,
             inputs: read_jsonl(&dir.join("inputs.jsonl"))?,
@@ -595,16 +614,35 @@ mod tests {
         let parent = tmp_parent("roterr");
         let vecchia = finta_sessione(&parent, "a", 1000, 300);
         let illeggibile = finta_sessione(&parent, "b", 1000, 100);
-        fs::set_permissions(illeggibile.join("frames"), fs::Permissions::from_mode(0)).unwrap();
-        let res = rotate(&parent, 0);
-        fs::set_permissions(illeggibile.join("frames"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(illeggibile.join("frames"), fs::Permissions::from_mode(0o000)).unwrap();
+        // Prima di ruotare: con i permessi ignorati `rotate` cancella la cartella e il ripristino qui sotto fallisce.
         if fs::read_dir(illeggibile.join("frames")).is_ok() {
             // permessi ignorati (root): il caso non si può provocare
             let _ = fs::remove_dir_all(&parent);
             return;
         }
+        let res = rotate(&parent, 0);
+        fs::set_permissions(illeggibile.join("frames"), fs::Permissions::from_mode(0o755)).unwrap();
         assert!(res.is_err());
         assert!(vecchia.exists() && illeggibile.exists());
+        let _ = fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn cancellazione_interrotta_lascia_una_sessione_da_ritentare() {
+        let parent = tmp_parent("rotmeta");
+        let sessione = finta_sessione(&parent, "a", 1000, 300);
+        // Molti nomi: `read_dir` dà un ordine qualunque e la cancellazione può fermarsi su ognuno.
+        let nomi: Vec<String> = (0..20).map(|i| format!("{i}.jsonl")).chain(["frames".into()]).collect();
+        for bloccato in &nomi {
+            fs::create_dir_all(sessione.join("frames")).unwrap();
+            nomi[..20].iter().for_each(|n| fs::write(sessione.join(n), b"x").unwrap());
+            let rm = |p: &Path| if p.ends_with(bloccato) { Err(io::Error::other("occupato")) } else { remove(p) };
+            assert!(remove_session(&sessione, rm).is_err());
+            assert!(sessione.join("meta.json").exists(), "{bloccato}: la cartella non conta più come sessione");
+        }
+        assert_eq!(rotate(&parent, 0).unwrap(), vec![sessione.clone()]);
+        assert!(!sessione.exists());
         let _ = fs::remove_dir_all(&parent);
     }
 

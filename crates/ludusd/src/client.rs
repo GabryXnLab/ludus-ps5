@@ -2,21 +2,25 @@
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Lines, Write};
-use std::os::unix::net::UnixStream;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as Stream;
 use std::path::Path;
+// Su Windows non c'è un ludusd da raggiungere: il tipo serve solo a compilare `Client`, che non si crea mai.
+#[cfg(not(unix))]
+use std::net::TcpStream as Stream;
 
 use ludus_proto::{to_line, Command, Reply, Request, ServerLine};
 
 pub struct Client {
-    writer: UnixStream,
-    lines: Lines<BufReader<UnixStream>>,
+    writer: Stream,
+    lines: Lines<BufReader<Stream>>,
     next_id: u64,
     pending: VecDeque<ServerLine>,
 }
 
 impl Client {
     pub fn connect(path: &Path) -> io::Result<Self> {
-        let stream = UnixStream::connect(path)?;
+        let stream = open(path)?;
         Ok(Client { writer: stream.try_clone()?, lines: BufReader::new(stream).lines(), next_id: 1, pending: VecDeque::new() })
     }
 
@@ -48,4 +52,14 @@ impl Client {
             .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "ludusd ha chiuso il socket"))??;
         serde_json::from_str(&line).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{e}: {line}")))
     }
+}
+
+#[cfg(unix)]
+fn open(path: &Path) -> io::Result<Stream> {
+    Stream::connect(path)
+}
+
+#[cfg(not(unix))]
+fn open(_: &Path) -> io::Result<Stream> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "il demone ludusd è solo Linux"))
 }

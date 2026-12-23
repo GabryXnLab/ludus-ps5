@@ -13,7 +13,8 @@ pub fn default_path() -> PathBuf {
     if let Some(p) = std::env::var_os("LUDUS_GATEWAY_TOKENS") {
         return PathBuf::from(p);
     }
-    let home = std::env::var_os("HOME").unwrap_or_else(|| "/".into());
+    // Windows non definisce `HOME`: lì la cartella dell'utente è `USERPROFILE`.
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_else(|| "/".into());
     PathBuf::from(home).join(".config/ludus/gateway-tokens.json")
 }
 
@@ -65,14 +66,18 @@ impl Tokens {
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let raw: BTreeMap<&String, String> = self.0.iter().map(|(n, h)| (n, to_hex(h))).collect();
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, serde_json::to_string_pretty(&raw).expect("mappa di stringhe") + "\n")?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        // Su Windows non c'è il modo 0600: il file (solo hash) eredita i permessi della cartella dell'utente.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        }
         std::fs::rename(&tmp, path)
     }
 

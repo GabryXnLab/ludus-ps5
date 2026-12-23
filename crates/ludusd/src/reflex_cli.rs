@@ -66,7 +66,7 @@ type SessionFrame = (u64, u32, u32, Vec<u8>);
 fn frames<'a>(replay: &'a Replay, session: &'a Path) -> impl Iterator<Item = Result<SessionFrame, String>> + 'a {
     replay.events().filter_map(move |ev| match ev {
         Ok(Event::Frame { t_ms, width, height, rgb }) => {
-            Some(Ok((t_ms, width, height, rgb.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0], 255]).collect())))
+            Some(Ok((t_ms, width, height, rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect())))
         }
         Ok(_) => None,
         Err(e) => Some(Err(format!("{}: {e}", session.display()))),

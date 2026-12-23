@@ -99,8 +99,8 @@ fn run_once(shared: &Shared, command: &[String], on_chunk: &dyn Fn(Instant, &[i1
     loop {
         stdout.read_exact(&mut buf)?;
         let t0 = Instant::now().checked_sub(chunk_dur).unwrap_or_else(Instant::now);
-        for (s, b) in pcm.iter_mut().zip(buf.chunks_exact(2)) {
-            *s = i16::from_le_bytes([b[0], b[1]]);
+        for (s, b) in pcm.iter_mut().zip(buf.as_chunks::<2>().0) {
+            *s = i16::from_le_bytes(*b);
         }
         shared.chunks.fetch_add(1, Ordering::Relaxed);
         on_chunk(t0, &pcm);
@@ -109,8 +109,10 @@ fn run_once(shared: &Shared, command: &[String], on_chunk: &dyn Fn(Instant, &[i1
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::*;
 
+    #[cfg(unix)] // la sorgente finta è `sh`
     #[test]
     fn delivers_whole_chunks_in_order_and_drops_the_tail() {
         // 2,5 blocchi di campioni 0,1,2,…: arrivano 2 blocchi interi, il mezzo finale si scarta.

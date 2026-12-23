@@ -418,15 +418,17 @@ fn screen_value(l: &LeafRt, screen: Option<&str>) -> bool {
     }
 }
 
-/// `*` vale qualunque sequenza (anche vuota).
+/// `*` vale qualunque sequenza (anche vuota). Ogni pezzo fra due `*` si prende alla prima occorrenza: lascia più
+/// testo ai seguenti, quindi non serve tornare indietro.
 fn glob(pattern: &str, s: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == s,
-        Some((head, tail)) => {
-            let Some(rest) = s.strip_prefix(head) else { return false };
-            (0..=rest.len()).filter(|&i| rest.is_char_boundary(i)).any(|i| glob(tail, &rest[i..]))
-        }
+    let Some((head, tail)) = pattern.split_once('*') else { return pattern == s };
+    let Some(mut rest) = s.strip_prefix(head) else { return false };
+    let (middle, last) = tail.rsplit_once('*').unwrap_or(("", tail));
+    for part in middle.split('*') {
+        let Some(i) = rest.find(part) else { return false };
+        rest = &rest[i + part.len()..];
     }
+    rest.ends_with(last)
 }
 
 /// Almeno metà dei pixel (campionati) della roi entro `tol` per canale da `rgb`.
@@ -473,4 +475,37 @@ fn assist_ms(a: &Action) -> Result<u32, String> {
             tracks.iter().map(|t| Ok(t.at_ms.saturating_add(assist_ms(&t.action)?))).collect::<Result<Vec<u32>, String>>()?.into_iter().max().unwrap_or(0)
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glob_matches_any_sequence() {
+        for (pattern, s, want) in [
+            ("game.hsr", "game.hsr", true),
+            ("game.hsr", "game.hsr2", false),
+            ("game.*", "game.", true),
+            ("game.*", "game.hsr.menu", true),
+            ("game.*", "ps5.home", false),
+            ("a*a", "a", false),
+            ("a*a", "aa", true),
+            ("a*bc*c", "abc", false),
+            ("a*bc*c", "abcbc", true),
+            ("a**b", "ab", true),
+            ("*menu*", "game.è.menu", true),
+            ("a*b*ab", "abab", true),
+            ("a*b*ab", "aab", false),
+        ] {
+            assert_eq!(glob(pattern, s), want, "{pattern} su {s}");
+        }
+    }
+
+    #[test]
+    fn glob_with_many_stars_ends() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(glob(&format!("{}b", "a*".repeat(20)), &"a".repeat(64))));
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)), Ok(false), "tempo esponenziale nel numero di `*`");
+    }
 }

@@ -108,6 +108,13 @@ pub fn polar_to_axes(angle_deg: f64, intensity: f64) -> (i16, i16) {
     (x as i16, y as i16)
 }
 
+/// Pausa da rifare prima di `next`: il segmento precedente dello stesso canale è finito dopo l'ultimo tick, quindi il pad
+/// lo tiene ancora e senza un tick a riposo le due pressioni sarebbero una sola.
+fn skipped_gap(segments: &[Segment], next: &Segment, now: u64) -> u64 {
+    let held = segments.iter().filter(|s| s.shown && s.channel == next.channel && s.end <= now);
+    held.map(|s| next.start.saturating_sub(s.end)).min().unwrap_or(0).min(STEP_GAP_MS)
+}
+
 /// Albero LAN → segmenti con tempi relativi; restituisce anche la durata totale.
 fn compile(action: &Action, at: u64, out: &mut Vec<Segment>) -> Result<u64, String> {
     let mut seg = |channel, len: u64, shape| {
@@ -172,6 +179,8 @@ struct Active {
     segments: Vec<Segment>,
     /// Istante di `submit`, finché nessun tick l'ha ancora emessa.
     pending: Option<u64>,
+    /// `action.done` già emesso: resta solo da rilasciare il pad quando la durata è passata.
+    done: bool,
 }
 
 impl Active {
@@ -244,7 +253,7 @@ impl Mixer {
         }
         let channels: Vec<String> = segments.iter().map(|s| s.channel).collect::<BTreeSet<_>>().into_iter().map(Channel::name).collect();
         self.seq += 1;
-        let active = Active { id: id.to_string(), priority, seq: self.seq, channels: channels.clone(), segments, pending: Some(now) };
+        let active = Active { id: id.to_string(), priority, seq: self.seq, channels: channels.clone(), segments, pending: Some(now), done: false };
         let mut started = active.event(channels);
         started.lan = lan.map(str::to_string);
         self.actions.push(active);
@@ -252,14 +261,14 @@ impl Mixer {
     }
 
     pub fn cancel(&mut self, id: &str) -> Option<EventKind> {
-        let i = self.actions.iter().position(|a| a.id == id)?;
+        let i = self.actions.iter().position(|a| a.id == id && !a.done)?;
         let a = self.actions.remove(i);
         Some(EventKind::ActionCancelled(a.event(a.channels.clone())))
     }
 
     /// `ludus stop`: annulla tutto; il tick successivo dà il pad a riposo.
     pub fn stop(&mut self) -> Vec<EventKind> {
-        self.actions.drain(..).map(|a| EventKind::ActionCancelled(a.event(a.channels.clone()))).collect()
+        self.actions.drain(..).filter(|a| !a.done).map(|a| EventKind::ActionCancelled(a.event(a.channels.clone()))).collect()
     }
 
     /// Stato del pad al tick `now` e gli eventi che ne nascono.
@@ -276,18 +285,41 @@ impl Mixer {
                     s.end += d;
                 }
             }
-            // Un segmento più corto di un tick, o saltato da un tick in ritardo, si preme almeno una volta.
-            for s in a.segments.iter_mut().filter(|s| !s.shown && s.start <= now) {
-                s.end = s.end.max(now + 1);
-                s.shown = true;
+            // Anche un passo successivo preso in ritardo dura quanto chiesto: tutto ciò che non è ancora
+            // uscito slitta insieme, così pause e ordine restano.
+            let due = a.segments.iter().filter(|s| !s.shown && s.start <= now);
+            let late = due.map(|s| now - s.start + skipped_gap(&a.segments, s, now)).max().unwrap_or(0);
+            for s in a.segments.iter_mut().filter(|s| !s.shown) {
+                s.start += late;
+                s.end += late;
+                if s.start <= now {
+                    // Un segmento di durata zero si preme comunque una volta.
+                    s.end = s.end.max(now + 1);
+                    s.shown = true;
+                }
+            }
+        }
+
+        // `submit` non può prevedere i ritardi: se spostano una pressione di PS contro un'altra, si rilascia qui.
+        if let Some((from, _)) = self.ps_down.filter(|(from, _)| now + TICK_MS >= from + u64::from(PS_LONG_MS)) {
+            let agents = self.actions.iter_mut().filter(|a| a.priority > Priority::Owner).flat_map(|a| &mut a.segments);
+            let mut cut = false;
+            for s in agents.filter(|s| s.channel == Channel::Btn(Button::PS) && s.active(now) && s.start > from) {
+                s.end = now;
+                cut = true;
+            }
+            if cut {
+                let detail = format!("PS rilasciato: pressioni unite dai ritardi, quasi {PS_LONG_MS} ms (menu di spegnimento)");
+                events.push(EventKind::Safety { reason: SafetyReason::ForbiddenInput, detail: Some(detail) });
             }
         }
 
         // Per ogni canale, l'azione vincente fra quelle con un segmento attivo adesso.
-        let mut winners: BTreeMap<Channel, (Priority, std::cmp::Reverse<u64>, usize)> = BTreeMap::new();
+        // Un'azione già `done` cede il canale a chiunque.
+        let mut winners: BTreeMap<Channel, (bool, Priority, std::cmp::Reverse<u64>, usize)> = BTreeMap::new();
         for (i, a) in self.actions.iter().enumerate() {
             for s in a.segments.iter().filter(|s| s.active(now)) {
-                let key = (a.priority, std::cmp::Reverse(a.seq), i);
+                let key = (a.done, a.priority, std::cmp::Reverse(a.seq), i);
                 winners.entry(s.channel).and_modify(|w| *w = (*w).min(key)).or_insert(key);
             }
         }
@@ -298,11 +330,13 @@ impl Mixer {
                 if !s.active(now) {
                     return true;
                 }
-                let (p, _, w) = winners[&s.channel];
+                let (_, p, _, w) = winners[&s.channel];
                 if w == i {
                     return true;
                 }
-                lost.entry(p).or_default().push(s.channel.name());
+                if !a.done {
+                    lost.entry(p).or_default().push(s.channel.name());
+                }
                 false
             });
             for (by, channels) in lost {
@@ -313,7 +347,7 @@ impl Mixer {
         }
 
         let mut state = PadState::default();
-        for (channel, (_, _, i)) in &winners {
+        for (channel, (.., i)) in &winners {
             let s = self.actions[*i].segments.iter().find(|s| s.channel == *channel && s.active(now)).unwrap();
             match (*channel, &s.shape) {
                 (Channel::Btn(b), _) => state.buttons |= bit(b),
@@ -332,14 +366,15 @@ impl Mixer {
 
         self.ps_down = state.pressed(Button::PS).then(|| (self.ps_down.map_or(now, |d| d.0), now));
 
+        // `done` esce sull'ultimo tick previsto, ma il segmento resta finché un tick non è davvero oltre
+        // la sua fine: quando arriverà il prossimo non si sa.
         self.actions.retain_mut(|a| {
-            a.segments.retain(|s| !s.shown || s.end > now + TICK_MS);
-            if a.segments.is_empty() {
+            a.segments.retain(|s| !s.shown || s.end > now);
+            if !a.done && a.segments.iter().all(|s| s.shown && s.end <= now + TICK_MS) {
+                a.done = true;
                 events.push(EventKind::ActionDone(a.event(Vec::new())));
-                false
-            } else {
-                true
             }
+            !a.segments.is_empty()
         });
         (state, events)
     }
@@ -504,12 +539,122 @@ mod tests {
         submit(&mut m, "a", Priority::Plan, "O:81\nX:5", 0).unwrap();
         let ticks = run(&mut m, 0, 300);
         assert_eq!(ticks.iter().filter(|(_, s, _)| s.pressed(Button::X)).count(), 1);
-        // Un tick in ritardo di 60 ms salta tutto il secondo passo (120-140 ms).
+        // Un tick in ritardo di 60 ms salta tutto il secondo passo (120-140 ms): parte da lì e dura i suoi 20 ms.
         let mut m = Mixer::new();
         submit(&mut m, "a", Priority::Plan, "O\nX:20", 0).unwrap();
         run(&mut m, 0, 100);
         assert!(m.tick(160).0.pressed(Button::X));
-        assert!(!m.tick(168).0.pressed(Button::X));
+        assert!(m.tick(168).0.pressed(Button::X));
+        assert!(!m.tick(180).0.pressed(Button::X));
         assert!(m.is_idle());
+    }
+
+    /// Istanti di tick come li dà `mixer_loop` (scadenza `max(precedente + 8, adesso)`), con il
+    /// risveglio di ogni tick in ritardo di quanto dice `late`, a turno.
+    fn delayed_ticks(late: &[u64], until: u64) -> Vec<u64> {
+        let (mut deadline, mut now, mut out) = (0, 0, Vec::new());
+        for l in late.iter().cycle() {
+            deadline = (deadline + TICK_MS).max(now);
+            now = deadline + l;
+            if now >= until {
+                break;
+            }
+            out.push(now);
+        }
+        out
+    }
+
+    /// Durata di ogni pressione di X: dal primo tick che la emette al primo che la rilascia.
+    fn x_presses(lan: &str, ticks: &[u64]) -> Vec<u64> {
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, lan, 0).unwrap();
+        let (mut down, mut out) = (None, Vec::new());
+        for &t in ticks {
+            match (m.tick(t).0.pressed(Button::X), down) {
+                (true, None) => down = Some(t),
+                (false, Some(d)) => {
+                    out.push(t - d);
+                    down = None;
+                }
+                _ => {}
+            }
+        }
+        assert!(down.is_none() && m.is_idle(), "{lan}: rimasta premuta con {ticks:?}");
+        out
+    }
+
+    #[test]
+    fn a_press_is_never_shorter_than_asked_however_late_the_ticks_are() {
+        // Primo tick a 3 ms, poi quello di 192 arriva a 197 e il seguente torna sulla griglia, 3 ms dopo.
+        let ticks: Vec<u64> = [3].into_iter().chain((8..192).step_by(8)).chain([197, 200, 208, 216, 224]).collect();
+        assert!(x_presses("X:200", &ticks)[0] >= 200, "tick in ritardo di 5 ms");
+        // Ritardi più lunghi di un tick e vari di fila, in ogni fase rispetto alla pressione.
+        let late = [0, 3, 7, 5, 0, 30, 1, 0, 6, 6, 6, 12, 2, 0, 0, 9, 4, 61, 7, 0, 5];
+        for phase in 0..late.len() {
+            let mut pattern = late.to_vec();
+            pattern.rotate_left(phase);
+            let ticks = delayed_ticks(&pattern, 3000);
+            for (lan, asked) in [("X:200", &[200][..]), ("X:5", &[5]), ("O\nX:200", &[200]), ("O:81\nX:99\nO\nX:50", &[99, 50])] {
+                let held = x_presses(lan, &ticks);
+                assert_eq!(held.len(), asked.len(), "{lan}, fase {phase}: {held:?}");
+                assert!(held.iter().zip(asked).all(|(h, a)| h >= a), "{lan}, fase {phase}: {held:?}");
+            }
+        }
+        // Senza ritardi la durata resta quella chiesta, a meno di un tick.
+        let ticks = delayed_ticks(&[0], 1000);
+        for (lan, asked) in [("X:200", 200), ("X:199", 199), ("O:81\nX:99", 99)] {
+            let held = x_presses(lan, &ticks)[0];
+            assert!((asked..asked + TICK_MS).contains(&held), "{lan}: {held}");
+        }
+    }
+
+    #[test]
+    fn a_tick_later_than_the_gap_still_releases_between_two_presses() {
+        // Il tick salta tutta la pausa di 40 ms: senza un rilascio visto dal pad due ✕ diventano una pressione sola.
+        for lan in ["X\nX", "[ X ; +120 X ]"] {
+            for late in [41, 60, 200] {
+                let ticks: Vec<u64> = (0..80).step_by(8).chain((79 + late..900).step_by(8)).collect();
+                let held = x_presses(lan, &ticks);
+                assert_eq!(held.len(), 2, "{lan}, ritardo {late}: pressioni {held:?}");
+                assert!(held[1] >= 80, "{lan}, ritardo {late}: {held:?}");
+            }
+        }
+        // Ritardi di ogni taglia in ogni fase: il numero di pressioni e le durate restano quelle chieste.
+        let late = [0, 45, 0, 3, 90, 0, 0, 41, 7, 130, 0, 38, 0, 0, 39, 1, 200, 0, 5];
+        for phase in 0..late.len() {
+            let mut pattern = late.to_vec();
+            pattern.rotate_left(phase);
+            let held = x_presses("X\nX:5\nX:120\nO\nX:33", &delayed_ticks(&pattern, 6000));
+            assert!(held.len() == 4 && held.iter().zip([80, 5, 120, 33]).all(|(h, a)| *h >= a), "fase {phase}: {held:?}");
+        }
+        // Due tenute che si toccano apposta restano una sola: nessuna pausa era stata chiesta.
+        let ticks: Vec<u64> = (0..80).step_by(8).chain((140..900).step_by(8)).collect();
+        assert_eq!(x_presses("[ X:80 ; +80 X:200 ]", &ticks).len(), 1);
+    }
+
+    #[test]
+    fn late_ticks_never_join_presses_into_a_long_ps() {
+        let longest = |m: &mut Mixer, ticks: &mut dyn Iterator<Item = u64>| {
+            let (mut down, mut max) = (None, 0);
+            for t in ticks {
+                if m.tick(t).0.pressed(Button::PS) {
+                    max = max.max(t - *down.get_or_insert(t));
+                } else {
+                    down = None;
+                }
+            }
+            max
+        };
+        // Stessa azione: il tick salta la pausa.
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, "PS:700\nPS:700", 0).unwrap();
+        let held = longest(&mut m, &mut (0..700).step_by(8).chain((745..2000).step_by(8)));
+        assert!(held < u64::from(PS_LONG_MS), "una azione: PS tenuto {held} ms");
+        // Due azioni: il ritardo sposta la prima, già in corso, contro la seconda, non ancora partita.
+        let mut m = Mixer::new();
+        submit(&mut m, "a", Priority::Plan, "O:20\nPS:700", 0).unwrap();
+        submit(&mut m, "b", Priority::Plan, "[ +808 PS:700 ]", 0).unwrap();
+        let held = longest(&mut m, &mut (0..56).step_by(8).chain((160..3000).step_by(8)));
+        assert!(held < u64::from(PS_LONG_MS), "due azioni: PS tenuto {held} ms");
     }
 }

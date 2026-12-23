@@ -8,3 +8,6 @@ Dati per i test senza console. Le immagini e i video stanno fuori da git (`.giti
   dev-server in `fixtures/frames/` e su ludus-pc in `/tmp/ludus-collaudo/` (non durevole).
 - `unknown/INDEX.json`: schermate che la libreria di `frames/` non conosce e deve dare `unknown` (test
   `schermate_sconosciute_restano_unknown`); oggi la pagina Assignments di Honkai: Star Rail (corsa spazio-3).
+
+Le immagini mancano in un clone: i test di `ludus-sense` che le vogliono lo dichiarano («mancano N fixture su M») e il
+resto gira su schermate sintetiche. Dove ci sono: `LUDUS_REQUIRE_FIXTURES=1 cargo test -p ludus-sense` fallisce se ne manca una.

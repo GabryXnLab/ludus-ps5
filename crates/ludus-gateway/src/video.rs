@@ -1,6 +1,9 @@
 //! Video verso l'app: sorgente dei frame, ripiego MJPEG e overlay (ARCHITETTURA §14).
 
-use std::io::{self, BufRead, BufReader, Write};
+use std::io;
+#[cfg(unix)]
+use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +16,9 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use ludus_proto::{Command, Reply, Request};
+use ludus_proto::{Command, Reply};
+#[cfg(unix)]
+use ludus_proto::Request;
 use std::collections::HashMap;
 
 use crate::Gateway;
@@ -53,6 +58,7 @@ impl DaemonFrames {
 }
 
 /// Una richiesta a `ludusd` sul socket Unix, una risposta.
+#[cfg(unix)]
 pub fn ask(sock: &std::path::Path, cmd: Command) -> io::Result<Reply> {
     let mut stream = UnixStream::connect(sock)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -61,6 +67,12 @@ pub fn ask(sock: &std::path::Path, cmd: Command) -> io::Result<Reply> {
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply)?;
     serde_json::from_str(&reply).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Su Windows non c'è un `ludusd` da raggiungere.
+#[cfg(not(unix))]
+pub fn ask(_: &std::path::Path, _: Command) -> io::Result<Reply> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "il demone ludusd è solo Linux"))
 }
 
 impl DaemonFrames {

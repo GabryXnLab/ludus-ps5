@@ -285,7 +285,7 @@ impl<C: Clock, P: FrameProbe> Supervisor<C, P> {
                 } else if up_since.is_some() {
                     // Vivo = frame letti, non frame con immagine: una schermata scura o ferma non è uno stream morto.
                     let read = self.frames.last_read().filter(|t| *t >= started);
-                    read.map_or(true, |t| now.saturating_sub(t) > self.cfg.frame_timeout)
+                    read.is_none_or(|t| now.saturating_sub(t) > self.cfg.frame_timeout)
                 } else {
                     last.is_none() && now.saturating_sub(started) > self.cfg.connect_timeout
                 };

@@ -19,7 +19,6 @@ use axum::routing::{get, post};
 use axum::Router;
 use ludus_proto::{to_line, Reply, Request};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 use tokens::Tokens;
 
@@ -87,6 +86,17 @@ fn local_reply(gw: &Gateway, text: &str) -> Result<Option<Reply>, ()> {
     }
 }
 
+#[cfg(unix)]
+async fn connect(sock: &std::path::Path) -> std::io::Result<(tokio::net::unix::OwnedReadHalf, tokio::net::unix::OwnedWriteHalf)> {
+    Ok(tokio::net::UnixStream::connect(sock).await?.into_split())
+}
+
+/// Su Windows non c'è un `ludusd` da raggiungere: il telefono riceve l'errore al posto degli eventi.
+#[cfg(not(unix))]
+async fn connect(_: &std::path::Path) -> std::io::Result<(tokio::io::Empty, tokio::io::Sink)> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "il demone ludusd è solo Linux"))
+}
+
 async fn session(mut socket: WebSocket, gw: &Gateway) -> std::io::Result<()> {
     let mut asks = gw.owner.subscribe();
     for line in gw.owner.pending_lines() {
@@ -94,7 +104,7 @@ async fn session(mut socket: WebSocket, gw: &Gateway) -> std::io::Result<()> {
             return Ok(());
         }
     }
-    let stream = match UnixStream::connect(&gw.sock).await {
+    let (read, mut write) = match connect(&gw.sock).await {
         Ok(s) => s,
         Err(e) => {
             let reply = Reply::err(0, format!("ludusd non raggiunto: {e}"));
@@ -102,7 +112,6 @@ async fn session(mut socket: WebSocket, gw: &Gateway) -> std::io::Result<()> {
             return Err(e);
         }
     };
-    let (read, mut write) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     let sub = to_line(&Request { id: SUBSCRIBE_ID, cmd: ludus_proto::Command::Subscribe });
     write.write_all(format!("{sub}\n").as_bytes()).await?;

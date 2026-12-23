@@ -52,7 +52,7 @@ pub struct Frame {
 impl Frame {
     pub fn to_png(&self) -> Result<Vec<u8>, image::ImageError> {
         let mut rgb = Vec::with_capacity(self.bgrx.len() / 4 * 3);
-        for px in self.bgrx.chunks_exact(4) {
+        for px in self.bgrx.as_chunks::<4>().0 {
             rgb.extend_from_slice(&[px[2], px[1], px[0]]);
         }
         let img = ImageBuffer::<Rgb<u8>, _>::from_raw(self.width, self.height, rgb).expect("dimensioni coerenti");
@@ -240,8 +240,10 @@ fn run_once(shared: &Shared, cfg: &SourceConfig, on_read: &dyn Fn()) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::sync::atomic::AtomicUsize;
 
+    #[cfg(unix)] // la sorgente finta è `sh`
     /// 4x2 pixel BGRx = 32 byte per frame: B=1 G=2 R=3.
     fn fake(frames: usize) -> SourceConfig {
         let px = r"\001\002\003\000";
@@ -249,6 +251,7 @@ mod tests {
         SourceConfig { command: vec!["sh".into(), "-c".into(), script], width: 4, height: 2 }
     }
 
+    #[cfg(unix)]
     fn wait_for(what: &str, cond: impl Fn() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !cond() {
@@ -257,6 +260,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn receives_frames_and_keeps_a_short_ring() {
         let marks = Arc::new(AtomicUsize::new(0));
@@ -272,6 +276,7 @@ mod tests {
         assert!(source.shared.ring.lock().unwrap().len() <= RING_LEN);
     }
 
+    #[cfg(unix)]
     #[test]
     fn slow_consumer_gets_recent_frames_and_reading_keeps_pace() {
         // 4x2 BGRx a raffica (200 frame/s): `on_frame` impiega 100 ms, 10 volte il passo di produzione.
@@ -294,6 +299,7 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(1));
     }
 
+    #[cfg(unix)]
     #[test]
     fn reading_is_signalled_even_if_on_frame_is_blocked() {
         let px = r"\001\002\003\000".repeat(8);
@@ -310,12 +316,14 @@ mod tests {
         assert!(wfrec_command("LUDUS", 30).contains(&"-D".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn restarts_when_the_process_dies() {
         let source = FrameSource::start(fake(3), |_| {});
         wait_for("la sorgente non è ripartita", || source.count() >= 7);
     }
 
+    #[cfg(unix)]
     #[test]
     fn partial_frame_is_dropped_not_delivered() {
         let cfg = SourceConfig { command: vec!["sh".into(), "-c".into(), "printf 'abc'".into()], width: 4, height: 2 };
@@ -324,6 +332,7 @@ mod tests {
         assert_eq!(source.count(), 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn png_swaps_bgr_to_rgb() {
         let source = FrameSource::start(fake(1), |_| {});
@@ -366,16 +375,12 @@ mod tests {
 
     #[test]
     fn ps5_frames_are_a_picture() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/frames");
-        for name in ["ps5_01.png", "ps5_02.png"] {
-            // I PNG sono schermate di terzi, non tracciate: in un clone il test non ha dati e salta.
-            let Ok(img) = image::open(format!("{dir}/{name}")) else {
-                eprintln!("salto: {name} assente in fixtures/frames");
-                return;
-            };
-            let img = img.to_rgb8();
-            let bgrx = img.pixels().flat_map(|p| [p.0[2], p.0[1], p.0[0], 0]).collect();
-            assert!(frame(img.width(), img.height(), bgrx).has_picture(), "{name}");
+        // Un'immagine piena di dettagli costruita qui; in più le schermate vere, se ci sono (fuori da git).
+        let drawn = image::GrayImage::from_fn(1280, 720, |x, y| image::Luma([((x / 40 + y / 20) * 37 % 200) as u8]));
+        let real = ["frames/ps5_01", "frames/ps5_02"].into_iter().filter_map(crate::test_fixtures::gray);
+        for (i, img) in std::iter::once(drawn).chain(real).enumerate() {
+            let bgrx = img.pixels().flat_map(|p| [p.0[0], p.0[0], p.0[0], 0]).collect();
+            assert!(frame(img.width(), img.height(), bgrx).has_picture(), "immagine {i}");
         }
     }
 }

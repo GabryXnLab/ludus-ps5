@@ -2,12 +2,22 @@
 //! pad, attività active/idle (ARCHITETTURA §4, Modalità) e testo LAN dei suoi fronti.
 //! Sola lettura, mai `EVIOCGRAB`: chiaki-ng legge lo stesso nodo e deve continuare a farlo.
 
+// Su Windows resta la logica pura (stato, attività, testo LAN): la lettura evdev è solo Linux.
+#![cfg_attr(not(unix), allow(dead_code))]
+
+#[cfg(unix)]
 use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::thread::JoinHandle;
+#[cfg(unix)]
 use std::time::Duration;
 
 use ludus_proto::command::OwnerPresence;
@@ -16,6 +26,7 @@ use ludus_proto::lan::Button;
 use crate::mixer::PadState;
 
 const EV_SYN: u16 = 0x00;
+const SYN_DROPPED: u16 = 3;
 const EV_KEY: u16 = 0x01;
 const EV_ABS: u16 = 0x03;
 
@@ -23,6 +34,12 @@ const EVIOCGID: libc::c_ulong = 0x8008_4502;
 const EVIOCSCLOCKID: libc::c_ulong = 0x4004_45A0;
 const NAME_LEN: libc::c_ulong = 256;
 const EVIOCGNAME: libc::c_ulong = 0x8000_4506 | (NAME_LEN << 16);
+
+/// Un bit per tasto fino a `KEY_MAX` (0x2ff).
+const KEY_BYTES: libc::c_ulong = 96;
+const EVIOCGKEY: libc::c_ulong = 0x8000_4518 | (KEY_BYTES << 16);
+/// Più il codice dell'asse.
+const EVIOCGABS: libc::c_ulong = 0x8018_4540;
 
 const SONY: u16 = 0x054C;
 /// DualSense e DualSense Edge.
@@ -215,6 +232,7 @@ pub fn owner_lan(prev: &PadState, next: &PadState, hold_ms: u32) -> Option<Strin
     }
 }
 
+#[cfg(unix)]
 /// Millisecondi di `CLOCK_MONOTONIC`, lo stesso orologio di `Instant` e dei tempi degli eventi.
 pub fn monotonic_ms() -> u64 {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
@@ -223,6 +241,7 @@ pub fn monotonic_ms() -> u64 {
     ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
 }
 
+#[cfg(unix)]
 fn ioctl_ptr<T>(file: &File, req: libc::c_ulong, arg: *mut T) -> io::Result<()> {
     // SAFETY: `file` è un fd valido e `arg` punta a un buffer vivo della taglia codificata in `req`.
     if unsafe { libc::ioctl(file.as_raw_fd(), req, arg) } < 0 {
@@ -231,6 +250,7 @@ fn ioctl_ptr<T>(file: &File, req: libc::c_ulong, arg: *mut T) -> io::Result<()> 
     Ok(())
 }
 
+#[cfg(unix)]
 /// Apre il primo nodo `/dev/input/event*` che è il pad del proprietario, con l'orologio monotono.
 fn open_owner_pad() -> Option<File> {
     let mut paths: Vec<_> = fs::read_dir("/dev/input").ok()?.flatten().map(|e| e.path()).collect();
@@ -253,6 +273,7 @@ fn open_owner_pad() -> Option<File> {
     None
 }
 
+#[cfg(unix)]
 /// Thread che legge il DualSense; si ferma col `Drop`.
 pub struct OwnerReader {
     stop: Arc<AtomicBool>,
@@ -260,9 +281,12 @@ pub struct OwnerReader {
     thread: Option<JoinHandle<()>>,
 }
 
+#[cfg(unix)]
 const RESCAN: Duration = Duration::from_secs(1);
+#[cfg(unix)]
 const POLL_MS: i32 = 200;
 
+#[cfg(unix)]
 impl OwnerReader {
     /// `on_sample(t_ms, stato)` a ogni `SYN_REPORT`, con `t_ms` in `CLOCK_MONOTONIC` (vedi `monotonic_ms`);
     /// a ogni scollegamento uno stato neutro, poi la ricerca riparte.
@@ -279,7 +303,7 @@ impl OwnerReader {
                         continue;
                     };
                     co.store(true, Ordering::Relaxed);
-                    let _ = read_events(file, &st, &on_sample);
+                    let _ = read_events(file, &st, &on_sample, pad_state);
                     co.store(false, Ordering::Relaxed);
                     on_sample(monotonic_ms(), &PadState::default());
                 }
@@ -293,8 +317,32 @@ impl OwnerReader {
     }
 }
 
-/// Legge fino a errore (`ENODEV` allo scollegamento) o a stop.
-fn read_events(mut file: File, stop: &AtomicBool, on_sample: &impl Fn(u64, &PadState)) -> io::Result<()> {
+#[cfg(unix)]
+/// Stato attuale del pad chiesto al kernel: tasti (`EVIOCGKEY`) e assi (`EVIOCGABS`).
+fn pad_state(file: &File) -> io::Result<PadState> {
+    let mut keys = [0u8; KEY_BYTES as usize];
+    ioctl_ptr(file, EVIOCGKEY, keys.as_mut_ptr())?;
+    let mut s = PadState::default();
+    for code in 0x130..=0x13E {
+        apply(&mut s, EV_KEY, code, i32::from(keys[code as usize / 8] >> (code % 8) & 1));
+    }
+    for code in [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x10, 0x11] {
+        let mut abs = [0i32; 6]; // struct input_absinfo: il primo campo è il valore
+        ioctl_ptr(file, EVIOCGABS + libc::c_ulong::from(code), abs.as_mut_ptr())?;
+        apply(&mut s, EV_ABS, code, abs[0]);
+    }
+    Ok(s)
+}
+
+#[cfg(unix)]
+/// Legge fino a errore (`ENODEV` allo scollegamento) o a stop. A `SYN_DROPPED` (coda del kernel piena, eventi persi)
+/// lo stato si richiede con `query`: un rilascio perso lascerebbe il tasto premuto per sempre.
+fn read_events(
+    mut file: File,
+    stop: &AtomicBool,
+    on_sample: &impl Fn(u64, &PadState),
+    query: impl Fn(&File) -> io::Result<PadState>,
+) -> io::Result<()> {
     const SIZE: usize = std::mem::size_of::<libc::input_event>();
     let mut state = PadState::default();
     let mut buf = [0u8; SIZE * 64];
@@ -311,15 +359,23 @@ fn read_events(mut file: File, stop: &AtomicBool, on_sample: &impl Fn(u64, &PadS
         for chunk in buf[..n].as_chunks::<SIZE>().0 {
             // SAFETY: `chunk` è lungo esattamente un input_event; la lettura non allineata è esplicita.
             let ev: libc::input_event = unsafe { std::ptr::read_unaligned(chunk.as_ptr().cast()) };
-            if apply(&mut state, ev.type_, ev.code, ev.value) {
+            let dropped = (ev.type_, ev.code) == (EV_SYN, SYN_DROPPED);
+            if dropped {
+                state = query(&file)?;
+            }
+            if apply(&mut state, ev.type_, ev.code, ev.value) || dropped {
                 let t = ev.time.tv_sec as u64 * 1000 + ev.time.tv_usec as u64 / 1000;
                 on_sample(t, &state);
+            }
+            if dropped {
+                break; // il resto del blocco è più vecchio dello stato appena letto
             }
         }
     }
     Ok(())
 }
 
+#[cfg(unix)]
 impl Drop for OwnerReader {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -337,7 +393,7 @@ mod tests {
     /// Righe `(t_ms, tipo, codice, valore)` di una cattura di `bench/owner_probe.py`.
     fn tsv(name: &str) -> Vec<(u64, u16, u16, i32)> {
         let path = format!("{}/../../fixtures/owner/{name}", env!("CARGO_MANIFEST_DIR"));
-        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         text.lines()
             .skip(1)
             .map(|l| {
@@ -411,6 +467,37 @@ mod tests {
         assert!(s.pressed(Button::X));
         assert!(!apply(&mut s, EV_KEY, 0x13A, 1), "Create si ignora");
         assert_eq!(s, with(&[Button::X]));
+    }
+
+    /// Il kernel ha perso eventi (qui il rilascio di ✕): lo stato si richiede e il resto del blocco, più vecchio, si scarta.
+    #[cfg(unix)]
+    #[test]
+    fn dropped_events_resync_the_state() {
+        fn bytes(evs: &[(u16, u16, i32)]) -> Vec<u8> {
+            let time = libc::timeval { tv_sec: 1, tv_usec: 0 };
+            evs.iter()
+                .flat_map(|&(type_, code, value)| {
+                    let ev = libc::input_event { time, type_, code, value };
+                    // SAFETY: input_event è un POD senza padding, lungo quanto l'array.
+                    unsafe { std::mem::transmute::<libc::input_event, [u8; std::mem::size_of::<libc::input_event>()]>(ev) }
+                })
+                .collect()
+        }
+        let (reader, mut writer) = io::pipe().unwrap();
+        let first = [(EV_KEY, 0x130, 1), (EV_SYN, 0, 0), (EV_SYN, 3, 0), (EV_KEY, 0x133, 1), (EV_SYN, 0, 0)];
+        io::Write::write_all(&mut writer, &bytes(&first)).unwrap();
+        let (stop, seen) = (AtomicBool::new(false), std::cell::RefCell::new(Vec::new()));
+        let on_sample = |_: u64, s: &PadState| {
+            seen.borrow_mut().push(*s);
+            match seen.borrow().len() {
+                2 => io::Write::write_all(&mut &writer, &bytes(&[(EV_KEY, 0x137, 1), (EV_SYN, 0, 0)])).unwrap(),
+                3 => stop.store(true, Ordering::Relaxed),
+                _ => {}
+            }
+        };
+        let file = File::from(std::os::fd::OwnedFd::from(reader));
+        read_events(file, &stop, &on_sample, |_| Ok(with(&[Button::O]))).unwrap();
+        assert_eq!(*seen.borrow(), [with(&[Button::X]), with(&[Button::O]), with(&[Button::O, Button::R1])]);
     }
 
     #[test]

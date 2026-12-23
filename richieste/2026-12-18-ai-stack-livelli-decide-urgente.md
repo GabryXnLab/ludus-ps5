@@ -24,3 +24,5 @@ Voce `dl-41` del piano «decisioni a livelli» di ai-stack (guida: `docs/LIVELLI
      per le decisioni su testo. Chi vuole mandare osservazioni che possono contenere dati personali deve restare sul livello normale (senza intestazione), che non esce mai dalla macchina.
   5. **Provare**: un test con un server finto che controlla l'intestazione, e una misura di latenza p50/p95 su qualche centinaio di `gate`, prima e dopo, perché il budget dell'urgente può superare il tetto di oggi.
 - Riferimenti: `docs/API.md` §Livelli e `docs/LIVELLI.md` di ai-stack; `harness/src/ludus/decide.py` (`_post`, `decide`, `_noul`, `gate`, `verify`).
+
+- 2026-12-22: fatti i punti 1-4 e il test con server finto del punto 5; aggiunto `python -m ludus.decide_bench` (p50/p95, normale e urgente). Mancano la misura di latenza vera sul dispositivo del gioco e la scelta del timeout (resta 1,5 s, `LUDUS_SYSTEMONE_TIMEOUT_S`).

@@ -75,7 +75,7 @@ condivisa** (anello di N frame ridotti), mai sul socket. Il formato JSON tiene i
    `LUDUS_SCREENS`; chiaki-ng di Ludus parte da `bench/chiaki_ludus.sh` con una config propria
    (`disconnect_action=sleep`): `down` = `chiaki_ludus.sh --dormi` (chiude la finestra → GoToBed), senza pad.
    Dopo `stream Up` ludusd naviga fino a `ps5.home` (`crates/ludusd/src/nav.rs`, timeout 45 s, `notif`
-   «up: home raggiunta»); gli errori di connessione si leggono dal log di chiaki-ng (su stdout) in
+   «up: home raggiunta»; uno `stop` la ferma e un altro `up` la rifà, a navigazione finita no); gli errori di connessione si leggono dal log di chiaki-ng (su stdout) in
    `status.stream_error`.
 
 ## 4. Controller virtuale (`pad`) — contratto

@@ -74,6 +74,8 @@ def _validate_json(text: str, schema: str) -> dict:
 
 # Tetto di durata del `do` di una regola di assistenza (ARCHITETTURA §6, K3).
 ASSIST_MAX_MS = 1000
+# Pausa del mixer fra i passi di una sequenza (`STEP_GAP_MS` in crates/ludus-reflex): il demone la conta.
+STEP_GAP_MS = 40
 
 
 def _assist_ms(node: dict) -> int:
@@ -88,7 +90,8 @@ def _assist_ms(node: dict) -> int:
     if kind == "parallel":
         return max(t.get("at_ms", 0) + _assist_ms(t["action"]) for t in node["tracks"])
     if kind == "sequence":
-        return sum(_assist_ms(s) for s in node["steps"])
+        steps = node["steps"]
+        return sum(_assist_ms(s) for s in steps) + STEP_GAP_MS * (len(steps) - 1)
     raise RegistryError(f"assist: solo tasti e grilletti, non {kind}")
 
 

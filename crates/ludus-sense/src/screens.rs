@@ -345,6 +345,7 @@ pub fn load_fixtures(dir: &Path) -> Option<Vec<(String, GrayImage)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures;
 
     fn gradient(flip: bool) -> GrayImage {
         GrayImage::from_fn(1280, 720, |x, _| image::Luma([if flip { 255 - (x / 5) as u8 } else { (x / 5) as u8 }]))
@@ -374,12 +375,11 @@ mod tests {
 
     #[test]
     fn schermate_sconosciute_restano_unknown() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-        let (Some(lib), Some(unknown)) = (Library::from_fixtures(&root.join("frames")), load_fixtures(&root.join("unknown")))
-        else {
-            eprintln!("fixtures/frames o fixtures/unknown assenti: test saltato");
-            return;
-        };
+        let (Some(frames), Some(unknown)) = (test_fixtures::set("frames"), test_fixtures::set("unknown")) else { return };
+        let mut lib = Library::new(DEFAULT_ROIS.to_vec(), DEFAULT_THRESHOLD);
+        for (c, im) in &frames {
+            lib.add(&screen_id(c), im);
+        }
         // Corsa spazio-3: la pagina Assignments di HSR letta chiaki.connecting (0,32-0,34), poi centro_controllo.
         // regressione-30-1/t14: i pannelli Download e Musica che si aprono letti chiaki.idle; senza le viste chiaki.*
         // il pannello Musica scivolava su popup_remote_play (0,318). Libreria come la usa ludusd con chiaki-tap.
@@ -404,11 +404,7 @@ mod tests {
 
     #[test]
     fn precisione_sulle_fixtures() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/frames");
-        let Some(samples) = load_fixtures(&dir) else {
-            eprintln!("fixtures/frames assenti: test saltato");
-            return;
-        };
+        let Some(samples) = test_fixtures::set("frames") else { return };
         let pred = leave_one_out(&samples, &DEFAULT_ROIS, DEFAULT_THRESHOLD);
         let ok = pred.iter().filter(|(c, p)| screen_id(c) == *p).count();
         let prec = ok as f32 / pred.len() as f32;
@@ -427,15 +423,27 @@ mod tests {
 
     #[test]
     fn titolo_di_zzz_col_televisore_animato_resta_game_zzz() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/frames");
-        let (Some(lib), Ok(png)) = (Library::from_fixtures(&dir), image::open(dir.join("f213_game_zzz_titolo_00.png")))
-        else {
-            eprintln!("fixtures/frames assenti: test saltato");
-            return;
-        };
-        // Corse 8-9: letta ps5.centro_controllo, il reset del corridore non usciva dal gioco. Il televisore al
-        // centro è un video: un altro frame della stessa schermata cambia solo lì.
-        let mut frame = png.to_luma8();
+        // Schermate finte sempre, i frame veri se ci sono.
+        let mut lib = Library::new(DEFAULT_ROIS.to_vec(), DEFAULT_THRESHOLD);
+        lib.add("game.zzz", &blocks(1));
+        lib.add("ps5.centro_controllo", &blocks(2));
+        assert_animated_screen_stays(&lib, blocks(1));
+        if let (Some(frames), Some(png)) = (test_fixtures::set("frames"), test_fixtures::gray("frames/f213_game_zzz_titolo_00")) {
+            let mut lib = Library::new(DEFAULT_ROIS.to_vec(), DEFAULT_THRESHOLD);
+            for (c, im) in &frames {
+                lib.add(&screen_id(c), im);
+            }
+            assert_animated_screen_stays(&lib, png);
+        }
+    }
+
+    fn blocks(seed: u32) -> GrayImage {
+        GrayImage::from_fn(1280, 720, |x, y| image::Luma([(((x / 40 + seed * 7) * 37 + (y / 20) * 91 + seed * (x / 40) * (y / 20)) % 200) as u8]))
+    }
+
+    /// Corse 8-9: letta ps5.centro_controllo, il reset del corridore non usciva dal gioco. Il televisore al
+    /// centro è un video: un altro frame della stessa schermata cambia solo lì.
+    fn assert_animated_screen_stays(lib: &Library, mut frame: GrayImage) {
         for y in 100..500 {
             for x in 380..920 {
                 let p = frame.get_pixel_mut(x, y);

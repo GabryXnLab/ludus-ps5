@@ -3,6 +3,8 @@
 [ermetici]
 pacchetti = ["*"]
 input = ["fixtures/**", "proto/**"]
+# Rende obbligatorie le schermate di fixtures/: cambia l'esito, quindi sta nella chiave della cache.
+env = ["LUDUS_REQUIRE_FIXTURES"]
 
 # File che nessun test eseguito legge (harness/ solo dai test `ignored` della cascata).
 [selezione]
