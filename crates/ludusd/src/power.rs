@@ -3,7 +3,7 @@
 //! riposi basta: senza riposo `up` non ha niente da svegliare. Lo storico sta su file perché un
 //! riavvio di `ludusd` non deve azzerare il tetto.
 
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// Distanza minima fra due riposi.
@@ -55,8 +55,15 @@ pub fn append(path: &Path, t: u64) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(f, "{t}")
+    let mut f = std::fs::OpenOptions::new().create(true).read(true).append(true).open(path)?;
+    // Una riga rimasta senza a capo si fonderebbe con questa in un numero solo, lontano nel futuro: due riposi persi.
+    let mut last = *b"\n";
+    if f.seek(SeekFrom::End(0))? > 0 {
+        f.seek(SeekFrom::End(-1))?;
+        f.read_exact(&mut last)?;
+    }
+    let newline = if last == *b"\n" { "" } else { "\n" };
+    f.write_all(format!("{newline}{t}\n").as_bytes())
 }
 
 /// Si consulta prima di chiedere il riposo e si annota subito: anche un riposo poi non visto conta.
@@ -115,5 +122,19 @@ mod tests {
         let full: Vec<u64> = (1..=MAX_PER_DAY as u64).map(|i| T + i * 3600).collect();
         assert!(check(&full, T).is_err());
         assert!(check(&[T + 2 * DAY_S], T).is_ok(), "oltre un giorno non dice più niente");
+    }
+
+    #[test]
+    fn a_line_cut_before_its_newline_does_not_swallow_the_next_sleep() {
+        let dir = std::env::temp_dir().join(format!("ludus-power-cut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("power.log");
+        // Processo ucciso fra il numero e l'a capo.
+        std::fs::write(&p, T.to_string()).unwrap();
+        reserve(&p, T + MIN_GAP_S).unwrap();
+        assert_eq!(load(&p).unwrap(), vec![T, T + MIN_GAP_S]);
+        assert!(reserve(&p, T + MIN_GAP_S + 60).is_err(), "riposo a un minuto dal precedente");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

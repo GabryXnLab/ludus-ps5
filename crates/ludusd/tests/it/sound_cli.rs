@@ -53,7 +53,7 @@ fn cut_scan_tune_on_a_synthetic_session() {
     assert!(worst <= 20.0, "errore {worst} ms");
 
     let marks: Vec<f64> = ONSETS_MS.iter().map(|o| START_MS as f64 + o).collect();
-    let rows = tune(&name, &[dir.clone()], &marks).unwrap();
+    let rows = tune(&name, std::slice::from_ref(&dir), &marks).unwrap();
     let table = format_tune(&rows);
     println!("{table}");
     assert_eq!(rows.len(), 10);
@@ -63,7 +63,7 @@ fn cut_scan_tune_on_a_synthetic_session() {
     assert!(rows.windows(2).all(|w| w[1].detected <= w[0].detected));
     assert!(table.starts_with("soglia"));
     // un segno fuori posto: le occorrenze vere diventano falsi, il segno resta non rilevato
-    let wrong = tune(&name, &[dir.clone()], &[START_MS as f64 + 2000.0]).unwrap();
+    let wrong = tune(&name, std::slice::from_ref(&dir), &[START_MS as f64 + 2000.0]).unwrap();
     assert_eq!((wrong[3].detected, wrong[3].false_hits), (0, 4));
 
     // la CLI è sottile: stessi risultati dal binario

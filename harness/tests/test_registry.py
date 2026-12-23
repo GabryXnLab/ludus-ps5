@@ -151,9 +151,10 @@ def test_sound_kind_is_a_validated_sidecar(ws):
 
 
 def test_assist_rule_presses_only_buttons_and_triggers_within_a_second(ws):
-    for do in ["R1", "[R1 ; +100 R2 1 200]", "R1:900"]:
+    for do in ["R1", "[R1 ; +100 R2 1 200]", "R1:900", "R1:500\nR1:460"]:
         ws.draft("trigger", "games/zzz/triggers/dodge", _assist(do))
-    for do in ["PS", "L 90 1 300", "R1:1200", "R1\nwait screen=x 500", "[R1 ; +900 X:200]"]:
+    for do in ["PS", "L 90 1 300", "R1:1200", "R1\nwait screen=x 500", "[R1 ; +900 X:200]",
+               "R1:500\nR1:480"]:  # 980 ms di tasti più la pausa di 40 ms che il mixer mette fra i passi
         with pytest.raises(RegistryError):
             ws.draft("trigger", "games/zzz/triggers/bad", _assist(do))
     with pytest.raises(RegistryError):

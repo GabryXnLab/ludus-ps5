@@ -1,9 +1,17 @@
 //! Backend uinput (porta di `bench/pad_probe.py`, F0.4): gamepad con identità Xbox 360
 //! (045e:028e), la stessa che SDL e chiaki-ng riconoscono senza mappature.
 
+// Su Windows resta solo la parte senza kernel (`PadSink`, `NullPad`): la mappa evdev non ha chi la usi.
+#![cfg_attr(not(unix), allow(dead_code))]
+
+#[cfg(unix)]
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
+#[cfg(unix)]
+use std::io::Write;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 
 use ludus_proto::lan::Button;
@@ -128,11 +136,13 @@ impl PadSink for NullPad {
     }
 }
 
+#[cfg(unix)]
 pub struct UinputPad {
     file: File,
     last: PadState,
 }
 
+#[cfg(unix)]
 fn ioctl(file: &File, req: libc::c_ulong, arg: libc::c_ulong) -> io::Result<()> {
     // SAFETY: `file` è un fd valido; le richieste con puntatore ricevono sempre il puntatore a un
     // buffer vivo e della taglia attesa (vedi `create`).
@@ -142,6 +152,7 @@ fn ioctl(file: &File, req: libc::c_ulong, arg: libc::c_ulong) -> io::Result<()> 
     Ok(())
 }
 
+#[cfg(unix)]
 impl UinputPad {
     pub fn create() -> io::Result<Self> {
         let file = OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open("/dev/uinput")?;
@@ -172,6 +183,7 @@ impl UinputPad {
     }
 }
 
+#[cfg(unix)]
 impl PadSink for UinputPad {
     fn write(&mut self, s: &PadState) -> io::Result<()> {
         let events = diff_events(&self.last, s);
@@ -192,6 +204,7 @@ impl PadSink for UinputPad {
     }
 }
 
+#[cfg(unix)]
 impl Drop for UinputPad {
     fn drop(&mut self) {
         let _ = ioctl(&self.file, UI_DEV_DESTROY, 0);

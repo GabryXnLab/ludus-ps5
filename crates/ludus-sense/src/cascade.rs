@@ -485,6 +485,8 @@ pub struct Cascade {
     in_flight: HashMap<String, (u64, InkHash)>,
     prev: Option<GrayImage>,
     stable: u32,
+    /// Seq dell'ultimo frame cambiato: da lì lo schermo è fermo.
+    still_from: u64,
     seq: u64,
     hits: Vec<TemplateHit>,
 }
@@ -524,6 +526,7 @@ impl Cascade {
             in_flight: HashMap::new(),
             prev: None,
             stable: 0,
+            still_from: 0,
             seq: 0,
             hits: Vec::new(),
         }
@@ -644,6 +647,7 @@ impl Cascade {
         self.prev = Some(small);
         self.stable = if changed { 0 } else { self.stable + 1 };
         if changed {
+            self.still_from = self.seq;
             self.title_retries = 0;
         }
         let mut p = Perception { seq: self.seq, screen_from: self.seq, changed, stable: self.stable, ..Default::default() };
@@ -669,7 +673,7 @@ impl Cascade {
             }
         }
         // Template: sul primo frame fermo dopo un cambio, e di rado mentre lo schermo cambia ancora.
-        if self.stable == 1 || (changed && self.seq % TEMPLATE_EVERY == 0) || self.seq == 1 {
+        if self.stable == 1 || (changed && self.seq.is_multiple_of(TEMPLATE_EVERY)) || self.seq == 1 {
             let t = Instant::now();
             self.hits = self
                 .templates
@@ -774,7 +778,9 @@ impl Cascade {
                 }
                 if let Some(change) = change {
                     p.screen = Some(change);
-                    p.screen_from = since.unwrap_or(r.frame);
+                    // Un titolo riletto a schermo fermo descrive la pagina da quando si è fermata: le ROI lette
+                    // all'assestamento, prima di lui, sono della stessa pagina.
+                    p.screen_from = since.unwrap_or(r.frame.min(self.still_from));
                 }
             }
         }

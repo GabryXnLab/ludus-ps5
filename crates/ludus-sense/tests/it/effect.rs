@@ -1,22 +1,24 @@
 //! Effetto visibile di un input su coppie di fixture (F2.2: fuoco generico, conferma degli input).
 
-use std::path::Path;
-
 use image::GrayImage;
 use ludus_sense::effect::{effect, EffectKind};
 use ludus_sense::screens::Roi;
 
+use crate::support;
+use crate::synthetic;
+
 fn frame(name: &str) -> Option<GrayImage> {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/frames").join(format!("{name}.png"));
-    Some(image::open(p).ok()?.to_luma8())
+    support::gray(&format!("frames/{name}"))
 }
 
 fn center_in(r: Roi, x: u32, y: u32) -> bool {
     (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y)
 }
 
+type FocusPair = (&'static str, &'static str, (u32, u32), Option<(u32, u32)>);
+
 /// Coppie viste a occhio (foglio della sessione 6): (prima, dopo, centro del nuovo fuoco, centro del vecchio).
-const FOCUS: &[(&str, &str, (u32, u32), Option<(u32, u32)>)] = &[
+const FOCUS: &[FocusPair] = &[
     // Impostazioni: Accessibilità → Rete.
     ("f23_impostazioni_01", "f23_impostazioni_02", (640, 286), Some((640, 220))),
     // Download del centro di controllo: Honkai: Star Rail → Software di sistema.
@@ -52,6 +54,9 @@ fn il_fuoco_spostato_si_trova_senza_conoscere_la_schermata() {
 
 #[test]
 fn stesso_frame_nessun_effetto_e_altra_schermata_cambio() {
+    let (a, b) = (synthetic::screen(1), synthetic::screen(2));
+    assert_eq!(effect(&a, &a).kind, EffectKind::None);
+    assert_eq!(effect(&a, &b).kind, EffectKind::Screen, "{:?}", effect(&a, &b));
     let (Some(home), Some(store)) = (frame("ps5_01"), frame("ps5_11")) else { return eprintln!("fixtures assenti: saltato") };
     assert_eq!(effect(&home, &home).kind, EffectKind::None);
     let e = effect(&home, &store);
@@ -90,8 +95,7 @@ fn riquadro_sintetico_ritrovato_in_coordinate_logiche() {
 }
 
 fn kbd(name: &str) -> Option<GrayImage> {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/effect").join(format!("{name}.png"));
-    Some(image::open(p).ok()?.to_luma8())
+    support::gray(&format!("effect/{name}"))
 }
 
 /// Tastiera a schermo della PS5 (sessione 11, dal vivo, 1,5-4 s dopo LT/RT): il riquadro del tasto è ~44×44 e il

@@ -30,6 +30,8 @@ if [ -f harness/pyproject.toml ] && has '^(harness|proto)/'; then
   run uv run --directory harness ruff check -q .
   run timeout 580 uv run --directory harness pytest -q -x
 fi
+# Sveglia del mattino: comandi finti, nessuna rete.
+has '^scripts/agent/(mattino.*|local)\.sh$' && run scripts/agent/mattino-test.sh
 # Documentazione: nessun segnaposto rimasto nei documenti di progetto.
 if has '^(docs/[^/]+\.md|CLAUDE\.md)$'; then
   ph=$(grep -nE '<[A-Za-z0-9][^<>]* [^<>]*>|TODO-DOC' CLAUDE.md docs/*.md 2>/dev/null | grep -v 'RICETTA-' | head -5)

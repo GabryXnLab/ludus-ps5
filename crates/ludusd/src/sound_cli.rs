@@ -82,7 +82,7 @@ fn read_wav(path: &Path) -> Result<Vec<i16>, String> {
     if le16(20) != 1 || le16(22) != 1 || le16(34) != 16 || u32::from_le_bytes(b[24..28].try_into().unwrap()) != RATE {
         return Err(format!("{}: serve mono, s16, {RATE} Hz", path.display()));
     }
-    Ok(b[44..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect())
+    Ok(b[44..].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect())
 }
 
 /// `<campione>.wav` o `<campione>` → (wav, sidecar).

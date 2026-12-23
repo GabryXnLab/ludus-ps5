@@ -270,7 +270,11 @@ fn screens_dir() -> std::path::PathBuf {
     }
     let ws = std::env::var_os("LUDUS_WORKSPACE")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("ludus-workspace"));
+        .unwrap_or_else(|| {
+            // Windows non definisce `HOME`: lì la cartella dell'utente è `USERPROFILE`.
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+            std::path::PathBuf::from(home.unwrap_or_default()).join("ludus-workspace")
+        });
     ws.join("ps5/screens")
 }
 

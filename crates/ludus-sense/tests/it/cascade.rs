@@ -5,10 +5,30 @@ use std::time::{Duration, Instant};
 
 use image::GrayImage;
 use ludus_sense::cascade::{match_template, Cascade, OcrEngine, OcrRoi, Template, OCR_AFTER, SETTLE_FRAMES};
-use ludus_sense::screens::{load_fixtures, screen_id, Library, ScreenChange};
+use ludus_sense::screens::{screen_id, Library, ScreenChange};
 
-fn fixtures() -> Option<Vec<(String, GrayImage)>> {
-    load_fixtures(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/frames"))
+use crate::support;
+use crate::synthetic::{self, invert};
+
+type Samples = [(String, GrayImage)];
+
+/// La prova gira sulle schermate sintetiche e, se ci sono, anche sui frame veri.
+fn on_every_set(check: impl Fn(&Samples)) {
+    check(&synthetic::samples());
+    if let Some(s) = support::set("frames") {
+        check(&s);
+    }
+}
+
+/// Come [`on_every_set`], con in più il frame della pagina Rete.
+fn on_every_set_with_network_page(check: impl Fn(&Samples, &GrayImage)) {
+    let s = synthetic::samples();
+    check(&s, &synthetic::network_page(&of(&s, "impostazioni")[0]));
+    if let Some(s) = support::set("frames") {
+        // Con i frame veri la pagina Rete deve esserci.
+        let rete = support::gray("titolo/rete_stato_connessione").expect("fixtures/titolo/rete_stato_connessione.png");
+        check(&s, &rete);
+    }
 }
 
 fn of(samples: &[(String, GrayImage)], class: &str) -> Vec<GrayImage> {
@@ -28,9 +48,12 @@ fn library_without(samples: &[(String, GrayImage)], skip: &[&GrayImage]) -> Libr
 
 #[test]
 fn livelli_costosi_solo_quando_lo_schermo_cambia() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let (home, sett) = (of(&s, "home")[0].clone(), of(&s, "impostazioni")[0].clone());
-    let mut c = Cascade::new(library_without(&s, &[&home, &sett]), vec![]);
+    on_every_set(check_costly_levels);
+}
+
+fn check_costly_levels(s: &Samples) {
+    let (home, sett) = (of(s, "home")[0].clone(), of(s, "impostazioni")[0].clone());
+    let mut c = Cascade::new(library_without(s, &[&home, &sett]), vec![]);
     let mut changes = Vec::new();
     for (i, f) in std::iter::repeat_n(&home, 10).chain(std::iter::repeat_n(&sett, 10)).enumerate() {
         let p = c.push(f);
@@ -56,7 +79,7 @@ fn livelli_costosi_solo_quando_lo_schermo_cambia() {
 
 #[test]
 fn template_ritrovato_su_un_altro_frame_della_stessa_schermata() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
+    let Some(s) = support::set("frames") else { return };
     let sett = of(&s, "impostazioni");
     // Titolo «Impostazioni» in alto a sinistra, cercato in una ROI più larga.
     let tpl = Template::from_frame("titolo_impostazioni", &sett[0], [60, 20, 260, 60], [0, 0, 640, 140], 0.85);
@@ -117,7 +140,7 @@ fn ocr_asincrono_una_volta_per_schermata_stabile() {
 #[test]
 #[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test it -- cascade --ignored"]
 fn ocr_vero_legge_il_titolo_delle_impostazioni() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
+    let Some(s) = support::set("frames") else { return };
     let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness");
     let mut eng = ludus_sense::cascade::ProcessOcr::harness(&harness);
     let sett = &of(&s, "impostazioni")[0];
@@ -172,21 +195,27 @@ fn regole_di_testo_per_store_libreria_e_home() {
 
 #[test]
 fn il_testo_del_titolo_corregge_il_dhash_fuori_dalla_famiglia() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let video = &of(&s, "app_tv_video")[0];
+    on_every_set(check_text_outside_family);
+}
+
+fn check_text_outside_family(s: &Samples) {
+    let video = &of(s, "app_tv_video")[0];
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
-    let mut c = Cascade::new(library_without(&s, &[]), vec![]).with_ocr(TitleOcr("PlayStation Store"), vec![roi]).with_titles(rule);
+    let mut c = Cascade::new(library_without(s, &[]), vec![]).with_ocr(TitleOcr("PlayStation Store"), vec![roi]).with_titles(rule);
     // Prima il dHash (app_tv_video), poi la correzione dal titolo appena l'OCR risponde.
     assert_eq!(changes(&mut c, video, 40), vec!["ps5.app_tv_video", "ps5.store"]);
 }
 
 #[test]
 fn sfondo_animato_della_home_letto_dal_titolo_senza_sfarfallio() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
+    on_every_set(check_animated_home);
+}
+
+fn check_animated_home(s: &Samples) {
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
-    let anim: Vec<GrayImage> = of(&s, "hub_gioco").into_iter().take(3).chain(of(&s, "home_app").into_iter().take(2)).collect();
-    let cc = &of(&s, "centro_controllo")[0];
-    let mut c = Cascade::new(library_without(&s, &[]), vec![])
+    let anim: Vec<GrayImage> = of(s, "hub_gioco").into_iter().take(3).chain(of(s, "home_app").into_iter().take(2)).collect();
+    let cc = &of(s, "centro_controllo")[0];
+    let mut c = Cascade::new(library_without(s, &[]), vec![])
         .with_ocr(TitleOcr("Giochi Contenuti multimediali"), vec![roi])
         .with_titles(rule);
     // Lo sfondo non si ferma mai: senza rilettura periodica il titolo non arriverebbe.
@@ -205,14 +234,17 @@ fn sfondo_animato_della_home_letto_dal_titolo_senza_sfarfallio() {
 
 #[test]
 fn copertina_animata_dello_store_non_esce_come_unknown() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
+    on_every_set(check_animated_store);
+}
+
+fn check_animated_store(s: &Samples) {
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
-    let store = &of(&s, "store")[0];
+    let store = &of(s, "store")[0];
     // Negativo della copertina: dHash rovesciato, lontano da ogni classe (unknown); il rumore puro sembra chiaki.idle.
     let noise = GrayImage::from_fn(store.width(), store.height(), |x, y| image::Luma([255 - store.get_pixel(x, y)[0]]));
     // Soglia 0,2: il negativo (distanza ~0,33 da tutto) risulta unknown come le copertine vere dello Store (corsa 8).
     let mut lib = Library::new(ludus_sense::screens::DEFAULT_ROIS.to_vec(), 0.2);
-    for (c, im) in &s {
+    for (c, im) in s {
         lib.add(&screen_id(c), im);
     }
     let mut c = Cascade::new(lib, vec![]).with_ocr(TitleOcr("PlayStation Store"), vec![roi]).with_titles(rule);
@@ -249,10 +281,13 @@ fn changes(c: &mut Cascade, frame: &GrayImage, n: usize) -> Vec<String> {
 
 #[test]
 fn il_titolo_decide_la_pagina_delle_impostazioni() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let audio = &of(&s, "impostazioni_audio")[0];
-    let home = &of(&s, "home")[0];
-    let lib = || library_without(&s, &[audio, home]);
+    on_every_set(check_settings_page);
+}
+
+fn check_settings_page(s: &Samples) {
+    let audio = &of(s, "impostazioni_audio")[0];
+    let home = &of(s, "home")[0];
+    let lib = || library_without(s, &[audio, home]);
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
 
     // Il dHash direbbe una pagina, il titolo un'altra: esce solo quella del titolo.
@@ -284,7 +319,7 @@ fn il_titolo_decide_la_pagina_delle_impostazioni() {
 #[test]
 #[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test it -- cascade --ignored"]
 fn ocr_vero_riconosce_tutte_le_pagine_delle_impostazioni() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
+    let Some(s) = support::set("frames") else { return };
     let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness");
     let mut eng = ludus_sense::cascade::ProcessOcr::harness(&harness);
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
@@ -309,7 +344,7 @@ fn ocr_vero_riconosce_tutte_le_pagine_delle_impostazioni() {
 #[test]
 #[ignore = "richiede uv e rapidocr: cargo test -p ludus-sense --test it -- cascade --ignored"]
 fn ocr_vero_regole_di_testo_su_home_store_e_libreria() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
+    let Some(s) = support::set("frames") else { return };
     let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness");
     let mut eng = ludus_sense::cascade::ProcessOcr::harness(&harness);
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
@@ -339,9 +374,12 @@ impl OcrEngine for SlowOcr {
 
 #[test]
 fn ocr_lento_su_sfondo_animato_il_titolo_arriva_lo_stesso() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let audio = of(&s, "impostazioni_audio")[0].clone();
-    let lib = library_without(&s, &[&audio]);
+    on_every_set(check_slow_ocr);
+}
+
+fn check_slow_ocr(s: &Samples) {
+    let audio = of(s, "impostazioni_audio")[0].clone();
+    let lib = library_without(s, &[&audio]);
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
     // Corsa 10: OCR a 0,5-0,8 s su ludus-pc carico, sfondo delle Impostazioni con la luce che si muove. Una zona
     // fuori dalle ROI del dHash cambia a ogni frame: lo schermo non si ferma mai e il titolo si rilegge di continuo.
@@ -354,7 +392,7 @@ fn ocr_lento_su_sfondo_animato_il_titolo_arriva_lo_stesso() {
     }
     // Il tempo di una push dipende dalla macchina: l'OCR finto dura quanto 30 push misurate, il doppio della
     // finestra di rilettura (TITLE_REFRESH_FRAMES).
-    let mut probe = Cascade::new(library_without(&s, &[&audio]), vec![]);
+    let mut probe = Cascade::new(library_without(s, &[&audio]), vec![]);
     let t = std::time::Instant::now();
     for i in 0..10 {
         probe.push(if i % 2 == 0 { &audio } else { &moving });
@@ -380,8 +418,9 @@ impl OcrEngine for CountOcr {
     }
 }
 
-/// Letture del titolo su `frames` frame che alternano `a` e `b`, con un OCR lento quanto la finestra di rilettura.
-fn title_reads(s: &[(String, GrayImage)], a: &GrayImage, b: &GrayImage, frames: u64) -> u64 {
+/// Letture del titolo su `frames` frame che alternano `a` e `b`, con un OCR lento quanto la finestra di rilettura:
+/// (chiamate al motore, risposte uscite dalla cascata). Le risposte contano anche quelle servite dalla cache.
+fn title_reads(s: &[(String, GrayImage)], a: &GrayImage, b: &GrayImage, frames: u64) -> (u64, usize) {
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
     let every = ludus_sense::cascade::TITLE_REFRESH_FRAMES;
     let mut probe = Cascade::new(library_without(s, &[a]), vec![]);
@@ -395,46 +434,46 @@ fn title_reads(s: &[(String, GrayImage)], a: &GrayImage, b: &GrayImage, frames: 
     let n = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut c =
         Cascade::new(library_without(s, &[a]), vec![]).with_ocr(CountOcr(n.clone(), ocr_ms), vec![roi]).with_titles(rule);
+    let mut answers = 0;
     for i in 0..frames {
-        c.push(if i % 2 == 0 { a } else { b });
+        answers += c.push(if i % 2 == 0 { a } else { b }).ocr.iter().filter(|r| r.name == "titolo").count();
         std::thread::sleep(Duration::from_millis(3));
     }
-    n.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-fn invert(img: &GrayImage, xs: std::ops::Range<u32>, ys: std::ops::Range<u32>) -> GrayImage {
-    let mut out = img.clone();
-    for y in ys {
-        for x in xs.clone() {
-            let p = out.get_pixel_mut(x, y);
-            p.0[0] = 255 - p.0[0];
-        }
-    }
-    out
+    (n.load(std::sync::atomic::Ordering::Relaxed), answers)
 }
 
 #[test]
 fn su_schermo_animato_il_titolo_si_rilegge_al_piu_ogni_15_frame() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let home = of(&s, "home")[0].clone();
+    on_every_set(check_reread_rate);
+}
+
+fn check_reread_rate(s: &Samples) {
+    let home = of(s, "home")[0].clone();
     let every = ludus_sense::cascade::TITLE_REFRESH_FRAMES;
     // La striscia del titolo cambia a ogni frame: si rilegge, ma al più una volta ogni `every` dopo la risposta.
     // Sessione 6: con la lettura seguente chiesta appena tornava la precedente, l'OCR di ludusd girava senza sosta.
     // Una lettura dura `every` frame e la seguente ne aspetta altri `every`: circa 12·every / (2·every) = 6; il ciclo
     // continuo ne faceva una per durata, circa 12.
-    let reads = title_reads(&s, &home, &invert(&home, 0..1280, 0..120), 12 * every);
+    let (reads, _) = title_reads(s, &home, &invert(&home, 0..1280, 0..120), 12 * every);
     assert!((2..=8).contains(&reads), "{reads} letture in {} frame", 12 * every);
 }
 
 #[test]
 fn sfondo_animato_fuori_dalla_striscia_del_titolo_non_la_fa_rileggere() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let home = of(&s, "home")[0].clone();
+    on_every_set(check_no_reread);
+}
+
+fn check_no_reread(s: &Samples) {
     let every = ludus_sense::cascade::TITLE_REFRESH_FRAMES;
     // Anteprima animata sotto la striscia (sessione 6 punto 4): il testo del titolo non cambia, basta la prima
-    // lettura. Prima di questa regola: 5 letture in 12·every frame.
-    let reads = title_reads(&s, &home, &invert(&home, 600..1000, 300..500), 12 * every);
-    assert_eq!(reads, 1, "{reads} letture in {} frame", 12 * every);
+    // lettura. Prima di questa regola: 5 letture in 12·every frame. Sulla home una rilettura di troppo la
+    // servirebbe la cache senza chiamare il motore, quindi contano anche le risposte; sulle pagine delle
+    // Impostazioni il titolo non passa dalla cache e ogni rilettura di troppo arriva al motore.
+    for class in ["home", "impostazioni_audio"] {
+        let a = of(s, class)[0].clone();
+        let got = title_reads(s, &a, &invert(&a, 600..1000, 300..500), 12 * every);
+        assert_eq!(got, (1, 1), "{class}: (letture del motore, risposte) in {} frame", 12 * every);
+    }
 }
 
 #[test]
@@ -483,20 +522,23 @@ impl OcrEngine for SharedOcr {
 /// non cambiava più il tracker: la schermata restava `ps5.home` per tutta la corsa.
 #[test]
 fn unknown_coperto_dal_titolo_esce_quando_il_titolo_cambia() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
+    on_every_set(check_held_unknown);
+}
+
+fn check_held_unknown(s: &Samples) {
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
-    let home = &of(&s, "home")[0];
-    let store = &of(&s, "store")[0];
+    let home = &of(s, "home")[0];
+    let store = &of(s, "store")[0];
     let neg = |im: &GrayImage| GrayImage::from_fn(im.width(), im.height(), |x, y| image::Luma([255 - im.get_pixel(x, y)[0]]));
     let (a, b) = (neg(home), neg(store));
     let mut lib = Library::new(ludus_sense::screens::DEFAULT_ROIS.to_vec(), 0.2);
-    for (c, im) in &s {
+    for (c, im) in s {
         lib.add(&screen_id(c), im);
     }
     let text = std::sync::Arc::new(std::sync::Mutex::new("Giochi Contenuti multimediali"));
     let mut c = Cascade::new(lib, vec![]).with_ocr(SharedOcr(text.clone()), vec![roi]).with_titles(rule);
     assert_eq!(changes(&mut c, home, 40), vec!["ps5.home"]);
-    let mut run = |c: &mut Cascade| {
+    let run = |c: &mut Cascade| {
         let mut got = Vec::new();
         for i in 0..200 {
             if let Some(ch) = c.push(if (i / 12) % 2 == 0 { &a } else { &b }).screen {
@@ -526,36 +568,36 @@ impl OcrEngine for SeqOcr {
 
 #[test]
 fn titolo_rete_letto_dopo_la_pagina_impostazioni_con_la_stessa_striscia_dhash() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let rete = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/titolo/rete_stato_connessione.png"))
-        .unwrap()
-        .to_luma8();
-    let sett = &of(&s, "impostazioni")[0];
+    on_every_set_with_network_page(check_network_read);
+}
+
+fn check_network_read(s: &Samples, rete: &GrayImage) {
+    let sett = &of(s, "impostazioni")[0];
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
     // Le due strisce del titolo hanno dHash identico (0 bit su 64): il testo è piccolo e lo sfondo domina.
     let strip = |f: &GrayImage| image::imageops::crop_imm(f, 0, 0, 1280, 120).to_image();
-    assert_eq!(ludus_sense::screens::dhash(&strip(sett)) ^ ludus_sense::screens::dhash(&strip(&rete)), 0);
-    let mut c = Cascade::new(library_without(&s, &[sett]), vec![])
+    assert_eq!(ludus_sense::screens::dhash(&strip(sett)) ^ ludus_sense::screens::dhash(&strip(rete)), 0);
+    let mut c = Cascade::new(library_without(s, &[sett]), vec![])
         .with_ocr(SeqOcr(["Impostazioni", "Rete"].into()), vec![roi])
         .with_titles(rule);
     assert_eq!(changes(&mut c, sett, 40), vec!["ps5.impostazioni"]);
-    assert_eq!(changes(&mut c, &rete, 60), vec!["ps5.impostazioni_rete"]);
+    assert_eq!(changes(&mut c, rete, 60), vec!["ps5.impostazioni_rete"]);
 }
 
 #[test]
 fn lettura_vuota_del_titolo_su_pagina_ferma_viene_ritentata() {
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
-    let rete = image::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/titolo/rete_stato_connessione.png"))
-        .unwrap()
-        .to_luma8();
-    let sett = &of(&s, "impostazioni")[0];
+    on_every_set_with_network_page(check_network_retried);
+}
+
+fn check_network_retried(s: &Samples, rete: &GrayImage) {
+    let sett = &of(s, "impostazioni")[0];
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
     // RapidOCR risponde `[]` («text detection result is empty») sulla prima lettura della pagina ferma.
-    let mut c = Cascade::new(library_without(&s, &[sett]), vec![])
+    let mut c = Cascade::new(library_without(s, &[sett]), vec![])
         .with_ocr(SeqOcr(["Impostazioni", "", "Rete"].into()), vec![roi])
         .with_titles(rule);
     assert_eq!(changes(&mut c, sett, 40), vec!["ps5.impostazioni"]);
-    assert_eq!(changes(&mut c, &rete, 150), vec!["ps5.impostazioni_rete"]);
+    assert_eq!(changes(&mut c, rete, 150), vec!["ps5.impostazioni_rete"]);
 }
 
 /// OCR che legge il titolo vero di ogni fixture: risponde col titolo del ritaglio identico a uno noto.
@@ -568,8 +610,11 @@ impl OcrEngine for LookupOcr {
 
 #[test]
 fn pagina_con_firma_vicina_alla_precedente_rilegge_il_titolo() {
+    on_every_set(check_near_signature);
+}
+
+fn check_near_signature(s: &Samples) {
     use ludus_sense::cascade::{ink_distance, ink_hash, TITLE_SAME_BITS};
-    let Some(s) = fixtures() else { return eprintln!("fixtures assenti: saltato") };
     let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
     let title_of = |class: &str| rule.titles.iter().find(|(_, sc)| *sc == screen_id(class)).map(|(t, _)| t.clone());
     let strip = |im: &GrayImage| image::imageops::crop_imm(im, 0, 0, 1280, 120).to_image();
@@ -587,7 +632,7 @@ fn pagina_con_firma_vicina_alla_precedente_rilegge_il_titolo() {
         .expect("almeno due pagine");
     assert!(ink_distance(&a.2, &b.2) <= TITLE_SAME_BITS, "{} / {}: firme già distinte", a.0, b.0);
     let ocr = LookupOcr(pages.iter().map(|(c, im, _)| (strip(im), title_of(c).unwrap())).collect());
-    let mut c = Cascade::new(library_without(&s, &[&a.1, &b.1]), vec![]).with_ocr(ocr, vec![roi]).with_titles(rule.clone());
+    let mut c = Cascade::new(library_without(s, &[&a.1, &b.1]), vec![]).with_ocr(ocr, vec![roi]).with_titles(rule.clone());
     changes(&mut c, &a.1, 40);
     assert_eq!(c.current_screen(), Some(screen_id(&a.0).as_str()));
     changes(&mut c, &b.1, 40);

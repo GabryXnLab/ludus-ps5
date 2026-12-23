@@ -1,7 +1,7 @@
 ---
 progetto: autopiloti-remoti
 urgenza: quando-possibile
-stato: aperta
+stato: fatta
 ---
 # `scripts/agent/mattino.sh`: la sveglia delle 08:10 scatta solo se c'è lavoro per il PC di casa
 
@@ -16,3 +16,10 @@ Decisione D6 del proprietario (2026-12-20), voce F5-10 di `handoff/autopiloti-re
   `mattino.sh` distingue i tre esiti e il ciclo dei 6 tentativi riprova solo nel caso «svegliato ma non risponde».
 - Provare: un caso in cui il comando risponde «nessun lavoro» (nessun WoL, nessun lancio) e uno in cui risponde «sveglia» (comportamento di oggi).
 - Dipende da F5-10 (porta unica dell'emulatore condiviso): prima che esista, la richiesta resta aperta.
+
+## Esito
+
+2026-12-22. `mattino.sh` passa dalla porta unica (`"$LUDUS_SVEGLIA" wake`): uscita ≠ 0 = rifiuto (una riga di log col motivo
+ricevuto, nessun altro tentativo, nessun rilancio, uscita 0). Con uscita 0 si prosegue come prima; la sveglia si ripete (3 in
+tutto, entro i 45 minuti dell'unità) solo se il PC non risponde via ssh. Il contratto reale ha due soli esiti: «nessun lavoro» non è distinto dagli altri rifiuti.
+Prova senza rete: `scripts/agent/mattino-test.sh`. Non provato dal vivo (timer delle 08:10, `ap-remoti`, ludus-pc).

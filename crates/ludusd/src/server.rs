@@ -123,7 +123,26 @@ struct Life {
     stop: Arc<AtomicBool>,
     /// Vero dal momento in cui il supervisore ha preso in mano chiaki-ng.
     streaming: Arc<AtomicBool>,
+    nav: Arc<Mutex<HomeNav>>,
     thread: JoinHandle<()>,
+}
+
+/// La navigazione alla home di un `up`, condivisa fra `up`, il supervisore dello stream e il thread che naviga.
+struct HomeNav {
+    /// Il contatore `stops` letto all'ultima richiesta di `up` (vedi `navigate_home`).
+    stops: u64,
+    state: NavState,
+}
+
+#[derive(PartialEq)]
+enum NavState {
+    /// Parte al prossimo `stream Up`.
+    Pending,
+    Running,
+    /// Finita senza `stop`: un altro `up` non la rifà.
+    Done,
+    /// Fermata da `stop`: un altro `up` la rifà.
+    Stopped,
 }
 
 impl Daemon {
@@ -494,6 +513,12 @@ impl Daemon {
 
     /// Una cartella che contiene già una sessione non si riusa: la registrazione la sovrascriverebbe.
     fn rec_start(&self, id: u64, path: &str) -> Reply {
+        self.rec_start_if(id, path, || true)
+    }
+
+    /// Se a fine avvio `wanted` è falso la registrazione si richiude, prima che ne parta un'altra: chi l'ha fermata
+    /// durante la rotazione non poteva ancora trovarla.
+    fn rec_start_if(&self, id: u64, path: &str, wanted: impl Fn() -> bool) -> Reply {
         // La rotazione può cancellare decine di GB: col lock `rec` preso fermerebbe il mixer, che ci passa a ogni tick.
         let _starting = self.rec_starting.lock().unwrap();
         if let Some(r) = self.rec.lock().unwrap().as_ref() {
@@ -526,6 +551,10 @@ impl Daemon {
             Ok(recorder) => {
                 let recorder = recorder.with_max_bytes(limits.session_bytes);
                 *self.rec.lock().unwrap() = Some(Recording { path: path.to_string(), recorder });
+                if !wanted() {
+                    self.rec_close(path);
+                    return Reply::err(id, format!("rec: {path}: fermata durante l'avvio"));
+                }
                 Reply::ok(id)
             }
             Err(e) => Reply::err(id, format!("rec: {path}: {e}")),
@@ -533,6 +562,8 @@ impl Daemon {
     }
 
     fn rec_stop(&self, id: u64) -> Reply {
+        // Durante la rotazione la registrazione chiesta non c'è ancora: si aspetta che parta, o resterebbe aperta.
+        let _starting = self.rec_starting.lock().unwrap();
         let Some(r) = self.rec.lock().unwrap().take() else { return Reply::err(id, "rec_stop: nessuna registrazione in corso") };
         match r.recorder.finish() {
             Ok(()) => Reply::ok(id),
@@ -573,11 +604,25 @@ impl Daemon {
     }
 
     fn up(self: &Arc<Self>, id: u64) -> Reply {
+        // Letto alla richiesta: uno `stop` durante sveglia e connessione vale anche per la navigazione che segue.
+        let stops = self.stops.load(Ordering::Relaxed);
         let Some(cfg) = self.life_cfg.clone() else {
             return Reply::err(id, "up non disponibile: ludusd non ha un file di configurazione (LUDUS_CONFIG)");
         };
         let mut life = self.life.lock().unwrap();
-        if life.as_ref().is_some_and(|l| !l.thread.is_finished()) {
+        if let Some(l) = life.as_ref().filter(|l| !l.thread.is_finished()) {
+            // Richiesto di nuovo dopo uno `stop`: la navigazione da fare, in corso o fermata torna voluta.
+            let mut nav = l.nav.lock().unwrap();
+            nav.stops = stops;
+            if nav.state == NavState::Stopped {
+                // A stream caduto la schermata è vecchia: si aspetta che torni.
+                if self.state.lock().unwrap().stream == StreamState::Up {
+                    nav.state = NavState::Running;
+                    self.spawn_go_home(&l.nav, &l.stop);
+                } else {
+                    nav.state = NavState::Pending;
+                }
+            }
             return Reply::ok(id);
         }
         {
@@ -590,14 +635,15 @@ impl Daemon {
         }
         let stop = Arc::new(AtomicBool::new(false));
         let streaming = Arc::new(AtomicBool::new(false));
+        let nav = Arc::new(Mutex::new(HomeNav { stops, state: NavState::Pending }));
         let daemon = Arc::clone(self);
-        let (t_stop, t_streaming) = (Arc::clone(&stop), Arc::clone(&streaming));
-        let thread = thread::spawn(move || daemon.life_loop(cfg, t_stop, t_streaming));
-        *life = Some(Life { stop, streaming, thread });
+        let (t_stop, t_streaming, t_nav) = (Arc::clone(&stop), Arc::clone(&streaming), Arc::clone(&nav));
+        let thread = thread::spawn(move || daemon.life_loop(cfg, t_stop, t_streaming, t_nav));
+        *life = Some(Life { stop, streaming, nav, thread });
         Reply::ok(id)
     }
 
-    fn life_loop(self: &Arc<Self>, cfg: LifeConfig, stop: Arc<AtomicBool>, streaming: Arc<AtomicBool>) {
+    fn life_loop(self: &Arc<Self>, cfg: LifeConfig, stop: Arc<AtomicBool>, streaming: Arc<AtomicBool>, nav: Arc<Mutex<HomeNav>>) {
         let console_cfg = console_config(&cfg);
         let mut stream_cfg = StreamConfig::new(&cfg.nick, &cfg.host);
         if let Some(cmd) = &cfg.chiaki_cmd {
@@ -605,7 +651,12 @@ impl Daemon {
         }
         stream_cfg.passcode = cfg.passcode.clone();
 
-        match Console::new(console_cfg).wake_until_ready(cfg.wake_timeout()) {
+        let woken = Console::new(console_cfg).wake_until_ready(cfg.wake_timeout());
+        // Un `down` arrivato durante la sveglia ha già risposto: esito e stato non riguardano più nessuno.
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        match woken {
             Ok(()) => self.state.lock().unwrap().console = ConsoleState::Ready,
             Err(e) => {
                 if let LifeError::Timeout(last) = &e {
@@ -615,12 +666,8 @@ impl Daemon {
                 return;
             }
         }
-        if stop.load(Ordering::Relaxed) {
-            return;
-        }
         let mut supervisor = Supervisor::new(stream_cfg, Arc::clone(&self.clock), self.frames.clone());
         streaming.store(true, Ordering::Relaxed);
-        let mut navigating = false;
         let last_error = supervisor.last_error();
         supervisor.run(&stop, |s| {
             let err = last_error.lock().unwrap().clone();
@@ -636,19 +683,45 @@ impl Daemon {
                 self.emit(EventKind::Notif { text: format!("stream: {e}") }, false);
             }
             self.set_stream(s);
-            // Una volta per `up`: dopo una riconnessione la PS5 è dove l'ha lasciata la navigazione.
-            if s == StreamState::Up && !navigating && self.screens.lock().unwrap().is_some() {
-                navigating = true;
-                let (daemon, stop) = (Arc::clone(self), Arc::clone(&stop));
-                thread::spawn(move || daemon.go_home(NAV_TIMEOUT, &stop));
+            // Finita la navigazione, dopo una riconnessione la PS5 è dove l'ha lasciata: non si ripete.
+            if s == StreamState::Up && self.screens.lock().unwrap().is_some() {
+                let mut wanted = nav.lock().unwrap();
+                if wanted.state == NavState::Pending {
+                    wanted.state = NavState::Running;
+                    self.spawn_go_home(&nav, &stop);
+                }
             }
         });
     }
 
+    fn spawn_go_home(self: &Arc<Self>, nav: &Arc<Mutex<HomeNav>>, stop: &Arc<AtomicBool>) {
+        let (daemon, nav, stop) = (Arc::clone(self), Arc::clone(nav), Arc::clone(stop));
+        thread::spawn(move || daemon.go_home_wanted(NAV_TIMEOUT, &stop, &nav));
+    }
+
     /// Porta la console alla home e lo annuncia con una `notif` (che sveglia l'agente se fallisce).
     pub fn go_home(&self, timeout: Duration, stop: &AtomicBool) {
+        let stops = self.stops.load(Ordering::Relaxed);
+        self.go_home_wanted(timeout, stop, &Mutex::new(HomeNav { stops, state: NavState::Running }));
+    }
+
+    /// Come `go_home`, fermata dagli `stop` arrivati dopo `nav.stops`; se intanto un `up` la richiede di nuovo,
+    /// ricomincia invece di finire.
+    fn go_home_wanted(&self, timeout: Duration, stop: &AtomicBool, nav: &Mutex<HomeNav>) {
         let t0 = Instant::now();
-        let (text, wake) = match self.navigate_home(timeout, stop) {
+        let result = loop {
+            let stops = nav.lock().unwrap().stops;
+            let result = self.navigate_home(timeout, stop, stops);
+            // Esito e nuovo stato sotto lo stesso lock: un `up` o trova il thread che riparte o la trova fermata.
+            let mut wanted = nav.lock().unwrap();
+            let stopped = result.is_err() && self.stops.load(Ordering::Relaxed) != stops;
+            if stopped && wanted.stops != stops && !stop.load(Ordering::Relaxed) {
+                continue;
+            }
+            wanted.state = if stopped { NavState::Stopped } else { NavState::Done };
+            break result;
+        };
+        let (text, wake) = match result {
             Ok(()) => (format!("up: home raggiunta in {:.1} s", t0.elapsed().as_secs_f64()), false),
             Err(e) => (format!("up: home non raggiunta: {e}"), true),
         };
@@ -657,9 +730,8 @@ impl Daemon {
 
     /// Un passo di `nav::next_step` alla volta: il successivo solo a pad fermo e dopo che la schermata è
     /// cambiata, oppure dopo `NAV_SETTLE` se l'azione non ha cambiato niente.
-    fn navigate_home(&self, timeout: Duration, stop: &AtomicBool) -> Result<(), String> {
+    fn navigate_home(&self, timeout: Duration, stop: &AtomicBool, stops: u64) -> Result<(), String> {
         let deadline = Instant::now() + timeout;
-        let stops = self.stops.load(Ordering::Relaxed);
         let mut last: Option<(&str, Instant, Option<String>)> = None;
         loop {
             let screen = self.state.lock().unwrap().screen.clone();
@@ -697,7 +769,9 @@ impl Daemon {
         let Some(cfg) = self.life_cfg.clone() else {
             return Reply::err(id, "down non disponibile: ludusd non ha un file di configurazione (LUDUS_CONFIG)");
         };
-        let life = self.life.lock().unwrap().take();
+        // Il lock resta fino alla fine: un `up` arrivato intanto parte dopo, e lo stato scritto qui non copre il suo.
+        let mut slot = self.life.lock().unwrap();
+        let life = slot.take();
         let mut asked_sleep = false;
         let mut refused = None;
         if let Some(life) = life {
@@ -706,7 +780,7 @@ impl Daemon {
             if let (true, Some(cmd)) = (life.streaming.load(Ordering::Relaxed), &cfg.sleep_cmd) {
                 match power::reserve(&cfg.power_log(), power::now_unix()) {
                     Ok(()) => {
-                        asked_sleep = run_quiet(cmd);
+                        asked_sleep = run_quiet(cmd, SLEEP_CMD_TIMEOUT);
                         thread::sleep(SLEEP_GRACE);
                     }
                     Err(e) => refused = Some(e),
@@ -826,7 +900,20 @@ impl Daemon {
                 };
                 *self.demo.lock().unwrap() = Some(rec);
                 // la demo è una sessione di ludus-rec; con una registrazione già in corso resta quella
-                let _ = self.rec_start(request.id, &dir.to_string_lossy());
+                let running = || {
+                    let active = self.owner.lock().unwrap().demo().is_some();
+                    active && self.demo.lock().unwrap().as_ref().is_some_and(|r| r.dir() == dir)
+                };
+                let _ = self.rec_start_if(request.id, &dir.to_string_lossy(), running);
+                if !running() {
+                    // Una `demo_stop` arrivata prima che `demo` fosse pieno non ha trovato niente da chiudere.
+                    let left = self.demo.lock().unwrap().take_if(|r| r.dir() == dir);
+                    self.rec_close(&dir.to_string_lossy());
+                    if let Some(Err(e)) = left.map(|r| r.finish()) {
+                        eprintln!("ludusd: demo: {}: {e}", dir.display());
+                    }
+                    return Reply::err(request.id, "demo: fermata da demo_stop durante l'avvio");
+                }
                 self.stop_tracks(Some(Priority::Owner));
                 self.emit(EventKind::Notif { text: format!("demo {scope}/{name} in {}: gioca il proprietario", dir.display()) }, true);
                 Reply::ok(request.id)
@@ -867,9 +954,10 @@ impl Daemon {
             Command::Down => self.down(request.id),
             Command::Stop => {
                 self.stops.fetch_add(1, Ordering::Relaxed);
-                self.stop_tracks(None);
+                // I riflessi si disarmano prima: uno scatto già uscito dal motore arriva al mixer e non li trova più.
                 self.owner.lock().unwrap().assist_off();
                 *self.reflex.lock().unwrap() = None;
+                self.stop_tracks(None);
                 self.emit(EventKind::Safety { reason: SafetyReason::Stop, detail: None }, true);
                 Reply::ok(request.id)
             }
@@ -997,6 +1085,10 @@ impl Daemon {
         let action_id = format!("a{}", self.next_action.fetch_add(1, Ordering::Relaxed));
         // come in `submit_locked`: il lock resta preso fino all'emissione di `started`
         let mut mixer = self.mixer.lock().unwrap();
+        // Sotto il lock: spenti fra lo scatto e qui (stop, assist off, scadenza) non si preme più.
+        if self.reflex.lock().unwrap().as_ref().is_none_or(|a| a.shadow) {
+            return;
+        }
         match mixer.submit(&action_id, Priority::Reflex, action, Some(text), self.now_ms()) {
             Ok(started) => {
                 let lat_ms = signal_ms + arrived.elapsed().as_secs_f64() * 1000.0;
@@ -1017,8 +1109,8 @@ fn mixer_loop(daemon: Weak<Daemon>, mut pad: Box<dyn PadSink>) {
     let tick = Duration::from_millis(TICK_MS);
     let mut deadline = Instant::now();
     loop {
-        // Dopo un ritardo si salta, non si recupera a raffica: Mixer::tick scarta un segmento che
-        // finisce entro TICK_MS, quindi il tick seguente non deve arrivare prima.
+        // Dopo un ritardo si salta, non si recupera a raffica. Un ritardo sotto TICK_MS lascia la scadenza
+        // sulla griglia, quindi il tick seguente arriva prima di TICK_MS: Mixer::tick non ci conta.
         deadline = (deadline + tick).max(Instant::now());
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
         let Some(daemon) = daemon.upgrade() else { return };
@@ -1071,9 +1163,20 @@ pub fn bind(path: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
+/// Con i descrittori finiti `accept` fallisce subito: senza pausa il ciclo occuperebbe un core.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
 pub fn run(daemon: Arc<Daemon>, listener: UnixListener) -> io::Result<()> {
     for stream in listener.incoming() {
-        let stream = stream?;
+        // Un client già andato o i descrittori finiti (EMFILE) passano: uscire fermerebbe il pad e lo stream di tutti.
+        let stream = match stream {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ludusd: accept: {e}");
+                thread::sleep(ACCEPT_RETRY);
+                continue;
+            }
+        };
         let daemon = Arc::clone(&daemon);
         thread::spawn(move || {
             if let Err(e) = daemon.serve_client(stream) {
@@ -1104,6 +1207,8 @@ const OCR_H: u32 = 720;
 /// Attesa fra la richiesta di riposo e la chiusura dello stream: chiaki-ng manda GoToBed alla
 /// chiusura della finestra, e il supervisore non deve ucciderlo prima.
 const SLEEP_GRACE: Duration = Duration::from_millis(1500);
+/// `sleep_cmd` manda solo un comando al compositore e torna subito; oltre si chiude, o `down` non risponderebbe mai.
+const SLEEP_CMD_TIMEOUT: Duration = Duration::from_secs(5);
 /// Dopo «PS5 in uso» un `up` esplicito risponde con errore per questo tempo: un autopilota che insiste riaprirebbe
 /// ogni volta la finestra di chiaki sul desktop del proprietario; passata la grazia si riprova una volta.
 const IN_USE_GRACE: Duration = Duration::from_secs(120);
@@ -1118,15 +1223,31 @@ fn console_config(cfg: &LifeConfig) -> ConsoleConfig {
     c
 }
 
-fn run_quiet(cmd: &[String]) -> bool {
+/// `false`: non partito o uscito con errore. Chiuso allo scadere di `limit` vale `true`: la richiesta può essere
+/// passata, e chi chiama verifica l'effetto.
+fn run_quiet(cmd: &[String], limit: Duration) -> bool {
     let Some((prog, args)) = cmd.split_first() else { return false };
-    std::process::Command::new(prog)
+    let child = std::process::Command::new(prog)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+        .spawn();
+    let Ok(mut child) = child else { return false };
+    let deadline = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Err(_) => return false,
+            Ok(None) if Instant::now() >= deadline => {
+                eprintln!("ludusd: {prog}: comando di riposo chiuso dopo {} s", limit.as_secs());
+                let _ = child.kill();
+                let _ = child.wait();
+                return true;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+        }
+    }
 }
 
 /// `LUDUS_DEMO_DIR` (predefinito `~/.local/share/ludus/demos`)/<scope>/<nome>-<secondi unix>.
@@ -1135,7 +1256,8 @@ fn demo_dir(base: Option<PathBuf>, scope: &str, name: &str) -> PathBuf {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/ludus/demos")
     });
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    base.join(scope).join(format!("{name}-{secs}"))
+    // Una demo ripartita nello stesso secondo riscriverebbe i passi della prima: si prende il secondo libero.
+    (secs..).map(|s| base.join(scope).join(format!("{name}-{s}"))).find(|p| !p.exists()).expect("secondi finiti")
 }
 
 #[cfg(test)]
@@ -1268,7 +1390,7 @@ mod tests {
         d.observe_screen(Some("ps5.libreria"));
         let t = thread::spawn({
             let d = Arc::clone(&d);
-            move || d.navigate_home(Duration::from_secs(4), &AtomicBool::new(false))
+            move || d.navigate_home(Duration::from_secs(4), &AtomicBool::new(false), 0)
         });
         wait_until("nessun passo di navigazione", || d.next_action.load(Ordering::Relaxed) > 1);
         assert!(call(&d, Command::Stop).ok);
@@ -1360,4 +1482,377 @@ mod tests {
         let _ = std::fs::remove_dir_all(&parent);
         assert!(free, "la rotazione tiene il lock della registrazione");
     }
+
+    #[test]
+    fn demo_stop_during_the_first_rotation_leaves_nothing_open() {
+        let base = std::env::temp_dir().join(format!("ludus-test-{}-demorot", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("s/lenta")).unwrap();
+        // Come in `rotation_does_not_hold_the_recording_lock`: la rotazione della demo aspetta la FIFO.
+        let fifo = base.join("s/lenta/meta.json");
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+        let d = Daemon::new();
+        d.set_demo_dir(base.clone());
+        let demo = |name: &str| {
+            let (d, name) = (Arc::clone(&d), name.to_string());
+            thread::spawn(move || call(&d, Command::Demo { scope: "s".into(), name }))
+        };
+        let first = demo("prima");
+        let writer = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+        std::fs::remove_file(&fifo).unwrap();
+        assert!(call(&d, Command::DemoStop).ok);
+        // Una demo ripartita subito dopo ha la sua registrazione, non quella della prima.
+        let second = demo("seconda");
+        wait_until("seconda demo mai partita", || d.demo.lock().unwrap().is_some());
+        drop(writer);
+        let (first, second) = (first.join().unwrap(), second.join().unwrap());
+        let rec = d.status().rec.unwrap_or_default();
+        assert!(rec.contains("seconda-"), "registrazione in corso: «{rec}»");
+        assert!(!first.ok, "la demo fermata durante l'avvio risponde ok");
+        assert!(second.ok, "{second:?}");
+        assert!(call(&d, Command::DemoStop).ok);
+        assert_eq!(d.status().rec, None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Demone con uno script al posto di chiaki-ng e del comando di riposo; `$d` è la cartella restituita.
+    fn with_fake_chiaki(name: &str, cases: &str) -> (Arc<Daemon>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("ludus-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sh = dir.join("chiaki.sh");
+        std::fs::write(&sh, format!("d='{}'\ncase \"$*\" in\n{cases}\n*) exec sleep 60 ;;\nesac\n", dir.display())).unwrap();
+        let cmd = vec!["sh".to_string(), sh.display().to_string()];
+        let cfg = LifeConfig {
+            host: "192.0.2.1".into(),
+            nick: "ps5".into(),
+            key_file: dir.join("key"),
+            sleep_cmd: Some([cmd.clone(), vec!["--dormi".into()]].concat()),
+            chiaki_cmd: Some(cmd),
+            passcode: None,
+            wake_timeout_s: None,
+            power_log: Some(dir.join("power.log")),
+        };
+        (Daemon::with_config(Box::new(NullPad), Some(cfg)), dir)
+    }
+
+    #[test]
+    fn stop_while_up_is_starting_cancels_the_navigation_home() {
+        for phase in ["sveglia", "connessione"] {
+            let wait = "*discover*) touch $d/asked; while [ ! -f $d/go ]; do sleep 0.02; done; echo 'State: ready' ;;\n--dormi) exit 1 ;;";
+            let (d, dir) = with_fake_chiaki(&format!("stop-{phase}"), wait);
+            d.attach_screens(Library::new(vec![], 0.2));
+            d.observe_screen(Some("ps5.libreria"));
+            let (tx, rx) = mpsc::channel();
+            d.subscribers.lock().unwrap().push(tx);
+            assert!(call(&d, Command::Up).ok);
+            wait_until("sveglia mai iniziata", || dir.join("asked").exists());
+            if phase == "sveglia" {
+                assert!(call(&d, Command::Stop).ok);
+            }
+            std::fs::write(dir.join("go"), "").unwrap();
+            wait_until("stream mai in connessione", || d.status().stream == StreamState::Connecting);
+            if phase == "connessione" {
+                assert!(call(&d, Command::Stop).ok);
+            }
+            d.mark_frame();
+            let end = Instant::now() + Duration::from_secs(10);
+            let outcome = loop {
+                let left = end.saturating_duration_since(Instant::now());
+                let line = rx.recv_timeout(left).unwrap_or_else(|_| panic!("{phase}: la navigazione prosegue dopo stop"));
+                if line.contains("home non raggiunta") {
+                    break line;
+                }
+            };
+            assert!(outcome.contains("fermata da stop"), "{phase}: {outcome}");
+            assert_eq!(d.next_action.load(Ordering::Relaxed), 1, "{phase}: passi mandati dopo stop");
+            assert!(call(&d, Command::Down).ok);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn down_does_not_wait_forever_for_the_sleep_command() {
+        let cases = "*discover*) if [ -f $d/asleep ]; then echo 'State: standby'; else echo 'State: ready'; fi ;;\n--dormi) touch $d/asleep; exec sleep 60 ;;";
+        let (d, dir) = with_fake_chiaki("sleephang", cases);
+        assert!(call(&d, Command::Up).ok);
+        wait_until("stream mai in connessione", || d.status().stream == StreamState::Connecting);
+        let (tx, rx) = mpsc::channel();
+        thread::spawn({
+            let d = Arc::clone(&d);
+            move || {
+                let _ = tx.send(call(&d, Command::Down));
+            }
+        });
+        let reply = rx.recv_timeout(Duration::from_secs(30)).expect("down appeso al comando di riposo");
+        assert!(reply.ok, "{reply:?}");
+        // La richiesta può essere partita prima del blocco: decide `discover`, non l'esito del comando.
+        assert_eq!(d.status().console, ConsoleState::Standby);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_accept_error_does_not_end_the_server() {
+        let sock = std::env::temp_dir().join(format!("ludus-test-{}-accept.sock", std::process::id()));
+        let listener = bind(&sock).unwrap();
+        // Non bloccante e senza client: `accept` risponde subito con un errore (`WouldBlock`).
+        listener.set_nonblocking(true).unwrap();
+        let t = thread::spawn(move || run(Daemon::new(), listener));
+        thread::sleep(Duration::from_millis(200));
+        assert!(!t.is_finished(), "run() esce al primo errore di accept");
+        let reply = crate::client::Client::connect(&sock).unwrap().call(Command::Status).unwrap();
+        assert!(reply.ok, "{reply:?}");
+        let _ = std::fs::remove_file(&sock);
+    }
+
+    #[test]
+    fn payment_text_survives_a_title_read_again_on_the_same_still_page() {
+        let px: Vec<u8> = (0..1280 * 720).flat_map(|i| [(i % 1280 / 6) as u8; 4]).collect();
+        let frame = |seq| Frame { seq, at: Instant::now(), width: 1280, height: 720, bgrx: Arc::new(px.clone()) };
+        let mut lib = Library::new(vec![], 0.2);
+        lib.add("ps5.impostazioni", &frame(0).to_gray_scaled(320, 180));
+        /// Il titolo (l'altra ROI è alta 480) esce vuoto la prima volta, come fa RapidOCR.
+        struct Fake(bool);
+        impl OcrEngine for Fake {
+            fn read(&mut self, roi: &GrayImage) -> Vec<String> {
+                match roi.height() {
+                    480 => vec!["Conferma acquisto".into()],
+                    _ if std::mem::replace(&mut self.0, true) => vec!["Sistema".into()],
+                    _ => vec![],
+                }
+            }
+        }
+        let (title_roi, titles) = ps5_settings_titles();
+        let dialog = OcrRoi { name: "dialogo".into(), roi: [240, 120, 800, 480], screen: None };
+        let d = Daemon::new();
+        d.attach_screens_ocr(lib, Fake(false), vec![dialog, title_roi], Some(titles));
+        let mut seq = 0;
+        wait_until("titolo mai letto", || {
+            seq += 1;
+            d.on_screen_frame(&frame(seq));
+            d.status().screen.as_deref() == Some("ps5.impostazioni_sistema")
+        });
+        for _ in 0..20 {
+            seq += 1;
+            d.on_screen_frame(&frame(seq));
+        }
+        assert!(press_x(&d, seq).error.unwrap_or_default().contains("pagamento"), "✕ libero sulla conferma d'acquisto");
+    }
+
+    #[test]
+    fn a_reflex_already_fired_does_not_press_after_stop() {
+        for how in ["stop", "assist off"] {
+            let d = Daemon::new();
+            *d.reflex.lock().unwrap() = Some(reflex::Armed { engine: Default::default(), shadow: false });
+            let (tx, rx) = mpsc::channel();
+            d.subscribers.lock().unwrap().push(tx);
+            let cmd = if how == "stop" { Command::Stop } else { Command::Assist { on: false, rules: None, shadow: None, ttl_s: None } };
+            assert!(call(&d, cmd).ok);
+            // Lo scatto era uscito dal motore prima dello stop e arriva adesso al mixer.
+            d.reflex_press("r".into(), 1, &lan::parse("R1:900").unwrap(), "R1:900", 0.0, Instant::now());
+            assert!(d.mixer.lock().unwrap().is_idle(), "{how}: il riflesso preme dopo la risposta");
+            assert!(!rx.try_iter().any(|l| l.contains("action.started")), "{how}");
+        }
+    }
+
+    #[test]
+    fn stop_disarms_the_reflexes_before_clearing_the_mixer() {
+        let d = Daemon::new();
+        *d.reflex.lock().unwrap() = Some(reflex::Armed { engine: Default::default(), shadow: false });
+        let mixer = d.mixer.lock().unwrap();
+        let t = thread::spawn({
+            let d = Arc::clone(&d);
+            move || call(&d, Command::Stop)
+        });
+        wait_until("stop svuota il mixer coi riflessi ancora armati", || d.reflex.lock().unwrap().is_none());
+        drop(mixer);
+        assert!(t.join().unwrap().ok);
+    }
+
+    #[test]
+    fn two_demos_with_the_same_name_do_not_share_the_folder() {
+        let base = std::env::temp_dir().join(format!("ludus-test-{}-demotwice", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let d = Daemon::new();
+        d.set_demo_dir(base.clone());
+        d.set_owner_policy(Policy::Observe);
+        let demo = Command::Demo { scope: "s".into(), name: "n".into() };
+        let mut dirs = Vec::new();
+        // Fermata e ripartita nello stesso secondo: più giri, perché il secondo può scattare in mezzo.
+        for i in 0..4u64 {
+            assert!(call(&d, demo.clone()).ok);
+            dirs.push(PathBuf::from(d.status().rec.expect("la demo registra")));
+            d.owner_sample(i * 1000, &PadState { buttons: 1, ..Default::default() });
+            d.owner_sample(i * 1000 + 90, &PadState::default());
+            assert!(call(&d, Command::DemoStop).ok);
+        }
+        for dir in &dirs {
+            assert_eq!(std::fs::read_to_string(dir.join("steps.jsonl")).unwrap().lines().count(), 1, "{}", dir.display());
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rec_stop_during_the_rotation_closes_the_recording_that_is_starting() {
+        let parent = std::env::temp_dir().join(format!("ludus-test-{}-recstoprot", std::process::id()));
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::create_dir_all(parent.join("lenta")).unwrap();
+        let fifo = parent.join("lenta/meta.json");
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+        let d = Daemon::new();
+        let start = thread::spawn({
+            let (d, path) = (Arc::clone(&d), parent.join("nuova").display().to_string());
+            move || call(&d, Command::Rec { path })
+        });
+        let writer = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+        let stop = thread::spawn({
+            let d = Arc::clone(&d);
+            move || call(&d, Command::RecStop)
+        });
+        thread::sleep(Duration::from_millis(100));
+        drop(writer);
+        assert!(start.join().unwrap().ok);
+        let stopped = stop.join().unwrap();
+        assert_eq!(d.status().rec, None, "registrazione aperta dopo rec_stop ({stopped:?})");
+        assert!(stopped.ok, "{stopped:?}");
+        assert!(ludus_rec::Replay::open(&parent.join("nuova")).is_ok());
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn up_during_down_starts_after_it_and_keeps_its_own_state() {
+        let cases = "*discover*) if [ -f $d/asleep ]; then echo 'State: standby'; rm $d/asleep; else echo 'State: ready'; fi ;;\n--dormi) touch $d/asked; sleep 0.3; touch $d/asleep ;;";
+        let (d, dir) = with_fake_chiaki("updown", cases);
+        assert!(call(&d, Command::Up).ok);
+        wait_until("stream mai in connessione", || d.status().stream == StreamState::Connecting);
+        let down = thread::spawn({
+            let d = Arc::clone(&d);
+            move || call(&d, Command::Down)
+        });
+        wait_until("riposo mai chiesto", || dir.join("asked").exists());
+        let up = call(&d, Command::Up);
+        let down = down.join().unwrap();
+        assert!(up.ok && down.ok, "up {up:?}, down {down:?}");
+        wait_until("lo stream del secondo up risulta giù", || d.status().stream == StreamState::Connecting);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(d.status().stream, StreamState::Connecting);
+        assert!(call(&d, Command::Down).error.unwrap_or_default().contains("tetto ai riposi"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn down_during_the_wake_up_silences_its_failure() {
+        // Senza chiave la sveglia di una console in standby fallisce subito.
+        let cases = "*discover*) touch $d/asked; while [ ! -f $d/go ]; do sleep 0.02; done; echo 'State: standby' ;;";
+        let (d, dir) = with_fake_chiaki("downwake", cases);
+        let (tx, rx) = mpsc::channel();
+        d.subscribers.lock().unwrap().push(tx);
+        assert!(call(&d, Command::Up).ok);
+        wait_until("sveglia mai iniziata", || dir.join("asked").exists());
+        let life = Arc::clone(&d.life.lock().unwrap().as_ref().unwrap().streaming);
+        assert!(call(&d, Command::Down).ok);
+        std::fs::write(dir.join("go"), "").unwrap();
+        // Il thread tiene l'altra copia: quando la lascia ha finito.
+        wait_until("sveglia mai finita", || Arc::strong_count(&life) == 1);
+        let lines: Vec<String> = rx.try_iter().filter(|l| l.contains("up fallito")).collect();
+        assert!(lines.is_empty(), "l'agente si sveglia per un up già annullato: {lines:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn up_asked_again_after_stop_navigates_home() {
+        let cases = "*discover*) touch $d/asked; while [ ! -f $d/go ]; do sleep 0.02; done; echo 'State: ready' ;;\n--dormi) exit 1 ;;";
+        let (d, dir) = with_fake_chiaki("upstopup", cases);
+        d.attach_screens(Library::new(vec![], 0.2));
+        d.observe_screen(Some("ps5.libreria"));
+        assert!(call(&d, Command::Up).ok);
+        wait_until("sveglia mai iniziata", || dir.join("asked").exists());
+        assert!(call(&d, Command::Stop).ok);
+        assert!(call(&d, Command::Up).ok);
+        std::fs::write(dir.join("go"), "").unwrap();
+        wait_until("stream mai in connessione", || d.status().stream == StreamState::Connecting);
+        d.mark_frame();
+        wait_until("nessun passo verso la home dopo il secondo up", || d.next_action.load(Ordering::Relaxed) > 1);
+        assert!(call(&d, Command::Down).ok);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Demone con `up` arrivato allo stream e la navigazione alla home già partita da `ps5.libreria`.
+    fn navigating(tag: &str) -> (Arc<Daemon>, PathBuf, mpsc::Receiver<String>) {
+        let cases = "*discover*) echo 'State: ready' ;;\n--dormi) exit 1 ;;";
+        let (d, dir) = with_fake_chiaki(tag, cases);
+        d.attach_screens(Library::new(vec![], 0.2));
+        d.observe_screen(Some("ps5.libreria"));
+        let (tx, rx) = mpsc::channel();
+        d.subscribers.lock().unwrap().push(tx);
+        assert!(call(&d, Command::Up).ok);
+        wait_until("stream mai in connessione", || d.status().stream == StreamState::Connecting);
+        d.mark_frame();
+        wait_until("la navigazione non parte", || d.next_action.load(Ordering::Relaxed) > 1);
+        (d, dir, rx)
+    }
+
+    fn wait_line(rx: &mpsc::Receiver<String>, what: &str) {
+        // ermetico: l'orologio è solo il limite d'attesa, non cambia l'esito
+        let end = Instant::now() + Duration::from_secs(10);
+        while !rx.recv_timeout(end.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("manca: {what}")).contains(what) {}
+    }
+
+    #[test]
+    fn up_after_a_stopped_navigation_runs_it_again() {
+        // `subito`: il secondo up arriva prima che il thread della navigazione si accorga dello stop.
+        for when in ["subito", "dopo"] {
+            let (d, dir, rx) = navigating(&format!("redo-{when}"));
+            assert!(call(&d, Command::Stop).ok);
+            if when == "dopo" {
+                wait_line(&rx, "fermata da stop");
+            }
+            let before = d.next_action.load(Ordering::Relaxed);
+            assert!(call(&d, Command::Up).ok);
+            wait_until(&format!("{when}: il secondo up non rifà la navigazione"), || {
+                d.mark_frame();
+                d.next_action.load(Ordering::Relaxed) > before
+            });
+            // Una sola navigazione alla volta: arrivata la home, l'annuncio è uno solo.
+            d.observe_screen(Some(nav::HOME));
+            wait_line(&rx, "home raggiunta");
+            thread::sleep(Duration::from_millis(200));
+            assert!(!rx.try_iter().any(|l| l.contains("home raggiunta")), "{when}: due navigazioni");
+            assert!(call(&d, Command::Down).ok);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn up_after_a_stopped_navigation_waits_for_the_stream() {
+        let (d, dir, rx) = navigating("redo-giu");
+        assert!(call(&d, Command::Stop).ok);
+        wait_line(&rx, "fermata da stop");
+        // Il supervisore annuncia solo i cambi: lo stato scritto a mano resta.
+        d.set_stream(StreamState::Reconnecting);
+        let before = d.next_action.load(Ordering::Relaxed);
+        assert!(call(&d, Command::Up).ok);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(d.next_action.load(Ordering::Relaxed), before, "preme a stream caduto");
+        assert!(d.life.lock().unwrap().as_ref().unwrap().nav.lock().unwrap().state == NavState::Pending);
+        assert!(call(&d, Command::Down).ok);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn up_after_reaching_home_does_not_navigate_again() {
+        let (d, dir, rx) = navigating("noredo");
+        d.observe_screen(Some(nav::HOME));
+        wait_line(&rx, "home raggiunta");
+        // L'agente è andato altrove, poi stop: la navigazione era finita, non c'è niente da rifare.
+        d.observe_screen(Some("game.hsr"));
+        assert!(call(&d, Command::Stop).ok);
+        let before = d.next_action.load(Ordering::Relaxed);
+        assert!(call(&d, Command::Up).ok);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(d.next_action.load(Ordering::Relaxed), before, "up preme di nuovo dopo la home");
+        assert!(call(&d, Command::Down).ok);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

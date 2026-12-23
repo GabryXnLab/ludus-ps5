@@ -1,15 +1,29 @@
 //! Demone in tempo reale (ARCHITETTURA §2).
 
 use std::process::ExitCode;
+#[cfg(unix)]
 use std::sync::Arc;
 
+#[cfg(not(unix))]
+fn main() -> ExitCode {
+    eprintln!("ludusd è solo Linux (uinput, evdev, socket Unix, chiaki-ng): vedi docs/WINDOWS.md");
+    ExitCode::FAILURE
+}
+
+#[cfg(unix)]
 use ludus_pad::{NullPad, UinputPad};
+#[cfg(unix)]
 use ludus_proto::socket_path;
+#[cfg(unix)]
 use ludus_sense::cascade::{OcrRoi, ProcessOcr};
+#[cfg(unix)]
 use ludus_sense::screens::Library;
+#[cfg(unix)]
 use ludusd::config;
+#[cfg(unix)]
 use ludusd::server::{bind, run, Daemon, RecLimits};
 
+#[cfg(unix)]
 fn main() -> ExitCode {
     let path = socket_path();
     let life_cfg = match config::load(&config::default_path()) {
@@ -80,6 +94,7 @@ fn main() -> ExitCode {
     }
 }
 
+#[cfg(unix)]
 /// `LUDUS_SCREENS`: libreria delle schermate in JSON (`Library::save`) oppure una cartella con
 /// `INDEX.json` e i PNG etichettati (come `fixtures/frames/`). Senza, nessun evento di schermata.
 fn attach_screens(daemon: &Daemon) -> Result<(), String> {
@@ -107,6 +122,7 @@ fn attach_screens(daemon: &Daemon) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
 /// Percezione solo su richiesta: `LUDUS_SENSE=wfrec` (uscita headless `LUDUS`, 1280x720, 30 fps) oppure
 /// `LUDUS_SENSE=cmd` con `LUDUS_SENSE_CMD` (eseguito da `sh -c`, frame BGRx su stdout) e `LUDUS_SENSE_SIZE=LxA`.
 fn attach_sense(daemon: &Arc<Daemon>) -> Result<(), String> {
@@ -130,6 +146,7 @@ fn attach_sense(daemon: &Arc<Daemon>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
 /// Audio per `rec` solo su richiesta: `LUDUS_AUDIO=pw` (monitor dell'uscita predefinita, o del sink
 /// `LUDUS_AUDIO_TARGET`) oppure `LUDUS_AUDIO=cmd`
 /// con `LUDUS_AUDIO_CMD` (eseguito da `sh -c`, PCM s16le stereo a 48 kHz su stdout).

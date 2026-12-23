@@ -6,3 +6,9 @@ pub mod effect;
 pub mod screens;
 pub mod sound;
 pub mod source;
+
+#[cfg(test)]
+extern crate self as ludus_sense;
+#[cfg(test)]
+#[path = "../tests/support/fixtures.rs"]
+mod test_fixtures;
