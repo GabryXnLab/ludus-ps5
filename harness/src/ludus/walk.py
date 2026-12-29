@@ -45,6 +45,12 @@ def _fill(value, params: dict[str, str]):
     return value
 
 
+def _fill_step(step: dict, params: dict[str, str]) -> dict:
+    """In `focus` ed `expect`, che sono regex, il valore di un parametro vale alla lettera."""
+    literal = {k: re.escape(v) for k, v in params.items()}
+    return {k: _fill(v, literal if k in ("focus", "expect") else params) for k, v in step.items()}
+
+
 def _act(daemon, lan: str, **extra) -> str | None:
     """Manda `act` e ne aspetta la fine e l'effetto; restituisce l'effetto ("none" se non arriva), None se fallita."""
     try:
@@ -102,7 +108,7 @@ def walk(daemon, route: dict, eyes: Eyes, params: dict[str, str] | None = None, 
         return res
 
     for i, raw in enumerate(route["exec"]):
-        step = _fill(raw, params)
+        step = _fill_step(raw, params)
         if "do" in step:
             lan, expect = step["do"], step.get("expect") or {}
             extra = {}

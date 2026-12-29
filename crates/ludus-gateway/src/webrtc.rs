@@ -174,13 +174,33 @@ fn wait_and_handle(rtc: &mut Rtc, socket: &UdpSocket, local: SocketAddr, buf: &m
     }
     socket.set_read_timeout(Some(wait))?;
     let input = match socket.recv_from(buf) {
-        Ok((n, source)) => Input::Receive(
-            Instant::now(),
-            Receive { proto: Protocol::Udp, source, destination: local, contents: buf[..n].try_into()? },
-        ),
+        // Un datagramma che non è STUN, DTLS né RTP (chiunque raggiunga la porta può mandarlo) si ignora.
+        Ok((n, source)) => match buf[..n].try_into() {
+            Ok(contents) => Input::Receive(Instant::now(), Receive { proto: Protocol::Udp, source, destination: local, contents }),
+            Err(_) => Input::Timeout(Instant::now()),
+        },
         Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Input::Timeout(Instant::now()),
         Err(e) => return Err(e.into()),
     };
     rtc.handle_input(input)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stray_datagram_does_not_close_the_session() {
+        // ermetico: solo loopback, porta scelta dal sistema
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let local = socket.local_addr().unwrap();
+        // ermetico: solo loopback, porta scelta dal sistema
+        let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+        stranger.send_to(b"ciao", local).unwrap();
+        let mut rtc = Rtc::new(Instant::now());
+        let mut buf = vec![0u8; 2000];
+        let result = wait_and_handle(&mut rtc, &socket, local, &mut buf, Instant::now() + Duration::from_secs(1));
+        assert!(result.is_ok(), "{result:?}");
+    }
 }

@@ -256,3 +256,15 @@ def test_bozze_di_route_restano_fuori_dal_richiamo(tmp_path):
               "from": "ps5/map/page/home", "to": "ps5/map/page/game_base", "steps": ["centro di controllo", "Game Base"]})
     mp.write({"id": "ps5/map/lesson/game_base", "kind": "lesson", "title": "Game Base", "text": "sta nel centro"})
     assert [i for i, _, _ in mp.recall("game base", include_draft=("lesson",))] == ["ps5/map/lesson/game_base"]
+
+
+def test_una_pagina_letta_vuota_non_fa_perdere_le_altre(tmp_path):
+    ws = Workspace(tmp_path / "ws")
+    fake, d, agent = make(tmp_path, ws)
+    try:
+        header = {"id": "games/hsr/map/route/build"}
+        ids = agent._walk_facts(header, {"vuota": [], "relic": ["SPD 25"]})
+        assert ids == ["games/hsr/map/fact/build_relic"]
+    finally:
+        d.close()
+        fake.close()

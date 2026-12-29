@@ -1,0 +1,8 @@
+{
+ "WeaponName": "Lama di prova", "LevelId": 3,
+ "Breaches": [
+  {"Level": 1, "LevelLimit": 4, "Consume": [{"Key": 50, "Value": 7}], "GoldConsume": 200},
+  {"Level": 0, "LevelLimit": 2, "Consume": [{"Key": 50, "Value": 6}], "GoldConsume": 100},
+  {"Level": 2, "LevelLimit": 5, "Consume": [], "GoldConsume": 0}
+ ]
+}

@@ -1,0 +1,8 @@
+{"id":"boost","name":"Gioco in stile HSR/ZZZ","stats":[
+{"id":"spd","names":["SPD","Velocità"],"percent":false},{"id":"atk","names":["ATK"],"percent":false},{"id":"atk_pct","names":["ATK"],"percent":true},
+{"id":"crit_rate","names":["CRIT Rate"],"percent":true},{"id":"crit_dmg","names":["CRIT DMG"],"percent":true},{"id":"hp_pct","names":["HP"],"percent":true}],
+"slots":[{"id":"body","mains":["crit_rate","crit_dmg"]},{"id":"feet","mains":["spd","atk_pct"]}],
+"pieces":6,"rarities":[{"id":5,"initial_subs":4,"max_subs":4,"steps":[{"to":3,"cost":{"exp":10}},{"to":6,"cost":{"exp":20}},{"to":9,"cost":{"exp":30}},{"to":12,"cost":{"exp":40}},{"to":15,"cost":{"exp":50}}]}],
+"growth":"reveal_then_boost","main_excludes_sub":true,
+"subs":[{"stat":"spd","weight":1,"tiers":[[2,1],[2.6,1]]},{"stat":"atk","weight":1,"tiers":[[20,1]]},{"stat":"atk_pct","weight":1,"tiers":[[4,1]]},{"stat":"crit_rate","weight":1,"tiers":[[3,1]]},{"stat":"crit_dmg","weight":1,"tiers":[[6,1]]},{"stat":"hp_pct","weight":1,"tiers":[[4,1]]}],
+"labels":{"lock":true,"discard_is_label":false},"stamina":{"name":"Energia","per_day":240}}

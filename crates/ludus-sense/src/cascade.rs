@@ -6,10 +6,11 @@
 //! un cambio continuo); i risultati restano in cache finché lo schermo non cambia di nuovo.
 //! L'OCR parte una volta per schermata stabile e torna in modo asincrono: il ciclo non lo aspetta.
 
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use image::{imageops, GrayImage, RgbImage};
 
@@ -232,6 +233,10 @@ pub struct OcrWorker {
     tx: Option<Sender<(String, u64, GrayImage)>>,
     rx: Receiver<OcrResult>,
     handle: Option<JoinHandle<()>>,
+    /// Letture chieste di cui non è ancora arrivata risposta.
+    pending: Cell<usize>,
+    /// Risposte già arrivate con [`Self::wait`], che escono al prossimo [`Self::poll`].
+    ready: Cell<Vec<OcrResult>>,
 }
 
 impl OcrWorker {
@@ -251,22 +256,40 @@ impl OcrWorker {
                 }
             })
             .expect("thread dell'OCR");
-        Self { tx: Some(tx), rx, handle: Some(handle) }
+        Self { tx: Some(tx), rx, handle: Some(handle), pending: Cell::new(0), ready: Cell::default() }
     }
 
     fn submit(&self, name: &str, frame: u64, img: GrayImage) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send((name.to_string(), frame, img));
+        if self.tx.as_ref().is_some_and(|tx| tx.send((name.to_string(), frame, img)).is_ok()) {
+            self.pending.set(self.pending.get() + 1);
         }
     }
 
     fn poll(&self) -> Vec<OcrResult> {
-        let mut v = Vec::new();
+        let mut v = self.ready.take();
         loop {
             match self.rx.try_recv() {
-                Ok(r) => v.push(r),
+                Ok(r) => {
+                    self.pending.set(self.pending.get() - 1);
+                    v.push(r);
+                }
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => return v,
             }
+        }
+    }
+
+    fn wait(&mut self, within: Duration) {
+        // ermetico: il tempo limita solo quanto si aspetta
+        let deadline = Instant::now() + within;
+        while self.pending.get() > 0 {
+            // ermetico: il tempo limita solo quanto si aspetta
+            let r = match self.rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(r) => r,
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => panic!("OCR: lettura senza risposta entro {within:?}"),
+            };
+            self.pending.set(self.pending.get() - 1);
+            self.ready.get_mut().push(r);
         }
     }
 }
@@ -542,6 +565,20 @@ impl Cascade {
     pub fn with_titles(mut self, rule: TitleRule) -> Self {
         self.titles = Some(rule);
         self
+    }
+
+    /// Letture chieste all'OCR di cui non è ancora arrivata risposta.
+    pub fn ocr_pending(&self) -> usize {
+        self.ocr.as_ref().map_or(0, |o| o.pending.get())
+    }
+
+    /// Aspetta le risposte di tutte le letture in volo: escono dalla prossima [`Self::push`]. Serve alle prove, per
+    /// decidere a quale frame arriva una risposta; il ciclo veloce non la chiama. Va in panico se dopo `within` manca
+    /// ancora una risposta: una prova difettosa fallisce invece di restare appesa.
+    pub fn wait_ocr(&mut self, within: Duration) {
+        if let Some(ocr) = &mut self.ocr {
+            ocr.wait(within);
+        }
     }
 
     pub fn current_screen(&self) -> Option<&str> {

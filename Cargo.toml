@@ -17,6 +17,7 @@ ludus-sense = { path = "crates/ludus-sense" }
 ludus-reflex = { path = "crates/ludus-reflex" }
 ludus-rec = { path = "crates/ludus-rec" }
 ludus-life = { path = "crates/ludus-life" }
+ludus-gear = { path = "crates/ludus-gear" }
 
 # Dipendenze ottimizzate anche in debug: i test della percezione decodificano decine di PNG
 # (60 s senza, ~2 s con).
@@ -24,4 +25,8 @@ ludus-life = { path = "crates/ludus-life" }
 opt-level = 2
 
 [profile.dev.package.ludus-sense]
+opt-level = 2
+
+# Simulazioni da migliaia di prove per pezzo.
+[profile.dev.package.ludus-gear]
 opt-level = 2

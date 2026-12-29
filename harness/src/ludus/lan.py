@@ -9,6 +9,7 @@ import re
 
 DEFAULT_HOLD_MS = 80
 MAX_MS = 600_000
+MAX_DEPTH = 64  # parentesi annidate
 
 BUTTONS = ("X", "O", "Q", "T", "L1", "R1", "L3", "R3", "UP", "DN", "LT", "RT", "OPT", "PS", "TP")
 
@@ -52,6 +53,7 @@ class _Parser:
     def __init__(self, tokens: list[str]):
         self.tokens = tokens
         self.pos = 0
+        self.depth = 0
 
     def peek(self) -> str | None:
         return self.tokens[self.pos] if self.pos < len(self.tokens) else None
@@ -120,6 +122,9 @@ class _Parser:
         return {"type": "hold", "angle": angle, "intensity": _unit(second), "ms": _ms(self.next("la durata"), 1)}
 
     def parallel(self) -> Tree:
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise LanError(f"più di {MAX_DEPTH} parentesi annidate")
         tracks = []
         while True:
             at_ms = 0
@@ -132,6 +137,7 @@ class _Parser:
             if sep == ";":
                 continue
             if sep == "]":
+                self.depth -= 1
                 return {"kind": "parallel", "tracks": tracks}
             raise LanError(f"atteso «;» o «]», trovato «{sep}»")
 

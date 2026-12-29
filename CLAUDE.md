@@ -56,6 +56,7 @@ scripts/agent/app-gradle.sh <task>     # Gradle dell'app Android (app/); app-sto
 | stato | cosa è fatto, non provato, decisioni del proprietario | `docs/STATUS.md` |
 | Windows | cosa compila, cosa resta solo Linux (mai provato su Windows vero, 23/12: `ludusd` è solo Linux; CLI offline e gateway compilano) | `docs/WINDOWS.md` |
 | misure | numeri reali su `ludus-pc` (sostituiscono le *[stima]*) | `docs/MISURE.md` (nasce in F0.3) |
+| personaggi ed equipaggiamento | punteggi, potenziamenti, materiali, etichette per qualsiasi gioco (`crates/ludus-gear`, `games/<gioco>/`), finestra in `desktop/` | `handoff/equipaggiamento/README.md` |
 | ricerca | fonti e ragioni delle scelte: R1 agenti che giocano, R2 percezione, R3 controllo/PS5, R4 harness/contesto, R5 micromodelli/dataset, R6 analisi di Hyper-Agent, R7 Honkai: Star Rail (build dei personaggi), R8 memoria dell'agente (cammini, schermate) | `docs/ricerca/0N-*.md` |
 | metodo | ricetta ottimizza-claude applicata qui | `docs/WORKFLOW-AGENTI.md` |
 | infrastruttura | `ludus-pc`, PS5, router, `dev-server`, Jev/System One | wiki `~/repos/infra-wiki` (skill `infra-wiki`) |
@@ -99,7 +100,8 @@ soglie di contesto: ricetta §5 e §6). Nessuna revisione a cascata: il diff lo 
 2. **La PS5 è vera e del proprietario**: ogni agente e autopilota può usarla e giocarci tramite `ludus-pc`
    (autorizzazione del 2026-10-30), dichiarandolo con `LUDUS_COLLAUDO=1`, non mentre ci gioca il proprietario.
    Senza il suo via libera: nessuna azione distruttiva nel gioco (scartare o consumare oggetti, relic o
-   personaggi utili, cancellare salvataggi), nessun acquisto, nessuna modifica dell'account. I test girano su
+   personaggi utili, cancellare salvataggi), nessun acquisto,
+   (eccezione del 2026-12-28: in Wuthering Waves lo «scarto» di un Echo è un'etichetta e si può mettere, e gli Echo si potenziano entro un tetto), nessuna modifica dell'account. I test girano su
    `fixtures/`. Niente cicli di riposo/accensione in serie: `ludusd` rifiuta un riposo a meno di 30 min dal
    precedente o oltre 6 in 24 h (`crates/ludusd/src/power.rs`); misure che ne chiedono di
    più vanno al proprietario.

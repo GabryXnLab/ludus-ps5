@@ -676,3 +676,16 @@ def test_dalla_barra_in_alto_il_fuoco_torna_su_benvenuto(monkeypatch):
     assert d.where == "benvenuto" and set(d.acts) == {"O"}, d.acts
     d.acts.clear()
     assert trial.focus_to_row(d, [], step_s=0.0) and d.where == "benvenuto" and d.acts == ["O", "O"]
+
+
+def test_isolate_workspace_ripetuto_non_svuota_la_copia(tmp_path, monkeypatch):
+    from ludus.registry import Workspace
+
+    vero = tmp_path / "vero"
+    Workspace(vero).draft("nav", "ps5/nav/x", "corpo")
+    monkeypatch.setenv("LUDUS_WORKSPACE", str(vero))
+    copia = trial.isolate_workspace(tmp_path / "out")
+    prima = (copia / "registry.jsonl").read_text()
+    # Ora LUDUS_WORKSPACE è la copia stessa: sorgente e destinazione coincidono.
+    assert trial.isolate_workspace(tmp_path / "out") == copia
+    assert (copia / "registry.jsonl").read_text() == prima

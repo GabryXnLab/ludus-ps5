@@ -1,0 +1,18 @@
+{
+ "role_level": [
+  {"ConsumeGroupId": 7, "Level": 1, "ExpCount": 0}, {"ConsumeGroupId": 7, "Level": 2, "ExpCount": 10},
+  {"ConsumeGroupId": 7, "Level": 3, "ExpCount": 20}, {"ConsumeGroupId": 7, "Level": 4, "ExpCount": 30},
+  {"ConsumeGroupId": 7, "Level": 5, "ExpCount": 40}
+ ],
+ "weapon_level": [
+  {"LevelId": 3, "Level": 1, "Exp": 1}, {"LevelId": 3, "Level": 2, "Exp": 2}, {"LevelId": 3, "Level": 3, "Exp": 3},
+  {"LevelId": 3, "Level": 4, "Exp": 4}, {"LevelId": 3, "Level": 5, "Exp": 0}
+ ],
+ "phantomrecommend": [{"RoleId": 1, "RecommendFetterGroups": [9]}],
+ "refinerecommend": [
+  {"Cost": 4, "FetterArray": [9], "PropertyArray": [8, 9]},
+  {"Cost": 3, "FetterArray": [8, 9], "PropertyArray": [10007, 22, 23]},
+  {"Cost": 1, "FetterArray": [8], "PropertyArray": [10002]}
+ ],
+ "echo": {"Echo": [{"Name": "Eco di prova", "FetterGroups": [{"Id": 9, "Name": "Set di prova"}]}]}
+}

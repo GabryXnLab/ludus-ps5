@@ -1,0 +1,91 @@
+//! Punteggi 0-100. Un pezzo vale per un personaggio, mai in assoluto.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::model::{Gear, Role, RoleGuide, Sub};
+use crate::profile::{GameProfile, Growth, Rarity};
+
+/// Scelte nostre, non dati del gioco: con la principale o il set sbagliato un pezzo può ancora servire da
+/// tappabuchi, ma non deve mai battere uno giusto con secondarie medie.
+const WRONG_MAIN: f64 = 0.4;
+const WRONG_SET: f64 = 0.7;
+
+/// Somma pesata delle secondarie in tiri pieni.
+pub(crate) fn raw(profile: &GameProfile, guide: &RoleGuide, subs: &[Sub]) -> f64 {
+    subs.iter()
+        .filter_map(|s| profile.sub(&s.stat).map(|d| guide.weight(&s.stat) * s.value / d.max()))
+        .sum()
+}
+
+/// Il massimo raggiungibile da un pezzo perfetto di quella rarità e principale.
+pub(crate) fn ideal(profile: &GameProfile, guide: &RoleGuide, rarity: &Rarity, main: &str) -> f64 {
+    let mut w: Vec<f64> = profile
+        .subs
+        .iter()
+        .filter(|d| !(profile.main_excludes_sub && d.stat == main))
+        .map(|d| guide.weight(&d.stat))
+        .collect();
+    w.sort_by(|a, b| b.total_cmp(a));
+    let base: f64 = w.iter().take(rarity.max_subs).sum();
+    let boosts = match profile.growth {
+        Growth::Reveal => 0,
+        Growth::RevealThenBoost => (rarity.initial_subs + rarity.steps.len()).saturating_sub(rarity.max_subs),
+    };
+    base + boosts as f64 * w.first().copied().unwrap_or(0.0)
+}
+
+/// Quanto la principale e il set riducono il punteggio.
+pub(crate) fn fit(guide: &RoleGuide, gear: &Gear) -> f64 {
+    let main = guide.mains.get(&gear.slot).is_some_and(|m| m.contains(&gear.main));
+    let set = guide.sets.contains(&gear.set);
+    (if main { 1.0 } else { WRONG_MAIN }) * (if set { 1.0 } else { WRONG_SET })
+}
+
+/// `None` se il profilo non conosce la rarità, o se la guida tace sullo slot o su tutte le secondarie.
+pub fn gear(profile: &GameProfile, guide: &RoleGuide, gear: &Gear) -> Option<f64> {
+    guide.mains.get(&gear.slot)?;
+    let ideal = ideal(profile, guide, profile.rarity(gear.rarity)?, &gear.main);
+    (ideal > 0.0).then(|| 100.0 * fit(guide, gear) * raw(profile, guide, &gear.subs) / ideal)
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RoleScore {
+    pub role: String,
+    pub total: f64,
+    /// Media dei percorsi letti (livello, arma, abilità) sul loro massimo.
+    pub growth: Option<f64>,
+    pub gear: Option<f64>,
+    /// (id del pezzo, punteggio), dal peggiore.
+    pub pieces: Vec<(String, f64)>,
+}
+
+/// Punteggio di un personaggio: metà crescita e metà equipaggiamento. Se una delle due non è stata letta vale
+/// solo l'altra, e il campo `None` lo dice. Un posto vuoto (`GameProfile::pieces`) vale zero.
+pub fn role(
+    profile: &GameProfile,
+    guide: &RoleGuide,
+    role: &Role,
+    max: &BTreeMap<String, u32>,
+    all: &[Gear],
+) -> RoleScore {
+    let ratios: Vec<f64> = role
+        .tracks
+        .iter()
+        .filter_map(|(k, v)| max.get(k).filter(|m| **m > 0).map(|m| (f64::from(*v) / f64::from(*m)).min(1.0)))
+        .collect();
+    let growth = (!ratios.is_empty()).then(|| 100.0 * ratios.iter().sum::<f64>() / ratios.len() as f64);
+    let worn: Vec<&Gear> = all.iter().filter(|g| g.equipped_by.as_deref() == Some(role.id.as_str())).collect();
+    let mut pieces: Vec<(String, f64)> = worn
+        .iter()
+        .filter_map(|g| gear(profile, guide, g).map(|s| (g.id.clone(), s)))
+        .collect();
+    pieces.sort_by(|a, b| a.1.total_cmp(&b.1));
+    // Vuoto = 0; un pezzo che la guida non giudica non conta; nessun pezzo letto = non si sa.
+    let n = worn.len().max(profile.pieces) - (worn.len() - pieces.len());
+    let gear = (!pieces.is_empty()).then(|| pieces.iter().map(|p| p.1).sum::<f64>() / n as f64);
+    let parts: Vec<f64> = [growth, gear].into_iter().flatten().collect();
+    let total = if parts.is_empty() { 0.0 } else { parts.iter().sum::<f64>() / parts.len() as f64 };
+    RoleScore { role: role.id.clone(), total, growth, gear, pieces }
+}

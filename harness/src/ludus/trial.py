@@ -334,12 +334,14 @@ def isolate_workspace(out: Path, src: Path | None = None) -> Path:
     `src`: il workspace lasciato da una corsa precedente (corsa di apprendimento, `--da`)."""
     src = src or workspace_dir()
     dst = out / "workspace"
-    if dst.exists():
-        shutil.rmtree(dst)
-    if src.is_dir():
-        shutil.copytree(src, dst, symlinks=True)
-    else:
-        dst.mkdir(parents=True)
+    # Sorgente e copia coincidono (seconda chiamata, o --da sulla stessa --out): cancellare la svuoterebbe.
+    if src.resolve() != dst.resolve():
+        if dst.exists():
+            shutil.rmtree(dst)
+        if src.is_dir():
+            shutil.copytree(src, dst, symlinks=True)
+        else:
+            dst.mkdir(parents=True)
     os.environ["LUDUS_WORKSPACE"] = str(dst)
     return dst
 

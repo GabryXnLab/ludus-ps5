@@ -148,3 +148,13 @@ def test_sweep_stops_on_repeated_key_or_no_effect():
     out = sweep(lambda: j[0], lambda: False, lambda: "solo", max_=10)
     assert out == [("solo", 0)]
     assert len(sweep(lambda: 0, lambda: True, iter(range(100)).__next__, max_=4)) == 4
+
+
+def test_un_parametro_con_parentesi_vale_alla_lettera():
+    nome = "Dan Heng (IL"
+    ps5 = FakePs5(items=("Missioni", nome))
+    route = {"id": "games/hsr/map/route/p", "kind": "route", "title": "Scegliere un personaggio",
+             "exec": [{"focus": "<chi>", "via": "DN", "max": 3}]}
+    res = walk(ps5, route, Eyes(ps5), {"chi": nome}, pause=lambda s: None)
+    assert res.ok, res.stop
+    assert ps5.cursor == 1

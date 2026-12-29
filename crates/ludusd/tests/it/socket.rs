@@ -270,3 +270,21 @@ fn purchase_guard_reads_ocr_of_current_screen_only() {
     assert!(!reply.ok && reply.error.unwrap().contains("pagamento"));
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn a_second_subscribe_does_not_double_the_events() {
+    let path = sock("iscritto-due-volte");
+    let daemon = Daemon::new();
+    let listener = bind(&path).unwrap();
+    let server = Arc::clone(&daemon);
+    thread::spawn(move || run(server, listener));
+
+    let mut client = Client::connect(&path).unwrap();
+    assert!(client.call(Command::Subscribe).unwrap().ok);
+    assert!(client.call(Command::Subscribe).unwrap().ok);
+    daemon.emit(EventKind::Stream { state: StreamState::Up }, false);
+    daemon.emit(EventKind::Stream { state: StreamState::Down }, false);
+    assert_eq!(next_event(&mut client), EventKind::Stream { state: StreamState::Up });
+    assert_eq!(next_event(&mut client), EventKind::Stream { state: StreamState::Down });
+    let _ = std::fs::remove_file(&path);
+}

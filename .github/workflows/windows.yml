@@ -1,0 +1,32 @@
+name: Test Windows
+
+# Test del workspace Rust su Windows vero (docs/WINDOWS.md). Solo a mano: in un repo privato i minuti
+# Windows valgono il doppio e la quota è condivisa con gli altri progetti.
+#   gh workflow run windows.yml --ref <ramo>
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # Le fixture si confrontano byte a byte: niente conversione dei fine riga.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo test --workspace --no-fail-fast 2>&1 | tee test.log
+        shell: bash
+      - name: Riepilogo
+        if: always()
+        shell: bash
+        run: |
+          awk '/^test result:/ {p+=$4; f+=$6; i+=$8} END {print "Test su Windows: " p " superati, " f " falliti, " i " ignorati"}' test.log | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: cargo run -q -p ludusd --bin ludus -- version

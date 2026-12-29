@@ -111,6 +111,8 @@ fn run_once(shared: &Shared, command: &[String], on_chunk: &dyn Fn(Instant, &[i1
 mod tests {
     #[cfg(unix)]
     use super::*;
+    #[cfg(unix)]
+    use std::sync::mpsc::{channel, Receiver};
 
     #[cfg(unix)] // la sorgente finta è `sh`
     #[test]
@@ -118,18 +120,69 @@ mod tests {
         // 2,5 blocchi di campioni 0,1,2,…: arrivano 2 blocchi interi, il mezzo finale si scarta.
         let n = CHUNK_FRAMES * CHANNELS as usize;
         let bytes: Vec<String> = (0..n * 5 / 2).map(|i| format!("\\{:03o}\\{:03o}", i & 0xff, (i >> 8) & 0xff)).collect();
-        let script = format!("printf '{}'; exec sleep 5", bytes.concat());
-        let got = Arc::new(Mutex::new(Vec::new()));
-        let g = Arc::clone(&got);
-        let source = AudioSource::start(vec!["sh".into(), "-c".into(), script], move |_, pcm| g.lock().unwrap().extend_from_slice(pcm));
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while source.chunks() < 2 {
-            assert!(Instant::now() < deadline, "blocchi non arrivati");
-            thread::sleep(Duration::from_millis(10));
-        }
-        thread::sleep(Duration::from_millis(100));
+        let script = format!("printf '{}'", bytes.concat());
+        let got = Mutex::new(Vec::new());
+        let shared = Shared { chunks: AtomicU64::new(0), stop: AtomicBool::new(false), child: Mutex::new(None) };
+        // Un giro solo, in questo thread: ritorna quando il processo ha chiuso il flusso, coda compresa.
+        let end = run_once(&shared, &["sh".into(), "-c".into(), script], &|_, pcm| got.lock().unwrap().extend_from_slice(pcm));
+        assert_eq!(end.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        shared.child.lock().unwrap().take().unwrap().wait().unwrap();
+        assert_eq!(shared.chunks.load(Ordering::Relaxed), 2);
         let got = got.lock().unwrap();
         assert_eq!(got.len(), 2 * n);
         assert!(got.iter().enumerate().all(|(i, &s)| s == i as i16));
+    }
+
+    /// Limite di sicurezza: oltre questo la prova fallisce invece di restare appesa.
+    #[cfg(unix)]
+    const STUCK: Duration = Duration::from_secs(30);
+
+    /// Sorgente finta che scrive un blocco di silenzio e poi esegue `then`; per ogni blocco consegnato manda la sua
+    /// lunghezza e se la callback gira in un thread diverso da quello della prova.
+    #[cfg(unix)]
+    fn started(then: &str) -> (AudioSource, Receiver<(usize, bool)>) {
+        let script = format!("head -c {} /dev/zero; {then}", CHUNK_FRAMES * CHANNELS as usize * 2);
+        let (tx, rx) = channel();
+        let caller = thread::current().id();
+        let source = AudioSource::start(vec!["sh".into(), "-c".into(), script], move |_, pcm| {
+            let _ = tx.send((pcm.len(), thread::current().id() != caller));
+        });
+        (source, rx)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn start_reads_in_its_own_thread_and_restarts_a_dead_source() {
+        let (source, rx) = started("exit 0");
+        // Il secondo blocco può arrivare solo da un processo rilanciato.
+        for _ in 0..2 {
+            // ermetico: il tempo limita solo quanto si aspetta
+            let got = rx.recv_timeout(STUCK).expect("blocco non consegnato");
+            assert_eq!(got, (CHUNK_FRAMES * CHANNELS as usize, true));
+        }
+        assert!(source.chunks() >= 2);
+        stop(source);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drop_stops_a_source_that_is_still_alive() {
+        let (source, rx) = started("exec sleep 600");
+        // ermetico: il tempo limita solo quanto si aspetta
+        rx.recv_timeout(STUCK).expect("blocco non consegnato");
+        assert_eq!(source.chunks(), 1);
+        stop(source);
+    }
+
+    /// Ferma la sorgente con un limite: un `drop` appeso fa fallire la prova.
+    #[cfg(unix)]
+    fn stop(source: AudioSource) {
+        let (done, dropped) = channel();
+        thread::spawn(move || {
+            drop(source);
+            let _ = done.send(());
+        });
+        // ermetico: il tempo limita solo quanto si aspetta
+        dropped.recv_timeout(STUCK).expect("drop della sorgente appeso");
     }
 }

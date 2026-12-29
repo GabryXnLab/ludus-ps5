@@ -1296,6 +1296,8 @@ class Agent:
         scope = header["id"].rsplit("/map/", 1)[0]
         ids = []
         for name, lines in reads.items():
+            if not "".join(lines).strip():
+                continue  # pagina non letta: un fact senza valore non si scrive
             fid = f"{scope}/map/fact/build_{route_slug('_'.join(x for x in (tag, name) if x))}"
             self.map.write({"id": fid, "kind": "fact", "title": f"Letto da {header['id'].rsplit('/', 1)[1]}: {name}",
                             "value": "\n".join(lines), "read_at": datetime.now(UTC).isoformat(timespec="seconds")},

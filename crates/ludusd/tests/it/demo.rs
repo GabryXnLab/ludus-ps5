@@ -134,6 +134,31 @@ fn demo_command_creates_session_and_refuses_act() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// Ambito e nome diventano cartelle: fuori dal pattern di command.schema.json uscirebbero dalla radice delle demo,
+/// dove poi la rotazione cancella le sessioni più vecchie.
+#[test]
+fn demo_names_cannot_leave_the_demo_dir() {
+    let root = tmp("fuga");
+    let _ = std::fs::remove_dir_all(&root);
+    let base = root.join("demos");
+    let daemon = Daemon::new();
+    daemon.set_demo_dir(base.clone());
+    let path = tmp("fuga.sock");
+    let listener = bind(&path).unwrap();
+    thread::spawn({
+        let d = Arc::clone(&daemon);
+        move || run(d, listener)
+    });
+    let mut client = Client::connect(&path).unwrap();
+    let absolute = root.join("assoluto").display().to_string();
+    for (scope, name) in [("../fuori", "x"), (absolute.as_str(), "x"), ("games/..", "x"), ("games", "../../x"), ("", "x"), ("games", "")] {
+        let reply = client.call(Command::Demo { scope: scope.into(), name: name.into() }).unwrap();
+        let _ = client.call(Command::DemoStop);
+        assert!(!reply.ok, "demo {scope:?} {name:?} accettata");
+    }
+    assert!(!root.exists(), "niente si crea per un nome rifiutato");
+}
+
 /// Senza frame (percezione spenta, o prima del primo) l'effetto non arriva mai: i passi restano comunque.
 #[test]
 fn steps_without_frames_are_all_written() {

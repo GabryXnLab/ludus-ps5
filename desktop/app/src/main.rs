@@ -1,0 +1,109 @@
+//! `ludus-desktop [--demo] [--light] [--window]`: la finestra di Ludus sopra il gioco.
+//!
+//! `--window` apre una finestra normale (catture, X11). Le stesse scelte da ambiente, per `scatta.sh` di Kosmos:
+//! `LUDUS_DESKTOP_DEMO=1`, `KOSMOS_LIGHT=1`, `LUDUS_DESKTOP_WINDOW=icon|compact|open`, `LUDUS_DESKTOP_TAB=n`,
+//! `LUDUS_DESKTOP_ROLE=<id>`.
+
+mod display;
+mod shell;
+mod views;
+
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use gpui_kit::{AppContext as _, WindowBounds, WindowOptions, point, px, size};
+use kosmos::presets;
+use kosmos_shell::{Edge, Expanding, Form};
+use ludus_panel::command::Live;
+use ludus_panel::demo::DemoExecutor;
+use ludus_panel::place;
+use ludus_panel::{Executor, Loaded, Ludusd, Paths};
+use shell::Shell;
+
+const ICON: f32 = 40.;
+
+/// La finestra com'era l'ultima volta.
+fn remembered(paths: &Paths) -> Expanding {
+    let shape = Expanding::new((Edge::Top, Edge::Right), px(12.), size(px(480.), px(76.)), size(px(480.), px(940.))).icon(px(ICON));
+    let place = match paths.load_place() {
+        Loaded::Ready(place) => place,
+        Loaded::Missing => return shape,
+        Loaded::Failed(error) => {
+            eprintln!("posizione della finestra non letta: {error}");
+            return shape;
+        }
+    };
+    let shape = match place.icon {
+        Some((x, y)) => shape.at(point(px(x), px(y))),
+        None => shape,
+    };
+    shape.starting(match place.form {
+        place::Form::Icon => Form::Icon,
+        place::Form::Compact => Form::Compact,
+        place::Form::Expanded => Form::Expanded,
+    })
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(unknown) = args.iter().find(|a| !["--demo", "--light", "--window"].contains(&a.as_str())) {
+        eprintln!("opzione sconosciuta: {unknown}\nuso: ludus-desktop [--demo] [--light] [--window]");
+        return ExitCode::from(2);
+    }
+    let on = |flag: &str, var: &str| args.iter().any(|a| a == flag) || std::env::var_os(var).is_some();
+    let (demo, light) = (on("--demo", "LUDUS_DESKTOP_DEMO"), on("--light", "KOSMOS_LIGHT"));
+    let window = std::env::var("LUDUS_DESKTOP_WINDOW").ok().or_else(|| on("--window", "LUDUS_DESKTOP_WINDOW").then(|| "open".into()));
+
+    if let Some(why) = display::missing(|name| std::env::var_os(name)) {
+        eprintln!("finestra non aperta: {why}");
+        return ExitCode::FAILURE;
+    }
+
+    let here = std::env::current_exe().unwrap_or_default();
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut paths = Paths::from_env(&cwd);
+    if !paths.games.is_dir() {
+        paths = Paths::from_env(&here);
+    }
+    let executor: Arc<dyn Executor> =
+        if demo { Arc::new(DemoExecutor::default()) } else { Arc::new(Live { ludusd: Ludusd { socket: ludus_proto::socket_path() } }) };
+
+    gpui_kit::platform::application().with_assets(kosmos::AllAssets).run(move |cx| {
+        gpui_kit::init(cx);
+        kosmos::register_fonts(cx);
+        kosmos::install(presets::athena(), !light, cx);
+        let opened = match window {
+            Some(form) => {
+                let (form, size) = match form.as_str() {
+                    "icon" => (Form::Icon, size(px(ICON), px(ICON))),
+                    "compact" => (Form::Compact, size(px(480.), px(76.))),
+                    _ => (Form::Expanded, size(px(480.), px(940.))),
+                };
+                let options = WindowOptions {
+                    window_bounds: Some(WindowBounds::centered(None, kosmos::window_size(size), cx)),
+                    ..Default::default()
+                };
+                cx.open_window(options, move |_, cx| cx.new(|cx| Shell::new(paths, executor, demo, None, form, cx)))
+            }
+            None => {
+                let shape = remembered(&paths);
+                let (surface, form) = (shape.surface("ludus"), shape.form());
+                match surface.open(cx, move |_, cx| cx.new(|cx| Shell::new(paths, executor, demo, Some(shape), form, cx))) {
+                    Ok(task) => task,
+                    Err(error) => {
+                        eprintln!("finestra non aperta: {error}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+        };
+        cx.spawn(async move |_| {
+            if let Err(error) = opened.await {
+                eprintln!("finestra non aperta: {error:#}\n(serve un compositore Wayland con wlr-layer-shell; altrove: --window)");
+                std::process::exit(1);
+            }
+        })
+        .detach();
+    });
+    ExitCode::SUCCESS
+}
