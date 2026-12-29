@@ -1,0 +1,30 @@
+# Workspace a parte: Kosmos è un repo privato e pesante, e il workspace principale deve compilare senza.
+[workspace]
+resolver = "3"
+members = ["panel", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ludus-gear = { path = "../crates/ludus-gear" }
+ludus-proto = { path = "../crates/ludus-proto" }
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = 0
+
+# Simulazioni da migliaia di prove per pezzo.
+[profile.dev.package.ludus-gear]
+opt-level = 2
+
+# La copia corretta da Kosmos (patches/README.md): sposta l'icona, che GPUI pubblicato non sa fare. Stesso rev di kosmos.
+[patch.crates-io]
+gpui_platform_linux = { git = "https://github.com/GabryXnLab/kosmos", rev = "01d636c23d596d96b51fb1e927ab8d862678d7e4" }

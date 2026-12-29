@@ -159,3 +159,15 @@ def test_assist_rule_presses_only_buttons_and_triggers_within_a_second(ws):
             ws.draft("trigger", "games/zzz/triggers/bad", _assist(do))
     with pytest.raises(RegistryError):
         ws.draft("trigger", "games/zzz/triggers/bad", {**_assist("R1"), "owner": "agent", "ttl_s": 60})
+
+
+def test_un_file_orfano_non_blocca_l_id(tmp_path):
+    # Processo morto (o disco pieno) fra la scrittura del file e la riga del registro.
+    ws = Workspace(tmp_path)
+    ws.init()
+    orphan = tmp_path / "ps5/macros/apri.v1.lan"
+    orphan.write_text("UP\n")
+    rec = ws.draft("macro", "ps5/macros/apri", "DN")
+    assert rec["version"] == 2 and "supersedes" not in rec
+    assert orphan.read_text() == "UP\n", "l'orfano non si sovrascrive"
+    assert ws.read_body(rec) == "DN\n"

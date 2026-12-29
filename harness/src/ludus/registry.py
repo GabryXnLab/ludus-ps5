@@ -182,10 +182,11 @@ class Workspace:
 
         versions = [v for (i, v) in self._read() if i == id]
         version = max(versions, default=0) + 1
+        # Un file senza record (processo morto fra scrittura e registro) non si sovrascrive: si salta il numero.
+        while (self.root / f"{id}.v{version}{_KINDS[kind]}").exists():
+            version += 1
         rel = f"{id}.v{version}{_KINDS[kind]}"
         path = self.root / rel
-        if path.exists():
-            raise RegistryError(f"{rel} esiste già: non si sovrascrive")
         self.init()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text if text.endswith("\n") else text + "\n")
@@ -193,7 +194,7 @@ class Workspace:
             "id": id, "kind": kind, "version": version, "author": author, "state": "draft",
             "path": rel, "created": _now(),
         }
-        if version > 1:
+        if versions:
             rec["supersedes"] = max(versions)
         return self._append(rec)
 

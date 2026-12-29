@@ -886,6 +886,9 @@ impl Daemon {
             Command::ReflexEnable { rule } => self.reflex_set(request.id, &rule, true),
             Command::ReflexDisable { rule } => self.reflex_set(request.id, &rule, false),
             Command::Demo { scope, name } => {
+                if !(scope.split('/').all(is_demo_part) && is_demo_part(&name)) {
+                    return Reply::err(request.id, format!("demo: ambito «{scope}» o nome «{name}» non validi (minuscole, cifre, «_ . -»)"));
+                }
                 let r = self.owner.lock().unwrap().demo_start(scope.clone(), name.clone());
                 if let Err(e) = r {
                     return Reply::err(request.id, e);
@@ -1026,13 +1029,19 @@ impl Daemon {
 
     fn serve_client(self: Arc<Self>, stream: UnixStream) -> io::Result<()> {
         let writer = Arc::new(Mutex::new(stream.try_clone()?));
+        // Un'iscrizione per connessione: con due ogni evento arriverebbe doppio.
+        let mut subscribed = false;
         for line in BufReader::new(stream).lines() {
             let line = line?;
             if line.trim().is_empty() {
                 continue;
             }
             let reply = match serde_json::from_str::<Request>(&line) {
-                Ok(request) => self.handle(request, &writer),
+                Ok(request) if subscribed && matches!(request.cmd, Command::Subscribe) => Reply::ok(request.id),
+                Ok(request) => {
+                    subscribed |= matches!(request.cmd, Command::Subscribe);
+                    self.handle(request, &writer)
+                }
                 // L'id si recupera se c'è, così il client abbina comunque l'errore alla richiesta.
                 Err(e) => {
                     let id = serde_json::from_str::<serde_json::Value>(&line)
@@ -1248,6 +1257,12 @@ fn run_quiet(cmd: &[String], limit: Duration) -> bool {
             Ok(None) => thread::sleep(Duration::from_millis(20)),
         }
     }
+}
+
+/// Un pezzo di ambito o il nome di una demo, come i pattern di `command.schema.json`: diventano cartelle.
+fn is_demo_part(s: &str) -> bool {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    s.starts_with(plain) && s.chars().all(|c| plain(c) || "_.-".contains(c))
 }
 
 /// `LUDUS_DEMO_DIR` (predefinito `~/.local/share/ludus/demos`)/<scope>/<nome>-<secondi unix>.

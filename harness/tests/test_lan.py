@@ -62,3 +62,11 @@ def test_edge_values():
     assert parse("L 359.9 0 1")["motion"]["angle"] == 359.9
     assert parse("[ +0 X ]")["tracks"][0]["at_ms"] == 0
     assert parse("X\r\nO")["steps"][1]["button"] == "O"
+
+
+def test_parentesi_annidate_a_fondo_sono_un_errore_non_una_ricorsione():
+    nested = lambda n: "[" * n + "X" + "]" * n
+    parse(nested(64))
+    for n in (65, 100_000):
+        with pytest.raises(LanError, match="annidat"):
+            parse(nested(n))

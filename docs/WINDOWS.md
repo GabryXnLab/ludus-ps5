@@ -3,6 +3,10 @@
 Stato al 2026-12-23. **Nessuna prova è stata fatta su Windows vero**: «compila» è `cargo clippy` per
 `x86_64-pc-windows-gnu`; «wine» è il test eseguito con wine 9.0 su Linux, che non è Windows.
 
+## Prova su Windows vero (2026-12-23)
+
+Commit 8676917: 166 test verdi su il PC Windows di prova. Ciò che non è elencato in [`tests/windows-2026-12-23.md`](tests/windows-2026-12-23.md) come verde resta non provato; dove dice diversamente il resto di questa pagina, vale il rapporto.
+
 ## Cosa vale dove
 
 | Parte | Windows | Nota |

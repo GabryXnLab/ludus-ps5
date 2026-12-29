@@ -9,15 +9,14 @@ use ludus_sense::cascade::{ink_distance, ink_hash, ps5_settings_titles, Cascade,
 use ludus_sense::screens::{screen_id, Library, ScreenChange, DEFAULT_ROIS, DEFAULT_THRESHOLD};
 
 use crate::synthetic::{self, invert};
+use crate::STUCK;
 
 struct GatedOcr {
-    started: Sender<()>,
     reply: Receiver<&'static str>,
 }
 
 impl OcrEngine for GatedOcr {
     fn read(&mut self, _: &GrayImage) -> Vec<String> {
-        let _ = self.started.send(());
         match self.reply.recv() {
             Ok("") | Err(_) => vec![],
             Ok(t) => vec![t.to_string()],
@@ -28,7 +27,6 @@ impl OcrEngine for GatedOcr {
 struct Rig {
     // Prima di `cascade`: alla distruzione il canale delle risposte si chiude e il thread dell'OCR esce.
     reply: Sender<&'static str>,
-    started: Receiver<()>,
     cascade: Cascade,
     /// Schermate uscite dalla cascata.
     screens: Vec<String>,
@@ -42,12 +40,11 @@ impl Rig {
         for (c, im) in synthetic::samples() {
             lib.add(&screen_id(&c), &im);
         }
-        let (started_tx, started) = channel();
         let (reply, reply_rx) = channel();
         let (roi, rule) = ps5_settings_titles();
-        let ocr = GatedOcr { started: started_tx, reply: reply_rx };
+        let ocr = GatedOcr { reply: reply_rx };
         let cascade = Cascade::new(lib, vec![]).with_ocr(ocr, vec![roi]).with_titles(rule);
-        Self { reply, started, cascade, screens: Vec::new(), answers: 0 }
+        Self { reply, cascade, screens: Vec::new(), answers: 0 }
     }
 
     fn push(&mut self, frame: &GrayImage) -> Perception {
@@ -66,36 +63,30 @@ impl Rig {
         }
     }
 
-    /// `true` se il motore ha preso una richiesta di lettura entro `ms`.
-    fn took(&self, ms: u64) -> bool {
-        // ermetico: attesa del thread dell'OCR; il tempo limita solo quanto si aspetta
-        self.started.recv_timeout(Duration::from_millis(ms)).is_ok()
+    /// `true` se la cascata ha una lettura in volo (l'OCR finto risponde solo quando lo decide la prova).
+    fn reading(&self) -> bool {
+        self.cascade.ocr_pending() > 0
     }
 
-    /// Frame alternati finché il motore riceve una richiesta.
+    /// Frame alternati finché la cascata chiede una lettura.
     fn until_read(&mut self, a: &GrayImage, b: &GrayImage) {
         for i in 0..25 {
             self.push(if i % 2 == 0 { a } else { b });
-            if self.took(20) {
+            if self.reading() {
                 return;
             }
         }
         panic!("nessuna lettura chiesta; schermate {:?}", self.screens);
     }
 
-    /// Risponde alla lettura in volo e spinge frame finché la risposta esce dalla cascata.
-    fn answer(&mut self, text: &'static str, a: &GrayImage, b: &GrayImage) {
+    /// Risponde all'unica lettura in volo: la risposta esce dalla cascata alla push seguente, sul frame `a`.
+    fn answer(&mut self, text: &'static str, a: &GrayImage) {
+        assert_eq!(self.cascade.ocr_pending(), 1, "letture in volo");
         self.reply.send(text).unwrap();
+        self.cascade.wait_ocr(STUCK);
         let before = self.answers;
-        for i in 0..400 {
-            // ermetico: lascia girare il thread dell'OCR fra una push e l'altra
-            std::thread::sleep(Duration::from_millis(if i == 0 { 50 } else { 5 }));
-            self.push(if i % 2 == 0 { a } else { b });
-            if self.answers > before {
-                return;
-            }
-        }
-        panic!("risposta mai arrivata");
+        self.push(a);
+        assert!(self.answers > before, "risposta mai arrivata");
     }
 }
 
@@ -129,11 +120,11 @@ fn striscia_entro_tre_bit_conta_come_la_stessa() {
     let home = page("home");
     let mut r = Rig::new();
     r.until_read(&home, &moved(&home));
-    r.answer("19:20", &home, &moved(&home));
+    r.answer("19:20", &home);
     let before = r.answers;
     let same = specks(&home, 3);
     r.run(&same, &moved(&same), 60);
-    assert!(!r.took(200), "3 bit: rumore dello stream, niente rilettura");
+    assert!(!r.reading(), "3 bit: rumore dello stream, niente rilettura");
     assert_eq!(r.answers, before, "3 bit: nemmeno dalla cache");
     let changed = specks(&home, 4);
     r.until_read(&changed, &moved(&changed));
@@ -144,11 +135,11 @@ fn pagina_nuova_con_la_stessa_striscia_si_rilegge_mentre_lo_schermo_si_muove() {
     let (audio, system) = (page("impostazioni_audio"), page("impostazioni_sistema"));
     let mut r = Rig::new();
     r.until_read(&audio, &moved(&audio));
-    r.answer("Audio", &audio, &moved(&audio));
+    r.answer("Audio", &audio);
     assert_eq!(r.screens, ["ps5.impostazioni_audio"]);
     // Il dHash dirà «sistema», il titolo «Accessori»: senza rilettura uscirebbe il dHash a scadenza.
     r.until_read(&system, &moved(&system));
-    r.answer("Accessori", &system, &moved(&system));
+    r.answer("Accessori", &system);
     assert_eq!(r.screens, ["ps5.impostazioni_audio", "ps5.impostazioni_accessori"]);
 }
 
@@ -157,14 +148,14 @@ fn a_schermo_fermo_il_titolo_non_si_rilegge_a_intervalli() {
     let home = page("home");
     let mut r = Rig::new();
     r.run(&home, &home, 8);
-    assert!(r.took(2000), "lettura all'assestamento");
-    r.answer("19:20", &home, &home);
+    assert!(r.reading(), "lettura all'assestamento");
+    r.answer("19:20", &home);
     let before = r.answers;
     let touched = specks(&home, 4);
     for i in 0..60 {
         assert!(!r.push(&touched).changed, "frame {i}: premessa, lo schermo resta fermo");
     }
-    assert!(!r.took(200));
+    assert!(!r.reading());
     assert_eq!(r.answers, before);
 }
 
@@ -176,11 +167,11 @@ fn una_sola_lettura_in_volo_e_la_seguente_parte_alla_risposta() {
     r.until_read(&audio, &moved(&audio));
     // Lo schermo si ferma con la lettura ancora in volo.
     r.run(&audio, &audio, 20);
-    r.answer("Audio", &audio, &audio);
-    assert!(!r.took(200), "era in coda una seconda lettura mentre la prima era in volo");
+    r.answer("Audio", &audio);
+    assert!(!r.reading(), "era in coda una seconda lettura mentre la prima era in volo");
     r.push(&audio);
-    assert!(r.took(2000), "lo schermo fermo va riletto appena torna la risposta");
-    r.answer("Accessori", &audio, &audio);
+    assert!(r.reading(), "lo schermo fermo va riletto appena torna la risposta");
+    r.answer("Accessori", &audio);
     assert_eq!(r.screens.last().map(String::as_str), Some("ps5.impostazioni_accessori"), "{:?}", r.screens);
 }
 
@@ -191,10 +182,10 @@ fn risposta_chiesta_prima_del_cambio_scartata() {
     r.until_read(&audio, &moved(&audio));
     // La pagina cambia con la lettura di «audio» ancora in volo.
     r.run(&system, &moved(&system), 6);
-    r.answer("Rete", &system, &moved(&system));
+    r.answer("Rete", &system);
     assert!(r.screens.is_empty(), "il titolo di prima del cambio è passato: {:?}", r.screens);
     r.until_read(&system, &moved(&system));
-    r.answer("Accessori", &system, &moved(&system));
+    r.answer("Accessori", &system);
     assert_eq!(r.screens, ["ps5.impostazioni_accessori"]);
 }
 
@@ -205,13 +196,13 @@ fn lettura_vuota_del_titolo_fuori_famiglia_non_resta_in_cache() {
     for empty in ["", " "] {
         let mut r = Rig::new();
         r.run(&video, &video, 8);
-        assert!(r.took(2000));
-        r.answer(empty, &video, &video);
+        assert!(r.reading());
+        r.answer(empty, &video);
         // Un movimento e di nuovo lo stesso ritaglio: va richiesto al motore, non ripreso dalla cache.
         r.push(&moved(&video));
         r.run(&video, &video, 8);
-        assert!(r.took(2000), "{empty:?}: lettura vuota ripresa dalla cache");
-        r.answer("PlayStation Store", &video, &video);
+        assert!(r.reading(), "{empty:?}: lettura vuota ripresa dalla cache");
+        r.answer("PlayStation Store", &video);
         assert_eq!(r.screens, ["ps5.app_tv_video", "ps5.store"], "{empty:?}");
     }
 }
@@ -221,22 +212,22 @@ fn su_pagina_ferma_tre_riletture_e_si_ricomincia_al_cambio() {
     let (audio, system) = (page("impostazioni_audio"), page("impostazioni_sistema"));
     let mut r = Rig::new();
     r.run(&audio, &audio, 8);
-    assert!(r.took(2000), "lettura all'assestamento");
-    r.answer("", &audio, &audio);
+    assert!(r.reading(), "lettura all'assestamento");
+    r.answer("", &audio);
     for _ in 0..3 {
         r.until_read(&audio, &audio);
-        r.answer("", &audio, &audio);
+        r.answer("", &audio);
     }
     r.run(&audio, &audio, 60);
-    assert!(!r.took(200), "più di tre riletture sulla stessa pagina ferma");
+    assert!(!r.reading(), "più di tre riletture sulla stessa pagina ferma");
     // Pagina nuova: le riletture ripartono.
     r.run(&system, &system, 8);
-    assert!(r.took(2000), "lettura all'assestamento della pagina nuova");
-    r.answer("", &system, &system);
+    assert!(r.reading(), "lettura all'assestamento della pagina nuova");
+    r.answer("", &system);
     // Senza l'azzeramento ne resterebbero al più due (assestamento e richiesta in sospeso): ne servono quattro.
     for text in ["", "", "Accessori"] {
         r.until_read(&system, &system);
-        r.answer(text, &system, &system);
+        r.answer(text, &system);
     }
     assert_eq!(r.screens.last().map(String::as_str), Some("ps5.impostazioni_accessori"), "{:?}", r.screens);
 }
@@ -248,13 +239,12 @@ fn titolo_riletto_a_pagina_ferma_non_invecchia_le_altre_letture() {
     let audio = page("impostazioni_audio");
     let mut r = Rig::new();
     r.run(&audio, &audio, 8);
-    assert!(r.took(2000), "lettura all'assestamento");
-    r.answer("", &audio, &audio);
+    assert!(r.reading(), "lettura all'assestamento");
+    r.answer("", &audio);
     r.until_read(&audio, &audio);
     r.reply.send("Accessori").unwrap();
+    r.cascade.wait_ocr(STUCK);
     for _ in 0..400 {
-        // ermetico: lascia girare il thread dell'OCR fra una push e l'altra
-        std::thread::sleep(Duration::from_millis(5));
         let p = r.push(&audio);
         if let Some(ScreenChange::Changed { screen, .. }) = &p.screen {
             assert_eq!(screen, "ps5.impostazioni_accessori");
@@ -263,4 +253,13 @@ fn titolo_riletto_a_pagina_ferma_non_invecchia_le_altre_letture() {
         }
     }
     panic!("titolo mai emesso: {:?}", r.screens);
+}
+
+#[test]
+#[should_panic(expected = "lettura senza risposta")]
+fn una_lettura_senza_risposta_fa_fallire_invece_di_appendere() {
+    let home = page("home");
+    let mut r = Rig::new();
+    r.until_read(&home, &moved(&home));
+    r.cascade.wait_ocr(Duration::from_millis(50));
 }

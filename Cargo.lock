@@ -1142,6 +1142,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ludus-gear"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ludus-life"
 version = "0.1.0"
 dependencies = [

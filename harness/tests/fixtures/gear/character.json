@@ -1,0 +1,22 @@
+{
+ "Id": 1, "Name": {"Content": "Prova"}, "ElementId": 2, "LevelConsumeId": 7,
+ "Tags": [{"TagName": "Main Damage Dealer"}],
+ "Breaches": [
+  {"BreachLevel": 1, "MaxLevel": 4, "BreachConsume": [{"Key": 50, "Value": 4}, {"Key": 2, "Value": 100}]},
+  {"BreachLevel": 0, "MaxLevel": 2, "BreachConsume": []},
+  {"BreachLevel": 2, "MaxLevel": 5, "BreachConsume": [{"Key": 50, "Value": 8}, {"Key": 2, "Value": 300}]}
+ ],
+ "Skills": [
+  {"SkillType": "Normal Attack",
+   "Consumes": [{"SkillId": 3, "Consume": [{"Key": 50, "Value": 3}]}, {"SkillId": 1, "Consume": []}, {"SkillId": 2, "Consume": [{"Key": 2, "Value": 15}]}],
+   "DamageList": [
+    {"Type": "Basic Attack", "DmgType": "Damage", "PropertyName": "ATK", "RateLv": ["1%", "30%"]},
+    {"Type": "Resonance Skill", "DmgType": "Damage", "PropertyName": "ATK", "RateLv": ["1%", "50%"]},
+    {"Type": "Intro Skill", "DmgType": "Damage", "PropertyName": "ATK", "RateLv": ["1%", "20%"]},
+    {"Type": "Basic Attack", "DmgType": "Heal", "PropertyName": "HP", "RateLv": ["9%"]}
+   ]},
+  {"SkillType": "Inherent Skill", "Consumes": [{"SkillId": 1, "Consume": [{"Key": 2, "Value": 10}]}]},
+  {"SkillType": "Outro Skill", "Consumes": [{"SkillId": 1, "Consume": []}]}
+ ],
+ "SkillTree": [{"Consume": [{"Key": 50, "Value": 1}]}]
+}

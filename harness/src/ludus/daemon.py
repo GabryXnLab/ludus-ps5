@@ -63,6 +63,9 @@ class Daemon:
 
     def request(self, cmd: str, **fields) -> dict:
         """Manda un comando e attende la sua risposta; `DaemonError` se ok=false."""
+        if "path" in fields:
+            # Il file lo scrive ludusd: un percorso relativo andrebbe letto rispetto alla sua cartella.
+            fields["path"] = os.path.abspath(fields["path"])
         rid = next(self._ids)
         waiter: queue.Queue = queue.Queue(1)
         with self._lock:

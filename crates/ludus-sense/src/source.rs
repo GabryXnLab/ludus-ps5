@@ -113,6 +113,61 @@ struct Shared {
     /// Ultimo frame non ancora consegnato a `on_frame`: se l'elaborazione è indietro viene sostituito.
     slot: Mutex<Option<Frame>>,
     slot_cv: Condvar,
+    #[cfg(test)]
+    hooks: StopHooks,
+}
+
+/// Punti di sincronizzazione del test sulla chiusura: fermano il worker fra il controllo di `stop` e l'attesa,
+/// finestra che altrimenti non si riproduce a comando.
+#[cfg(test)]
+#[derive(Default)]
+struct StopHooks {
+    before_wait: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    stop_signalled: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+}
+
+#[cfg(test)]
+impl StopHooks {
+    fn before_wait(&self) {
+        let hook = self.before_wait.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    fn stop_signalled(&self) {
+        if let Some(tx) = self.stop_signalled.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+impl Shared {
+    /// Dopo `stop` e prima del `notify_all`: il worker controlla `stop` col lock di `slot` in mano e lo lascia solo
+    /// entrando in attesa, quindi preso e lasciato il lock o ha visto lo stop o il notify lo sveglia. Senza, il notify
+    /// può cadere fra controllo e attesa, andare perso e lasciare appeso il `join`.
+    fn wait_for_worker_check(&self) {
+        #[cfg(test)]
+        if self.slot.try_lock().is_err() {
+            self.hooks.stop_signalled(); // il test lascia proseguire il worker, che altrimenti terrebbe il lock
+        }
+        drop(self.slot.lock());
+    }
+}
+
+impl Shared {
+    fn new() -> Self {
+        Shared {
+            ring: Mutex::new(VecDeque::with_capacity(RING_LEN)),
+            count: AtomicU64::new(0),
+            stop: AtomicBool::new(false),
+            child: Mutex::new(None),
+            slot: Mutex::new(None),
+            slot_cv: Condvar::new(),
+            #[cfg(test)]
+            hooks: StopHooks::default(),
+        }
+    }
 }
 
 pub struct FrameSource {
@@ -133,14 +188,7 @@ impl FrameSource {
     /// Come `start`, con `on_read` chiamata dal thread di lettura a ogni frame ricevuto: deve essere
     /// istantanea, serve a sapere che la sorgente è viva anche se l'elaborazione è bloccata.
     pub fn start_tapped(cfg: SourceConfig, on_read: impl Fn() + Send + 'static, on_frame: impl Fn(&Frame) + Send + 'static) -> Self {
-        let shared = Arc::new(Shared {
-            ring: Mutex::new(VecDeque::with_capacity(RING_LEN)),
-            count: AtomicU64::new(0),
-            stop: AtomicBool::new(false),
-            child: Mutex::new(None),
-            slot: Mutex::new(None),
-            slot_cv: Condvar::new(),
-        });
+        let shared = Arc::new(Shared::new());
         let s = Arc::clone(&shared);
         let thread = thread::spawn(move || run(&s, &cfg, &on_read));
         let s = Arc::clone(&shared);
@@ -164,7 +212,10 @@ impl Drop for FrameSource {
         if let Some(child) = self.shared.child.lock().unwrap().as_mut() {
             let _ = child.kill();
         }
+        self.shared.wait_for_worker_check();
         self.shared.slot_cv.notify_all();
+        #[cfg(test)]
+        self.shared.hooks.stop_signalled();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -185,6 +236,8 @@ fn process(shared: &Shared, on_frame: &dyn Fn(&Frame)) {
                 if let Some(f) = slot.take() {
                     break f;
                 }
+                #[cfg(test)]
+                shared.hooks.before_wait();
                 slot = shared.slot_cv.wait(slot).unwrap();
             }
         };
@@ -242,6 +295,8 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::sync::atomic::AtomicUsize;
+    #[cfg(unix)]
+    use std::sync::mpsc::{channel, Receiver, Sender};
 
     #[cfg(unix)] // la sorgente finta è `sh`
     /// 4x2 pixel BGRx = 32 byte per frame: B=1 G=2 R=3.
@@ -276,39 +331,112 @@ mod tests {
         assert!(source.shared.ring.lock().unwrap().len() <= RING_LEN);
     }
 
+    /// Limite di sicurezza: oltre questo la prova fallisce invece di restare appesa.
+    #[cfg(unix)]
+    const STUCK: Duration = Duration::from_secs(30);
+
+    /// Sorgente con `on_frame` fermo finché la prova non lo libera, e lettore fermo sui frame 2 e `hold` finché
+    /// la prova non lo lascia passare. L'ordine dei due thread lo decidono i canali, non il tempo.
+    #[cfg(unix)]
+    struct Gated {
+        // Prima di `source`: alla distruzione i cancelli si chiudono e i due thread escono.
+        pass: Sender<()>,
+        release: Sender<()>,
+        /// Numero progressivo di ogni frame letto, mandato dal thread di lettura.
+        reads: Receiver<usize>,
+        /// `seq` di ogni frame consegnato a `on_frame`.
+        delivered: Receiver<u64>,
+        source: FrameSource,
+    }
+
+    #[cfg(unix)]
+    impl Gated {
+        fn start(frames: usize, hold: usize) -> Self {
+            let mut cfg = fake(frames);
+            cfg.command[2].push_str("; exec sleep 600"); // il processo resta vivo: nessun riavvio
+            let (pass, pass_rx) = channel::<()>();
+            let (release, release_rx) = channel::<()>();
+            let (reads_tx, reads) = channel();
+            let (delivered_tx, delivered) = channel();
+            let n = AtomicUsize::new(0);
+            let on_read = move || {
+                let n = n.fetch_add(1, Ordering::Relaxed) + 1;
+                let _ = reads_tx.send(n);
+                if n == 2 || n == hold {
+                    // ermetico: il tempo limita solo quanto si aspetta
+                    let _ = pass_rx.recv_timeout(STUCK);
+                }
+            };
+            let source = FrameSource::start_tapped(cfg, on_read, move |f| {
+                let _ = delivered_tx.send(f.seq);
+                let _ = release_rx.recv();
+            });
+            Gated { pass, release, reads, delivered, source }
+        }
+
+        fn read_up_to(&self, n: usize) {
+            // ermetico: il tempo limita solo quanto si aspetta
+            while self.reads.recv_timeout(STUCK).expect("letture non segnalate") < n {}
+        }
+
+        fn delivery(&self, within: Duration) -> u64 {
+            // ermetico: il tempo limita solo quanto si aspetta
+            self.delivered.recv_timeout(within).expect("on_frame non chiamato")
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn slow_consumer_gets_recent_frames_and_reading_keeps_pace() {
-        // 4x2 BGRx a raffica (200 frame/s): `on_frame` impiega 100 ms, 10 volte il passo di produzione.
-        let px = r"\001\002\003\000".repeat(8);
-        let script = format!("for i in $(seq 100); do printf '{px}'; sleep 0.005; done; sleep 5");
-        let cfg = SourceConfig { command: vec!["sh".into(), "-c".into(), script], width: 4, height: 2 };
-        let seen = Arc::new(Mutex::new(Vec::<(u64, Duration)>::new()));
-        let s = Arc::clone(&seen);
-        let source = FrameSource::start(cfg, move |f| {
-            s.lock().unwrap().push((f.seq, f.at.elapsed()));
-            thread::sleep(Duration::from_millis(100));
-        });
-        wait_for("lettura più lenta della produzione", || source.count() >= 100);
-        let t = Instant::now();
-        wait_for("ultimo frame non consegnato", || seen.lock().unwrap().last().is_some_and(|l| l.0 == 100));
-        let seen = seen.lock().unwrap();
-        assert!(seen.len() < 20, "frame elaborati {}: nessuno scarto", seen.len());
-        let late = seen.iter().map(|x| x.1).max().unwrap();
-        assert!(late < Duration::from_millis(400), "ritardo alla consegna {late:?}");
-        assert!(t.elapsed() < Duration::from_secs(1));
+        let g = Gated::start(101, 101);
+        assert_eq!(g.delivery(STUCK), 1);
+        // `on_frame` è fermo sul primo frame e la lettura arriva lo stesso in fondo. Il lettore è fermo sul 101,
+        // quindi l'ultimo frame già pronto per `on_frame` è il 100.
+        g.pass.send(()).unwrap();
+        g.read_up_to(101);
+        // Liberato, `on_frame` riceve il più recente: i frame 2..99 sono scartati, niente coda da smaltire.
+        g.release.send(()).unwrap();
+        assert_eq!(g.delivery(Duration::from_secs(1)), 100);
+        assert!(g.source.shared.ring.lock().unwrap().len() <= RING_LEN);
+        // Un frame che arriva quando `on_frame` ha finito viene consegnato subito.
+        g.release.send(()).unwrap();
+        g.pass.send(()).unwrap();
+        assert_eq!(g.delivery(Duration::from_secs(1)), 101);
     }
 
     #[cfg(unix)]
     #[test]
     fn reading_is_signalled_even_if_on_frame_is_blocked() {
-        let px = r"\001\002\003\000".repeat(8);
-        let script = format!("for i in $(seq 50); do printf '{px}'; sleep 0.01; done; sleep 5");
-        let cfg = SourceConfig { command: vec!["sh".into(), "-c".into(), script], width: 4, height: 2 };
-        let reads = Arc::new(AtomicUsize::new(0));
-        let r = Arc::clone(&reads);
-        let _source = FrameSource::start_tapped(cfg, move || { r.fetch_add(1, Ordering::Relaxed); }, |_| thread::sleep(Duration::from_secs(3)));
-        wait_for("letture non segnalate", || reads.load(Ordering::Relaxed) >= 50);
+        let g = Gated::start(50, 0);
+        g.delivery(STUCK); // da qui `on_frame` non ritorna più
+        g.pass.send(()).unwrap();
+        g.read_up_to(50);
+    }
+
+    #[test]
+    fn drop_returns_when_stop_lands_between_the_check_and_the_wait() {
+        // Comando vuoto: nessun processo e nessun frame, quindi nessun `notify_one` che risvegli il worker per caso.
+        let source = FrameSource::start(SourceConfig { command: Vec::new(), width: 4, height: 2 }, |_| {});
+        let (at_tx, at_window) = std::sync::mpsc::channel();
+        let (go, go_rx) = std::sync::mpsc::channel();
+        {
+            // Col lock in mano il worker è già in attesa (il notify lo sveglia) o non ha ancora controllato.
+            let _slot = source.shared.slot.lock().unwrap();
+            *source.shared.hooks.before_wait.lock().unwrap() = Some(Box::new(move || {
+                at_tx.send(()).unwrap();
+                go_rx.recv().unwrap();
+            }));
+            *source.shared.hooks.stop_signalled.lock().unwrap() = Some(go);
+            source.shared.slot_cv.notify_all();
+        }
+        at_window.recv().unwrap();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            drop(source);
+            done_tx.send(()).unwrap();
+        });
+        // ermetico: solo guardia contro il blocco; l'intreccio lo fissano i canali, non il tempo
+        done.recv_timeout(Duration::from_secs(20)).expect("drop appeso: il segnale di stop è andato perso");
     }
 
     #[test]
@@ -326,10 +454,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn partial_frame_is_dropped_not_delivered() {
+        // Un giro solo, in questo thread: il processo scrive 3 byte su 32 e finisce.
         let cfg = SourceConfig { command: vec!["sh".into(), "-c".into(), "printf 'abc'".into()], width: 4, height: 2 };
-        let source = FrameSource::start(cfg, |_| {});
-        thread::sleep(Duration::from_millis(200));
-        assert_eq!(source.count(), 0);
+        let shared = Shared::new();
+        let end = run_once(&shared, &cfg, &|| panic!("frame parziale segnalato"));
+        assert_eq!(end.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(shared.count.load(Ordering::Relaxed), 0);
+        assert!(shared.ring.lock().unwrap().is_empty());
+        assert!(shared.slot.lock().unwrap().is_none());
+        shared.child.lock().unwrap().take().unwrap().wait().unwrap();
     }
 
     #[cfg(unix)]

@@ -1,13 +1,16 @@
 //! Cascata percettiva sulle fixtures (F2.1).
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::Instant;
 
 use image::GrayImage;
-use ludus_sense::cascade::{match_template, Cascade, OcrEngine, OcrRoi, Template, OCR_AFTER, SETTLE_FRAMES};
+use ludus_sense::cascade::{match_template, Cascade, OcrEngine, OcrRoi, Perception, Template, OCR_AFTER, SETTLE_FRAMES};
 use ludus_sense::screens::{screen_id, Library, ScreenChange};
 
-use crate::support;
+use crate::{support, STUCK};
 use crate::synthetic::{self, invert};
 
 type Samples = [(String, GrayImage)];
@@ -124,11 +127,7 @@ fn ocr_asincrono_una_volta_per_schermata_stabile() {
     for _ in 0..=OCR_AFTER {
         got.extend(c.push(&frame).ocr);
     }
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while got.is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-        got.extend(c.push(&frame).ocr);
-    }
+    c.wait_ocr(STUCK);
     for _ in 0..20 {
         got.extend(c.push(&frame).ocr);
     }
@@ -224,7 +223,7 @@ fn check_animated_home(s: &Samples) {
         if let Some(ScreenChange::Changed { screen, .. }) = c.push(&anim[(i / 4) % anim.len()]).screen {
             got.push(screen);
         }
-        std::thread::sleep(Duration::from_millis(2));
+        c.wait_ocr(STUCK);
     }
     let first_home = got.iter().position(|s| s == "ps5.home").unwrap_or_else(|| panic!("mai ps5.home: {got:?}"));
     assert_eq!(got.len(), first_home + 1, "sfarfallio dopo la home: {got:?}");
@@ -255,7 +254,7 @@ fn check_animated_store(s: &Samples) {
         if let Some(ch) = c.push(if (i / 12) % 2 == 0 { &noise } else { store }).screen {
             got.push(ch);
         }
-        std::thread::sleep(Duration::from_millis(2));
+        c.wait_ocr(STUCK);
     }
     assert!(got.is_empty(), "{got:?}");
 }
@@ -267,14 +266,14 @@ impl OcrEngine for TitleOcr {
     }
 }
 
-/// Cambi usciti dalla cascata su `n` copie del frame, aspettando l'OCR asincrono.
+/// Cambi usciti dalla cascata su `n` copie del frame; ogni risposta dell'OCR arriva alla push seguente la richiesta.
 fn changes(c: &mut Cascade, frame: &GrayImage, n: usize) -> Vec<String> {
     let mut out = Vec::new();
     for _ in 0..n {
         if let Some(ScreenChange::Changed { screen, .. }) = c.push(frame).screen {
             out.push(screen);
         }
-        std::thread::sleep(Duration::from_millis(2));
+        c.wait_ocr(STUCK);
     }
     out
 }
@@ -364,11 +363,47 @@ fn ocr_vero_regole_di_testo_su_home_store_e_libreria() {
     assert_eq!(ok, n, "{wrong:#?}");
 }
 
-struct SlowOcr(&'static str, u64);
-impl OcrEngine for SlowOcr {
+/// OCR che risponde solo quando la prova apre il cancello (o lo chiude per sempre).
+struct FramedOcr(Receiver<()>, &'static str, Arc<AtomicU64>);
+impl OcrEngine for FramedOcr {
     fn read(&mut self, _: &GrayImage) -> Vec<String> {
-        std::thread::sleep(Duration::from_millis(self.1));
-        vec![self.0.to_string()]
+        let _ = self.0.recv();
+        self.2.fetch_add(1, Ordering::Relaxed);
+        vec![self.1.to_string()]
+    }
+}
+
+/// Cascata con un OCR lento esattamente `frames` frame, qualunque sia la macchina.
+struct Slow {
+    // Prima di `cascade`: alla distruzione il cancello si chiude e il thread dell'OCR esce.
+    gate: Sender<()>,
+    cascade: Cascade,
+    frames: u64,
+    age: u64,
+    /// Letture finite dal motore.
+    reads: Arc<AtomicU64>,
+}
+
+impl Slow {
+    fn new(lib: Library, text: &'static str, frames: u64) -> Self {
+        let (gate, rx) = channel();
+        let reads = Arc::new(AtomicU64::new(0));
+        let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
+        let cascade = Cascade::new(lib, vec![]).with_ocr(FramedOcr(rx, text, reads.clone()), vec![roi]).with_titles(rule);
+        Self { gate, cascade, frames, age: 0, reads }
+    }
+
+    fn push(&mut self, frame: &GrayImage) -> Perception {
+        if self.cascade.ocr_pending() > 0 {
+            self.age += 1;
+            if self.age >= self.frames {
+                assert_eq!(self.cascade.ocr_pending(), 1, "letture in volo");
+                self.gate.send(()).unwrap();
+                self.cascade.wait_ocr(STUCK);
+                self.age = 0;
+            }
+        }
+        self.cascade.push(frame)
     }
 }
 
@@ -380,7 +415,6 @@ fn ocr_lento_su_sfondo_animato_il_titolo_arriva_lo_stesso() {
 fn check_slow_ocr(s: &Samples) {
     let audio = of(s, "impostazioni_audio")[0].clone();
     let lib = library_without(s, &[&audio]);
-    let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
     // Corsa 10: OCR a 0,5-0,8 s su ludus-pc carico, sfondo delle Impostazioni con la luce che si muove. Una zona
     // fuori dalle ROI del dHash cambia a ogni frame: lo schermo non si ferma mai e il titolo si rilegge di continuo.
     let mut moving = audio.clone();
@@ -390,30 +424,21 @@ fn check_slow_ocr(s: &Samples) {
             p.0[0] = 255 - p.0[0];
         }
     }
-    // Il tempo di una push dipende dalla macchina: l'OCR finto dura quanto 30 push misurate, il doppio della
-    // finestra di rilettura (TITLE_REFRESH_FRAMES).
-    let mut probe = Cascade::new(library_without(s, &[&audio]), vec![]);
-    let t = std::time::Instant::now();
-    for i in 0..10 {
-        probe.push(if i % 2 == 0 { &audio } else { &moving });
-    }
-    let ocr_ms = (t.elapsed().as_millis() as u64 / 10 + 1) * 2 * ludus_sense::cascade::TITLE_REFRESH_FRAMES;
-    let mut c = Cascade::new(lib, vec![]).with_ocr(SlowOcr("Sistema", ocr_ms), vec![roi]).with_titles(rule);
+    // L'OCR finto dura il doppio della finestra di rilettura (TITLE_REFRESH_FRAMES).
+    let mut c = Slow::new(lib, "Sistema", 2 * ludus_sense::cascade::TITLE_REFRESH_FRAMES);
     let mut got = Vec::new();
     for i in 0..(8 * ludus_sense::cascade::TITLE_REFRESH_FRAMES) {
         if let Some(ScreenChange::Changed { screen, .. }) = c.push(if i % 2 == 0 { &audio } else { &moving }).screen {
             got.push(screen);
         }
-        std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(got.last().map(String::as_str), Some("ps5.impostazioni_sistema"), "{got:?}");
 }
 
-struct CountOcr(std::sync::Arc<std::sync::atomic::AtomicU64>, u64);
+struct CountOcr(Arc<AtomicU64>);
 impl OcrEngine for CountOcr {
     fn read(&mut self, _: &GrayImage) -> Vec<String> {
-        std::thread::sleep(Duration::from_millis(self.1));
-        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.0.fetch_add(1, Ordering::Relaxed);
         vec!["Giochi Contenuti multimediali".into()]
     }
 }
@@ -421,25 +446,14 @@ impl OcrEngine for CountOcr {
 /// Letture del titolo su `frames` frame che alternano `a` e `b`, con un OCR lento quanto la finestra di rilettura:
 /// (chiamate al motore, risposte uscite dalla cascata). Le risposte contano anche quelle servite dalla cache.
 fn title_reads(s: &[(String, GrayImage)], a: &GrayImage, b: &GrayImage, frames: u64) -> (u64, usize) {
-    let (roi, rule) = ludus_sense::cascade::ps5_settings_titles();
-    let every = ludus_sense::cascade::TITLE_REFRESH_FRAMES;
-    let mut probe = Cascade::new(library_without(s, &[a]), vec![]);
-    let t = std::time::Instant::now();
-    for i in 0..10 {
-        probe.push(if i % 2 == 0 { a } else { b });
-        std::thread::sleep(Duration::from_millis(3));
-    }
     // OCR lento quanto la finestra di rilettura, come su ludus-pc carico (0,5-0,8 s).
-    let ocr_ms = t.elapsed().as_millis() as u64 / 10 * every;
-    let n = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let mut c =
-        Cascade::new(library_without(s, &[a]), vec![]).with_ocr(CountOcr(n.clone(), ocr_ms), vec![roi]).with_titles(rule);
+    let every = ludus_sense::cascade::TITLE_REFRESH_FRAMES;
+    let mut c = Slow::new(library_without(s, &[a]), "Giochi Contenuti multimediali", every);
     let mut answers = 0;
     for i in 0..frames {
         answers += c.push(if i % 2 == 0 { a } else { b }).ocr.iter().filter(|r| r.name == "titolo").count();
-        std::thread::sleep(Duration::from_millis(3));
     }
-    (n.load(std::sync::atomic::Ordering::Relaxed), answers)
+    (c.reads.load(Ordering::Relaxed), answers)
 }
 
 #[test]
@@ -483,19 +497,16 @@ fn schermo_che_torna_uguale_dopo_un_movimento_non_rilegge_ma_ridà_le_righe() {
     let still = GrayImage::from_fn(1280, 720, |x, _| image::Luma([(x / 5) as u8]));
     let moved = invert(&still, 0..1280, 0..720);
     let other = GrayImage::from_fn(1280, 720, |_, y| image::Luma([(y / 3) as u8]));
-    let n = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let n = Arc::new(AtomicU64::new(0));
     let rois = vec![OcrRoi { name: "dialogo".into(), roi: [240, 120, 800, 480], screen: None }];
-    let mut c = Cascade::new(Library::new(vec![], 0.3), vec![]).with_ocr(CountOcr(n.clone(), 0), rois);
+    let mut c = Cascade::new(Library::new(vec![], 0.3), vec![]).with_ocr(CountOcr(n.clone()), rois);
     let settle = |c: &mut Cascade, f: &GrayImage| {
         let mut got = Vec::new();
         for _ in 0..=OCR_AFTER {
             got.extend(c.push(f).ocr);
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while got.is_empty() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(2));
-            got.extend(c.push(f).ocr);
-        }
+        c.wait_ocr(STUCK);
+        got.extend(c.push(f).ocr);
         got
     };
     for _ in 0..4 {
@@ -504,9 +515,9 @@ fn schermo_che_torna_uguale_dopo_un_movimento_non_rilegge_ma_ridà_le_righe() {
         assert_eq!(got[0].lines, vec!["Giochi Contenuti multimediali".to_string()]);
         c.push(&moved);
     }
-    assert_eq!(n.load(std::sync::atomic::Ordering::Relaxed), 1, "il motore rilegge un ritaglio uguale");
+    assert_eq!(n.load(Ordering::Relaxed), 1, "il motore rilegge un ritaglio uguale");
     settle(&mut c, &other);
-    assert_eq!(n.load(std::sync::atomic::Ordering::Relaxed), 2, "un ritaglio diverso va riletto");
+    assert_eq!(n.load(Ordering::Relaxed), 2, "un ritaglio diverso va riletto");
 }
 
 struct SharedOcr(std::sync::Arc<std::sync::Mutex<&'static str>>);
@@ -544,7 +555,7 @@ fn check_held_unknown(s: &Samples) {
             if let Some(ch) = c.push(if (i / 12) % 2 == 0 { &a } else { &b }).screen {
                 got.push(ch);
             }
-            std::thread::sleep(Duration::from_millis(2));
+            c.wait_ocr(STUCK);
         }
         got
     };

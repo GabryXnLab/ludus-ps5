@@ -38,8 +38,13 @@ def main() -> None:
     # Il canale del protocollo è un duplicato di fd 1: il codice utente che scrive su
     # sys.stdout non lo sporca.
     chan = os.fdopen(os.dup(1), "w", buffering=1)
+    # Come sopra per chi scrive su fd 1 o `sys.__stdout__` (finisce su stderr) e per chi legge stdin (vuoto).
+    os.dup2(2, 1)
+    requests = os.fdopen(os.dup(0))
+    with open(os.devnull) as null:
+        os.dup2(null.fileno(), 0)
     ns: dict = {"__name__": "__main__"}
-    for line in sys.stdin:
+    for line in requests:
         out, err = io.StringIO(), io.StringIO()
         error = None
         try:

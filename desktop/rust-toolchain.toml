@@ -1,0 +1,5 @@
+# Versione richiesta da Kosmos (gpui-kit); il workspace principale resta sulla sua.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rust-src"]
