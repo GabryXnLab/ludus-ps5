@@ -850,7 +850,7 @@ impl ProcessOcr {
         )
     }
 
-    fn ask(&mut self, png: &[u8]) -> std::io::Result<Vec<String>> {
+    fn ask(&mut self, png: &[u8]) -> std::io::Result<Vec<(String, [f64; 4])>> {
         use std::io::{BufRead, Write};
         if self.child.is_none() {
             let mut c = std::process::Command::new(&self.cmd[0])
@@ -870,24 +870,37 @@ impl ProcessOcr {
             return Err(std::io::Error::other("server OCR chiuso"));
         }
         let v: serde_json::Value = serde_json::from_str(&line).map_err(std::io::Error::other)?;
-        Ok(v["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect())
+        if let Some(error) = v["error"].as_str() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, error.to_owned()));
+        }
+        let texts = v["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from));
+        let boxes = v["boxes"].as_array().into_iter().flatten();
+        Ok(texts.zip(boxes.map(|b| std::array::from_fn(|i| b[i].as_f64().unwrap_or(0.0)))).collect())
+    }
+
+    /// Righe con il loro riquadro `[x, y, w, h]`. A differenza di [`OcrEngine::read`] un server caduto è un errore,
+    /// non «nessun testo».
+    pub fn boxes(&mut self, roi: &GrayImage) -> std::io::Result<Vec<(String, [f64; 4])>> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        roi.write_to(&mut png, image::ImageFormat::Png).map_err(std::io::Error::other)?;
+        let read = self.ask(png.get_ref());
+        // Una ROI che il server rifiuta non è un server caduto.
+        if read.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::InvalidInput) {
+            if let Some((mut c, _)) = self.child.take() {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+        read
     }
 }
 
 impl OcrEngine for ProcessOcr {
     fn read(&mut self, roi: &GrayImage) -> Vec<String> {
-        let mut png = std::io::Cursor::new(Vec::new());
-        if roi.write_to(&mut png, image::ImageFormat::Png).is_err() {
-            return Vec::new();
-        }
-        match self.ask(png.get_ref()) {
-            Ok(lines) => lines,
+        match self.boxes(roi) {
+            Ok(lines) => lines.into_iter().map(|l| l.0).collect(),
             Err(e) => {
                 eprintln!("ludus-sense: OCR non disponibile ({e}), rilancio alla prossima ROI");
-                if let Some((mut c, _)) = self.child.take() {
-                    let _ = c.kill();
-                    let _ = c.wait();
-                }
                 Vec::new()
             }
         }

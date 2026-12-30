@@ -18,6 +18,7 @@ ludus-reflex = { path = "crates/ludus-reflex" }
 ludus-rec = { path = "crates/ludus-rec" }
 ludus-life = { path = "crates/ludus-life" }
 ludus-gear = { path = "crates/ludus-gear" }
+ludus-tour = { path = "crates/ludus-tour" }
 
 # Dipendenze ottimizzate anche in debug: i test della percezione decodificano decine di PNG
 # (60 s senza, ~2 s con).

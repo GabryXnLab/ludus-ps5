@@ -179,3 +179,11 @@ fn two_reads_of_a_settled_panel_are_equal() {
     let parsed: Line = serde_json::from_str(r#"{"text":"a","box":[1,2,3,4]}"#).unwrap();
     assert_eq!(parsed.rect, [1.0, 2.0, 3.0, 4.0]);
 }
+
+#[test]
+fn a_catalog_without_icons_still_loads() {
+    let old = r#"{"game":"g","version":"1","roles":[],"weapons":[],"guides":[],"resources":{},"sources":{},"gear_sets":{}}"#;
+    assert_eq!(serde_json::from_str::<Catalog>(old).unwrap().icons, Default::default());
+    let some = old.replace(r#""gear_sets":{}"#, r#""gear_sets":{},"icons":{"gear":{"Eco":"icons/a.webp"}}"#);
+    assert_eq!(serde_json::from_str::<Catalog>(&some).unwrap().icons.gear["Eco"], "icons/a.webp");
+}

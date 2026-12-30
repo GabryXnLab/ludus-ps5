@@ -22,6 +22,28 @@ pub struct Catalog {
     pub sources: BTreeMap<String, Source>,
     /// Nome del pezzo → set in cui può uscire.
     pub gear_sets: BTreeMap<String, Vec<String>>,
+    /// Facoltative: un catalogo senza si carica lo stesso.
+    #[serde(default)]
+    pub icons: Icons,
+    /// Ciò che serve a calcolare le statistiche finali. Assente nei cataloghi generati prima.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bases: Option<crate::goal::Bases>,
+}
+
+/// Percorsi delle icone, relativi alla cartella del catalogo. Chi manca ha un segnaposto.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Icons {
+    /// Per id del personaggio.
+    pub roles: BTreeMap<String, String>,
+    pub role_elements: BTreeMap<String, String>,
+    pub weapons: BTreeMap<String, String>,
+    /// Per nome del pezzo e del set.
+    pub gear: BTreeMap<String, String>,
+    pub sets: BTreeMap<String, String>,
+    /// Per id di statistica del profilo (gli elementi).
+    pub stats: BTreeMap<String, String>,
+    pub resources: BTreeMap<String, String>,
 }
 
 /// Un personaggio o un'arma: ogni percorso è una lista di passi con il loro costo.

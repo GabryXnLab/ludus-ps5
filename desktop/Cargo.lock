@@ -3913,6 +3913,7 @@ version = "0.1.0"
 dependencies = [
  "ludus-gear",
  "ludus-proto",
+ "ludus-tour",
  "serde",
  "serde_json",
  "tempfile",
@@ -3922,6 +3923,28 @@ dependencies = [
 name = "ludus-proto"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ludus-sense"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ludus-tour"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "ludus-gear",
+ "ludus-proto",
+ "ludus-sense",
  "serde",
  "serde_json",
 ]

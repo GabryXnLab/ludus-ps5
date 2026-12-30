@@ -3,11 +3,15 @@
 Uso: `python -m ludus.gear_catalog wuwa`. Scrive `$XDG_DATA_HOME/ludus/games/wuwa/catalog.json`: sono contenuti
 del gioco e non vanno in git. Le risposte stanno in cache per versione del client: una versione nuova riscarica
 tutto, gli elenchi si richiedono ogni volta.
+
+Le icone stanno accanto al catalogo in `icons/`, e il catalogo ne tiene il percorso relativo: quelle già scaricate
+non si richiedono, quelle che mancano lasciano un segnaposto nella finestra.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -19,10 +23,17 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ludus import gear_bases
+
 API = "https://api-v2.encore.moe/api/en/"
 DATA = "https://raw.githubusercontent.com/Arikatsu/WutheringWaves_Data/HEAD/"
 USER_AGENT = "catalog-importer/1"
 PARALLEL = 4
+RESOURCES = "https://api-v2.encore.moe/resource/"
+MAX_PAGE = 8_000_000
+MAX_ICON = 256_000
+# Risorse del profilo che non sono un oggetto dei costi: l'icona è quella dell'oggetto più alto della sua famiglia.
+PROFILE_ITEMS = {"role_exp": 43010004, "weapon_exp": 43020004, "echo_exp": 36000004, "tuner_5": 36000014}
 
 SKILLS = {
     "Normal Attack": "skill.normal",
@@ -57,7 +68,56 @@ class ImportFailed(Exception):
 def http_fetch(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=60) as response:
-        return response.read()
+        data = response.read(MAX_PAGE + 1)
+    if len(data) > MAX_PAGE:
+        raise OSError(f"risposta oltre {MAX_PAGE} byte")
+    return data
+
+
+def icon_urls(*values: str | None) -> list[str]:
+    """Gli indirizzi da provare, in ordine. Un percorso interno del gioco (`/Game/X.X`) sta sul sito come `X.webp`."""
+    urls = []
+    for value in values:
+        if value and value.startswith("/Game/"):
+            value = f"{RESOURCES}Data{value.split('.')[0]}.webp"
+        if value and value.startswith(RESOURCES):
+            urls.append(value)
+    return urls
+
+
+def is_image(data: bytes) -> bool:
+    webp = data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return len(data) <= MAX_ICON and (webp or data.startswith(b"\x89PNG\r\n\x1a\n"))
+
+
+def fetch_icon(fetch: Fetch, directory: Path, urls: list[str]) -> str | None:
+    """Il nome del file in `directory`, o `None`: un'icona che manca non ferma l'importazione."""
+    for url in urls:
+        name = hashlib.sha256(url.encode()).hexdigest()[:24] + Path(url).suffix
+        try:
+            if is_image((directory / name).read_bytes()):
+                return name
+        except FileNotFoundError:
+            pass
+        try:
+            data = fetch(url)
+            if is_image(data):
+                write_atomic(directory / name, data)
+                return name
+        except OSError:
+            continue
+    return None
+
+
+def download_icons(fetch: Fetch, directory: Path, wanted: dict[str, dict[str, list[str]]]) -> dict[str, dict[str, str]]:
+    """Da «tipo → chiave → indirizzi» a «tipo → chiave → percorso relativo», solo per ciò che c'è."""
+    unique = list({tuple(urls) for kind in wanted.values() for urls in kind.values()})
+    with ThreadPoolExecutor(PARALLEL) as pool:
+        names = dict(zip(unique, pool.map(lambda urls: fetch_icon(fetch, directory, list(urls)), unique), strict=True))
+    return {
+        kind: {key: f"{directory.name}/{names[tuple(urls)]}" for key, urls in sorted(found.items()) if names[tuple(urls)]}
+        for kind, found in wanted.items()
+    }
 
 
 def write_atomic(path: Path, data: bytes) -> None:
@@ -231,7 +291,10 @@ def guide_for(char: dict, groups: list[int], refine: list[dict], sets: dict[int,
 
 
 def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str]]:
-    """Il catalogo e gli avvisi da mostrare a chi lancia l'importazione."""
+    """Il catalogo e gli avvisi da mostrare a chi lancia l'importazione.
+
+    In `icons` ci sono ancora gli indirizzi da provare: `download_icons` li cambia in percorsi.
+    """
     try:
         readme = fetch(DATA + "README.md").decode()
     except (OSError, ValueError) as err:
@@ -258,22 +321,40 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
     echoes = pages.get(API + "echo", keep=False)["Echo"]
     sets: dict[int, str] = {}
     gear_sets: dict[str, list[str]] = {}
+    kinds = ("roles", "role_elements", "weapons", "gear", "sets", "stats", "resources")
+    icons: dict[str, dict[str, list[str]]] = {kind: {} for kind in kinds}
     for echo in echoes:
         names = gear_sets.setdefault(echo["Name"], [])
+        icons["gear"][echo["Name"]] = icon_urls(echo.get("IconSmall"), echo.get("Icon"))
         for group in echo["FetterGroups"]:
+            icons["sets"][group["Name"]] = icon_urls(group.get("Icon"))
             sets[group["Id"]] = group["Name"]
             if group["Name"] not in names:
                 names.append(group["Name"])
+    # «Phantom: X» è l'aspetto alternativo di X, ma la fonte dà ai due nomi elenchi diversi e incompleti (visto a schermo:
+    # «Phantom: Lightcrusher» con il set che la fonte dà solo a «Lightcrusher»): valgono entrambi.
+    for name, own in gear_sets.items():
+        base = gear_sets.get(name.removeprefix("Phantom: "), own)
+        both = list(dict.fromkeys(own + base))
+        own[:], base[:] = both, both
 
-    ids = [r["Id"] for r in pages.get(API + "character", keep=False)["roleList"]]
+    listed = pages.get(API + "character", keep=False)["roleList"]
+    heads = {r["Id"]: r.get("RoleHeadIcon") for r in listed}
+    ids = [r["Id"] for r in listed]
     roles: dict[str, dict] = {}
     guides: dict[str, dict] = {}
-    for char in pages.many([f"{API}character/{i}" for i in ids]):
+    chars = pages.many([f"{API}character/{i}" for i in ids])
+    for char in chars:
         name = char["Name"]["Content"]
         try:
             entry = {"id": str(char["Id"]), "name": name, "tracks": role_tracks(char, role_exp[char["LevelConsumeId"]])}
             if name not in roles:
                 roles[name] = entry
+                element = icon_urls(char.get("ElementIcon"))
+                icons["roles"][entry["id"]] = icon_urls(heads[char["Id"]], char.get("RoleHeadIcon"))
+                icons["role_elements"][entry["id"]] = element
+                if element:
+                    icons["stats"][ELEMENTS[char["ElementId"] - 1]] = element
             elif roles[name]["tracks"] != entry["tracks"]:
                 warnings.append(f"{name}: {entry['id']} ha costi diversi da {roles[name]['id']}, tenuto il primo")
             if name not in guides and recommended.get(char["Id"]):
@@ -282,16 +363,21 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
             raise ImportFailed(f"{API}character/{char.get('Id')}: forma inattesa ({err!r})") from err
     warnings += [f"{name}: nessun set consigliato nel client, senza guida" for name in roles if name not in guides]
 
-    ids = [w["Id"] for w in pages.get(API + "weapon", keep=False)["weapons"]]
+    listed = pages.get(API + "weapon", keep=False)["weapons"]
+    pictures = {w["Id"]: w.get("Icon") for w in listed}
+    ids = [w["Id"] for w in listed]
     weapons: dict[str, dict] = {}
-    for item_id, weapon in zip(ids, pages.many([f"{API}weapon/{i}" for i in ids]), strict=True):
+    weapon_pages = pages.many([f"{API}weapon/{i}" for i in ids])
+    for item_id, weapon in zip(ids, weapon_pages, strict=True):
         try:
             name = weapon["WeaponName"]
             if not weapon["Breaches"]:
                 warnings.append(f"arma {name}: senza dati di ascensione, esclusa")
                 continue
             tracks = weapon_tracks(weapon, weapon_exp[weapon["LevelId"]])
-            weapons.setdefault(name, {"id": str(item_id), "name": name, "tracks": tracks})
+            if name not in weapons:
+                weapons[name] = {"id": str(item_id), "name": name, "tracks": tracks}
+                icons["weapons"][str(item_id)] = icon_urls(weapon.get("IconSmall"), pictures[item_id])
         except (KeyError, ValueError) as err:
             raise ImportFailed(f"{API}weapon/{item_id}: forma inattesa ({err!r})") from err
 
@@ -307,10 +393,21 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
     sources: dict[str, dict] = {}
     for item_id, item in zip(items, pages.many([f"{API}item/{i}" for i in items]), strict=True):
         key = resource(item_id)
+        icons["resources"][key] = icon_urls(item.get("IconSmall"), item.get("Icon"))
         resources[key] = item["Name"]
         places = [p for p in item.get("AccessDescriptions") or [] if p]
         if places:
             sources[key] = {"place": "; ".join(places)}
+
+    for key, item_id in PROFILE_ITEMS.items():
+        try:
+            item = pages.get(f"{API}item/{item_id}")
+        except ImportFailed as err:
+            warnings.append(f"icona di {key}: {err}")
+            continue
+        icons["resources"][key] = icon_urls(item.get("IconSmall"), item.get("Icon"))
+    bases, notes = gear_bases.build(chars, dict(zip(ids, weapon_pages, strict=True)), echoes, table)
+    warnings += notes
 
     if not roles or not weapons:
         raise ImportFailed("elenco di personaggi o armi vuoto")
@@ -323,6 +420,8 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
         "resources": dict(sorted(resources.items())),
         "sources": sources,
         "gear_sets": dict(sorted(gear_sets.items())),
+        "icons": icons,
+        "bases": bases,
     }
     return catalog, warnings
 
@@ -349,6 +448,11 @@ def import_catalog(game: str, fetch: Fetch, data_home: Path, cache_home: Path) -
     target = data_home / "ludus" / "games" / game / "catalog.json"
     catalog, warnings = build(fetch, cache_home / "ludus" / "gear" / game, game)
     apply_override(catalog, target.with_name("guides.override.json"))
+    wanted = catalog["icons"]
+    catalog["icons"] = download_icons(fetch, target.parent / "icons", wanted)
+    for kind, found in catalog["icons"].items():
+        if missing := len(wanted[kind]) - len(found):
+            warnings.append(f"icone {kind}: {missing} di {len(wanted[kind])} mancanti, resta il segnaposto")
     write_atomic(target, json.dumps(catalog, ensure_ascii=False, indent=1).encode())
     return target, catalog, warnings
 
@@ -368,6 +472,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"avviso: {warning}", file=sys.stderr)
     counts = ", ".join(f"{len(catalog[k])} {k}" for k in ("roles", "weapons", "guides", "resources", "sources", "gear_sets"))
     print(f"{target} (client {catalog['version']}): {counts}")
+    paths = {path for found in catalog["icons"].values() for path in found.values()}
+    size = sum((target.parent / path).stat().st_size for path in paths)
+    per_kind = ", ".join(f"{len(found)} {kind}" for kind, found in catalog["icons"].items())
+    print(f"icone: {per_kind}; {len(paths)} file, {size / 1e6:.2f} MB")
     return 0
 
 

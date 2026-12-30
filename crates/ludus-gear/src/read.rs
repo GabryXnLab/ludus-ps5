@@ -133,7 +133,7 @@ fn doubted(doubts: &[Doubt], wanted: &Field) -> bool {
 }
 
 /// Le righe a schermo: i riquadri alla stessa altezza, da sinistra a destra.
-fn rows(lines: &[Line]) -> Vec<Vec<&Line>> {
+pub fn rows(lines: &[Line]) -> Vec<Vec<&Line>> {
     let mid = |l: &Line| l.rect[1] + l.rect[3] / 2.0;
     let mut sorted: Vec<&Line> = lines.iter().filter(|l| !l.text.trim().is_empty()).collect();
     sorted.sort_by(|a, b| mid(a).total_cmp(&mid(b)));
@@ -150,7 +150,7 @@ fn rows(lines: &[Line]) -> Vec<Vec<&Line>> {
     rows
 }
 
-fn joined(row: &[&Line]) -> String {
+pub fn joined(row: &[&Line]) -> String {
     row.iter().map(|l| l.text.trim()).collect::<Vec<_>>().join(" ")
 }
 
@@ -164,6 +164,17 @@ fn texts(lines: &[Line]) -> Vec<String> {
         }
     }
     out
+}
+
+/// Lo stesso testo, per l'OCR?
+pub fn same(a: &str, b: &str) -> bool {
+    key(a) == key(b)
+}
+
+/// `text` contiene `part`, con le stesse tolleranze.
+pub fn contains(text: &str, part: &str) -> bool {
+    let (text, part) = (key(text), key(part));
+    !part.is_empty() && text.windows(part.len()).any(|w| w == part)
 }
 
 /// Chiave di confronto che ignora spazi, punteggiatura e gli scambi soliti dell'OCR (O/0, l/1/I).
@@ -441,7 +452,7 @@ fn read_subs(profile: &GameProfile, rarity: Option<&Rarity>, lines: &[Line], out
     let most = rarity.map(|r| r.max_subs).or_else(|| profile.rarities.iter().map(|r| r.max_subs).max()).unwrap_or(0);
     // Solo dove le secondarie non cambiano il livello dice quante sono; una in meno può essere una riga persa.
     let due = match (profile.growth, rarity, out.level) {
-        (Growth::Reveal, Some(r), Some(_)) => Some(r.initial_subs + passed(r)),
+        (Growth::Reveal, Some(r), Some(_)) => Some((r.initial_subs + passed(r)).min(r.max_subs)),
         _ => None,
     };
     if read > most {

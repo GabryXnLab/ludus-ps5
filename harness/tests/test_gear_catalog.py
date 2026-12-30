@@ -9,7 +9,12 @@ FIXTURES = Path(__file__).parent / "fixtures" / "gear"
 TABLES = json.loads((FIXTURES / "tables.json").read_text())
 
 
+WEBP = b"RIFF\x00\x00\x00\x00WEBPprova"
+
+
 def fake_fetch(url: str) -> bytes:
+    if url.startswith(gc.RESOURCES):
+        return WEBP
     if url.endswith("README.md"):
         return b"> Game Version: 9.9.0</br>"
     pages = {
@@ -20,10 +25,13 @@ def fake_fetch(url: str) -> bytes:
         gc.API + "echo": TABLES["echo"],
         gc.API + "item/2": {"Name": "Moneta di prova"},
         gc.API + "item/50": "item",
+        **{gc.API + f"item/{i}": {"Name": "Scorta"} for i in gc.PROFILE_ITEMS.values()},
         gc.DATA + "BinData/role_level/rolelevelconsume.json": TABLES["role_level"],
         gc.DATA + "BinData/weapon/weaponlevel.json": TABLES["weapon_level"],
         gc.DATA + "BinData/VisionRecommend/phantomrecommend.json": TABLES["phantomrecommend"],
         gc.DATA + "BinData/VisionRecommend/refinerecommend.json": TABLES["refinerecommend"],
+    } | {
+        f"{gc.DATA}BinData/phantom/{name}.json": [] for name in ("phantommainpropitem", "phantomgrowth", "phantomfetter")
     }
     page = pages[url]
     if isinstance(page, str):
@@ -37,7 +45,8 @@ def run(tmp_path: Path, fetch=fake_fetch):
 
 def test_ascension_totals_and_step_offsets(tmp_path):
     target, catalog, warnings = run(tmp_path)
-    assert not warnings
+    # I dati di prova non hanno icone: l'unico avviso ammesso è il loro segnaposto.
+    assert all(w.startswith("icone ") for w in warnings)
     assert json.loads(target.read_bytes()) == catalog
     tracks = catalog["roles"][0]["tracks"]
     # Un passo per livello con la tassa in crediti; l'ascensione si paga sul primo livello oltre il tetto.
@@ -60,6 +69,20 @@ def test_ascension_totals_and_step_offsets(tmp_path):
     assert catalog["resources"]["item_50"] == "Piuma di prova"
     assert catalog["sources"] == {"item_50": {"place": "Sfida di prova; Negozio"}}
     assert catalog["gear_sets"] == {"Eco di prova": ["Set di prova"]}
+
+
+def test_alternate_look_shares_the_sets_of_its_echo(tmp_path):
+    echo = lambda name, group: {"Name": name, "FetterGroups": [{"Id": group, "Name": f"Set {group}"}]}
+
+    def fetch(url: str) -> bytes:
+        if url != gc.API + "echo":
+            return fake_fetch(url)
+        more = [echo("Phantom: Uno", 91), echo("Uno", 92), echo("Phantom: Solo", 93)]
+        return json.dumps({"Echo": TABLES["echo"]["Echo"] + more}).encode()
+
+    sets = run(tmp_path, fetch)[1]["gear_sets"]
+    assert set(sets["Phantom: Uno"]) == set(sets["Uno"]) == {"Set 91", "Set 92"}
+    assert sets["Phantom: Solo"] == ["Set 93"]
 
 
 def test_guide_weights_and_mains(tmp_path):
@@ -113,3 +136,44 @@ def test_network_error_keeps_old_catalog(tmp_path):
         run(tmp_path, broken)
     assert target.read_bytes() == before
     assert list(target.parent.iterdir()) == [target]
+
+
+def with_icons(url: str) -> bytes:
+    """Un Echo con un'icona raggiungibile, un set con un percorso interno."""
+    if url == gc.API + "echo":
+        group = {"Id": 1, "Name": "Set di prova", "Icon": "/Game/Aki/UI/T_Set.T_Set"}
+        echo = TABLES["echo"]["Echo"] + [{"Name": "Eco", "IconSmall": gc.RESOURCES + "Data/eco.webp", "FetterGroups": [group]}]
+        return json.dumps({"Echo": echo}).encode()
+    return fake_fetch(url)
+
+
+def test_icons_are_downloaded_once_and_recorded_as_relative_paths(tmp_path):
+    asked: list[str] = []
+
+    def fetch(url: str) -> bytes:
+        asked.append(url)
+        return with_icons(url)
+
+    target, catalog, _ = run(tmp_path, fetch)
+    path = catalog["icons"]["gear"]["Eco"]
+    assert path.startswith("icons/") and (target.parent / path).read_bytes() == WEBP
+    assert gc.RESOURCES + "Data/Game/Aki/UI/T_Set.webp" in asked
+    assert "Set di prova" in catalog["icons"]["sets"]
+    asked.clear()
+    assert run(tmp_path, fetch)[1]["icons"] == catalog["icons"]
+    assert not [u for u in asked if u.startswith(gc.RESOURCES)]
+
+
+@pytest.mark.parametrize("answer", [OSError("404"), b"<html>bloccato</html>", WEBP + bytes(gc.MAX_ICON)])
+def test_a_missing_or_broken_icon_is_a_placeholder_not_a_failure(tmp_path, answer):
+    def fetch(url: str) -> bytes:
+        if url.startswith(gc.RESOURCES):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return with_icons(url)
+
+    target, catalog, warnings = run(tmp_path, fetch)
+    assert catalog["icons"]["gear"] == {}
+    assert any(w.startswith("icone gear: ") for w in warnings)
+    assert not list(target.parent.glob("icons/*"))

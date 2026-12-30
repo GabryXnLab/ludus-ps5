@@ -52,6 +52,8 @@ pub struct Paths {
 #[derive(Clone, Debug)]
 pub struct GameData {
     pub profile: GameProfile,
+    /// La cartella dati del gioco: le icone del catalogo sono relative a questa.
+    pub dir: PathBuf,
     pub catalog: Loaded<Catalog>,
     pub inventory: Loaded<Inventory>,
     pub limits: Loaded<Limits>,
@@ -102,6 +104,7 @@ impl Paths {
                 Err(error) => Loaded::Failed(error),
             },
             limits: read(&self.limits_path(game)),
+            dir,
         })
     }
 

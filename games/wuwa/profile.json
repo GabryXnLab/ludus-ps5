@@ -153,7 +153,8 @@
     "hp_pct",
     "def_pct",
     "heal"
-   ]
+   ],
+   "weight": 4
   },
   {
    "id": "cost3",
@@ -168,7 +169,8 @@
     "hp_pct",
     "def_pct",
     "energy"
-   ]
+   ],
+   "weight": 3
   },
   {
    "id": "cost1",
@@ -176,10 +178,12 @@
     "atk_pct",
     "hp_pct",
     "def_pct"
-   ]
+   ],
+   "weight": 1
   }
  ],
  "pieces": 5,
+ "weight_cap": 12,
  "rarities": [
   {
    "id": 5,
@@ -294,6 +298,27 @@
       "echo_exp": 9240,
       "tuner_3": 10,
       "shell_credit": 500
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "initial_subs": 0,
+   "max_subs": 0,
+   "steps": [
+    {
+     "to": 5,
+     "cost": {
+      "echo_exp": 1500,
+      "shell_credit": 150
+     }
+    },
+    {
+     "to": 10,
+     "cost": {
+      "echo_exp": 2620,
+      "shell_credit": 262
      }
     }
    ]
@@ -785,6 +810,7 @@
   "tuner_3": "Sintonizzatori 3 stelle"
  },
  "estimates": [
+  "rarities.2 (esperienza)",
   "subs.tiers (valori e probabilità)",
   "subs.weight (uguali per tutte)",
   "stamina.per_day",

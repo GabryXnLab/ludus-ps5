@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use image::{ImageBuffer, ImageFormat, Rgb};
 
+use crate::outage::Outage;
+
 /// Frame in cui rimangono visibili i più recenti.
 pub const RING_LEN: usize = 8;
 const RESTART_DELAY: Duration = Duration::from_millis(500);
@@ -246,10 +248,11 @@ fn process(shared: &Shared, on_frame: &dyn Fn(&Frame)) {
 }
 
 fn run(shared: &Shared, cfg: &SourceConfig, on_read: &dyn Fn()) {
+    let mut outage = Outage::default();
     while !shared.stop.load(Ordering::Relaxed) {
         if let Err(e) = run_once(shared, cfg, on_read) {
-            if !shared.stop.load(Ordering::Relaxed) {
-                eprintln!("ludus-sense: sorgente fermata ({e}), riavvio");
+            if !shared.stop.load(Ordering::Relaxed) && outage.is_new(shared.count.load(Ordering::Relaxed), &e.to_string()) {
+                eprintln!("ludus-sense: sorgente fermata ({e}), riprovo in silenzio");
             }
         }
         // Il figlio è già finito o in chiusura: lo si raccoglie per non lasciare zombie.

@@ -1,7 +1,9 @@
 //! Cosa mostra la finestra. Un valore non letto è `None` e a schermo è «—», mai 0.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
+use ludus_gear::catalog::{CatalogRole, Icons};
 use ludus_gear::cost::{self, Cost, Farm, Source};
 use ludus_gear::upgrade::Limits;
 use ludus_gear::{Catalog, Gear, Inventory, Role, RoleGuide, advice, score};
@@ -91,6 +93,20 @@ pub struct RoleRow {
     pub gear: Option<f64>,
     /// (nome, punteggio) del pezzo peggiore.
     pub worst: Option<(String, f64)>,
+    /// «1/5 · costo 4/12 · 4»: quanti pezzi indossa e quanto pesano.
+    pub worn: String,
+}
+
+impl RoleRow {
+    /// Le righe sotto il nome nell'elenco. I pezzi stanno da soli: in fondo a un'altra riga finivano tagliati.
+    pub fn lines(&self) -> [String; 2] {
+        [self.worn.clone(), format!("crescita {} · equipaggiamento {}", points(self.growth), points(self.gear))]
+    }
+}
+
+/// Un punteggio 0-100 senza decimali, o «—».
+pub fn points(score: Option<f64>) -> String {
+    score.map_or("—".into(), |s| format!("{s:.0}"))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +118,8 @@ pub struct PieceRow {
     pub max_level: Option<u32>,
     pub score: Option<f64>,
     pub main: String,
+    /// Id della principale: serve a trovarne l'icona.
+    pub main_id: String,
     pub set: String,
     /// Rispetto alla guida; assente = nessuna guida.
     pub main_ok: Option<bool>,
@@ -113,8 +131,8 @@ pub struct PieceRow {
 pub struct GuideView {
     pub source: String,
     pub sets: Vec<String>,
-    /// (slot, statistiche principali buone).
-    pub mains: Vec<(String, Vec<String>)>,
+    /// (slot, statistiche principali buone come (id, nome)).
+    pub mains: Vec<(String, Vec<(String, String)>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +146,7 @@ pub enum Trust {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Need {
+    pub id: String,
     pub name: String,
     pub missing: u64,
     /// Falso = quanto se ne possiede non è stato letto, e `missing` è l'intero fabbisogno.
@@ -150,6 +169,8 @@ pub struct Plan {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoleDetail {
     pub row: RoleRow,
+    /// (id, nome) dell'arma impugnata, se il catalogo la conosce.
+    pub weapon: Option<(String, String)>,
     pub pieces: Vec<PieceRow>,
     pub guide: Option<GuideView>,
     /// Assente = il catalogo non c'è o non conosce questo personaggio.
@@ -216,6 +237,11 @@ impl Game {
         (self.roles, self.weakest) = (roles, weakest);
     }
 
+    /// Il file dell'icona di `key`; assente = segnaposto. Che il file ci sia e si legga lo dice chi lo disegna.
+    pub fn icon(&self, kind: fn(&Icons) -> &BTreeMap<String, String>, key: &str) -> Option<PathBuf> {
+        kind(&self.catalog()?.icons).get(key).map(|path| self.data.dir.join(path))
+    }
+
     fn catalog(&self) -> Option<&Catalog> {
         self.data.catalog.ready()
     }
@@ -233,7 +259,8 @@ impl Game {
             weights: BTreeMap::new(),
         };
         let guide = self.guides().iter().find(|g| g.role == role.id).unwrap_or(&none);
-        let max = self.catalog().and_then(|c| c.roles.iter().find(|r| r.id == role.id)).map(|r| r.max()).unwrap_or_default();
+        let known = self.catalog().and_then(|c| c.roles.iter().find(|r| r.id == role.id));
+        let max: BTreeMap<String, u32> = known.into_iter().chain(self.weapon(role)).flat_map(|r| r.max()).collect();
         let s = score::role(&self.data.profile, guide, role, &max, &inventory.gear);
         let name_of = |id: &str| inventory.gear.iter().find(|g| g.id == id).map_or(id.to_owned(), |g| g.name.clone());
         RoleRow {
@@ -243,7 +270,33 @@ impl Game {
             growth: s.growth,
             gear: s.gear,
             worst: s.pieces.first().map(|(id, score)| (name_of(id), *score)),
+            worn: self.worn(role, inventory),
         }
+    }
+
+    /// Ciò che si è visto occupato ma non letto si dice, invece di farlo passare per vuoto.
+    fn worn(&self, role: &Role, inventory: &Inventory) -> String {
+        let profile = &self.data.profile;
+        let own = inventory.gear.iter().filter(|g| g.equipped_by.as_ref() == Some(&role.id));
+        let mut weights: Vec<u32> = own.map(|g| profile.slots.iter().find(|s| s.id == g.slot).map_or(0, |s| s.weight)).collect();
+        weights.sort_by(|a, b| b.cmp(a));
+        let read = weights.len();
+        let filled = role.filled.map_or(read, |f| f.max(read));
+        let mut out = format!("{filled}/{}", profile.pieces);
+        if let Some(cap) = profile.weight_cap.filter(|_| read > 0) {
+            let each: Vec<String> = weights.iter().map(u32::to_string).collect();
+            out += &format!(" · costo {}/{cap} · {}", weights.iter().sum::<u32>(), each.join(" "));
+        }
+        match (role.filled, filled - read) {
+            (None, _) if read < profile.pieces => out + " · posti vuoti non verificati",
+            (_, 0) => out,
+            (_, n) => out + &format!(" · {n} non letti"),
+        }
+    }
+
+    /// L'arma impugnata, con i costi per farla crescere.
+    fn weapon(&self, role: &Role) -> Option<&CatalogRole> {
+        self.catalog()?.weapons.iter().find(|w| Some(&w.id) == role.weapon.as_ref())
     }
 
     pub fn role_name(&self, id: &str) -> String {
@@ -275,6 +328,7 @@ impl Game {
             max_level: profile.rarity(gear.rarity).map(|r| r.max_level()),
             score: guide.and_then(|g| score::gear(profile, g, gear)),
             main: self.stat_name(&gear.main),
+            main_id: gear.main.clone(),
             set: gear.set.clone(),
             main_ok: guide.and_then(|g| g.mains.get(&gear.slot)).map(|m| m.contains(&gear.main)),
             set_ok: guide.map(|g| g.sets.contains(&gear.set)),
@@ -299,11 +353,16 @@ impl Game {
         pieces.sort_by(|a, b| a.score.unwrap_or(f64::MAX).total_cmp(&b.score.unwrap_or(f64::MAX)));
         Some(RoleDetail {
             row: self.row(read, inventory),
+            weapon: self.weapon(read).map(|w| (w.id.clone(), w.name.clone())),
             pieces,
             guide: guide.map(|g| GuideView {
                 source: g.source.clone(),
                 sets: g.sets.clone(),
-                mains: g.mains.iter().map(|(slot, m)| (self.label(slot), m.iter().map(|s| self.stat_name(s)).collect())).collect(),
+                mains: g
+                    .mains
+                    .iter()
+                    .map(|(slot, m)| (self.label(slot), m.iter().map(|s| (s.clone(), self.stat_name(s))).collect()))
+                    .collect(),
             }),
             plan: self.plan(read, inventory),
         })
@@ -311,7 +370,12 @@ impl Game {
 
     fn plan(&self, role: &Role, inventory: &Inventory) -> Option<Plan> {
         let catalog = self.catalog()?;
-        let (need, unread) = catalog.roles.iter().find(|r| r.id == role.id)?.missing(role, &BTreeMap::new());
+        let (mut need, mut unread) = catalog.roles.iter().find(|r| r.id == role.id)?.missing(role, &BTreeMap::new());
+        if let Some(weapon) = self.weapon(role) {
+            let (more, unknown) = weapon.missing(role, &BTreeMap::new());
+            cost::add(&mut need, &more);
+            unread.extend(unknown);
+        }
         let mut sources: BTreeMap<String, Source> = self.data.profile.sources.clone();
         sources.extend(catalog.sources.clone());
         let farm = cost::farm(&need, &inventory.resources, &sources, &self.data.profile.stamina);
@@ -330,6 +394,7 @@ impl Game {
                 .items
                 .iter()
                 .map(|f| Need {
+                    id: f.resource.clone(),
                     name: self.resource_name(&f.resource),
                     missing: f.missing,
                     owned_known: owned_known(f),

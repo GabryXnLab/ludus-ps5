@@ -16,7 +16,8 @@ const WRONG_SET: f64 = 0.7;
 pub(crate) fn raw(profile: &GameProfile, guide: &RoleGuide, subs: &[Sub]) -> f64 {
     subs.iter()
         .filter_map(|s| profile.sub(&s.stat).map(|d| guide.weight(&s.stat) * s.value / d.max()))
-        .sum()
+        // `sum` di nessuna secondaria è -0,0, e a schermo «-0».
+        .fold(0.0, |sum, x| sum + x)
 }
 
 /// Il massimo raggiungibile da un pezzo perfetto di quella rarità e principale.
@@ -82,9 +83,12 @@ pub fn role(
         .filter_map(|g| gear(profile, guide, g).map(|s| (g.id.clone(), s)))
         .collect();
     pieces.sort_by(|a, b| a.1.total_cmp(&b.1));
-    // Vuoto = 0; un pezzo che la guida non giudica non conta; nessun pezzo letto = non si sa.
+    // Vuoto = 0; un pezzo che la guida non giudica non conta; nessun pezzo letto = non si sa, salvo averli visti tutti vuoti.
     let n = worn.len().max(profile.pieces) - (worn.len() - pieces.len());
-    let gear = (!pieces.is_empty()).then(|| pieces.iter().map(|p| p.1).sum::<f64>() / n as f64);
+    let gear = match role.filled {
+        Some(0) if worn.is_empty() => Some(0.0),
+        _ => (!pieces.is_empty()).then(|| pieces.iter().map(|p| p.1).sum::<f64>() / n as f64),
+    };
     let parts: Vec<f64> = [growth, gear].into_iter().flatten().collect();
     let total = if parts.is_empty() { 0.0 } else { parts.iter().sum::<f64>() / parts.len() as f64 };
     RoleScore { role: role.id.clone(), total, growth, gear, pieces }

@@ -1889,3 +1889,30 @@ input protetti 0 sono sempre in soglia. Il proprietario ha chiuso la fase sulle 
 dichiarando la variabilità: la media delle corse è sotto soglia, non è una misura stabile ≥ 70 % / ≥ 80 %.
 KO residui passati alla fase 3: 4 giri a vuoto del modello con la percezione giusta (c03 ignora «apri con X»);
 3 home vs «Contenuti multimediali» (`ps5.home_media`, t21/t22/t04); 2 percezione dentro HSR; 2 turni finiti.
+
+## Lettura dell'equipaggiamento dal vivo (2026-12-29 22:26, ludus-pc, PS5 vera, Wuthering Waves)
+
+`scripts/agent/lettura-viva.sh Changli Jinhsi Yangyang`, dal mondo di gioco e ritorno: **157,9 s** per tre personaggi (11 Echo, 4 slot vuoti), 0 dubbi, a
+PC scarico. La stessa lettura con due build in corso (carico ~19): 585,3 s. Jinhsi da sola, a carico ~13: 179,5 s.
+Pixel d'oro del nome nella zona della rarità (130×24): «Jué» 25-67, «Rocksteady Guardian» 104-161; soglia 12. Finestra: ~200 MB residenti.
+
+## Lista degli Echo coi filtri (2026-12-29)
+
+| Misura | Valore |
+|---|---|
+| `ludus-tour wuwa --lista Jinhsi cost3`: 10 pezzi, 0 dubbi | 157 s |
+| rilettura di 3 personaggi con blocco e scarto, 0 dubbi (altre build in corso sul PC) | 168,5 s |
+| `--lista Jinhsi cost4`: 6 pezzi, 0 dubbi | 116 s |
+| 30/12, 15 personaggi del giro completo, slot visitati uno per uno | circa 13 min |
+| 30/12, altri 11 con gli slot vuoti saltati (8 su 11 senza alcun Echo) | 311,7 s |
+| 30/12, `--libreria`, un set, costo 1: 5 caselle, 0 dubbi (entrata e uscita comprese) | circa 110 s |
+
+Numero sulla pila (30/12, server OCR vero, 12 fotogrammi × 5 caselle = 60 letture, verità a occhio 4, 2, 2, 3, 1). L'OCR legge una cifra sola se la
+zona comprende anche il simbolo della pila; quando sbaglia non legge nulla o aggiunge il simbolo («é 3»), mai un'altra cifra.
+
+| Zona dal cursore [dx, dy, l, a] | Giuste |
+|---|---|
+| **[18, 39, 82, 20]** (in uso; 60/60 anche con dx 16 e dy 37-41) | 60/60 |
+| [16, 39, 74, 22] | 59/60 |
+| [16, 39, 82, 22] | 9/60 |
+| [60, 38, 30, 24], sola cifra | 8/60 |

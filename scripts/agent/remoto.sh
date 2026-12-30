@@ -61,8 +61,8 @@ if ! ssh "${ssh_opts[@]}" "$HOST" true 2>/dev/null; then
   "$SVEGLIA" wake >/dev/null 2>&1 || locale "$HOST spento o irraggiungibile"
 fi
 
-# ludus-pc è NixOS senza rustup: senza cargo nel PATH il comando gira nel devShell di flake.nix (toolchain comune di build-kit).
-libero=$(ssh "${ssh_opts[@]}" "$HOST" "PATH=\$HOME/.cargo/bin:\$PATH; if command -v cargo >/dev/null; then echo cargo; elif command -v nix >/dev/null; then echo nix; else echo SENZA_CARGO; fi; echo \$(df --output=avail -BG ~ | tail -1 | tr -dc 0-9) \$HOME") ||
+# ludus-pc è NixOS senza rustup: senza un cargo che risponda (l'involucro di build-kit c'è anche da solo) il comando gira nel devShell di flake.nix (toolchain comune di build-kit).
+libero=$(ssh "${ssh_opts[@]}" "$HOST" "PATH=\$HOME/.cargo/bin:\$PATH; if cargo --version >/dev/null 2>&1; then echo cargo; elif command -v nix >/dev/null; then echo nix; else echo SENZA_CARGO; fi; echo \$(df --output=avail -BG ~ | tail -1 | tr -dc 0-9) \$HOME") ||
   locale "$HOST non risponde dopo il risveglio"
 case "$libero" in SENZA_CARGO*) locale "$HOST non ha cargo né nix" ;; esac
 read -r modo libero rhome <<<"$(echo $libero)"

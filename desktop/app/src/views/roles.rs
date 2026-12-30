@@ -1,8 +1,8 @@
 use kosmos::prelude::*;
 use ludus_panel::Loaded;
-use ludus_panel::state::{PieceRow, Plan, RoleDetail, Trust};
+use ludus_panel::state::{Game, PieceRow, Plan, RoleDetail, Trust};
 
-use super::{points, score_pill};
+use super::{score_pill, tagged, tagged_line, thumb};
 use crate::shell::Shell;
 
 pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
@@ -10,7 +10,7 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         return EmptyState::new("Nessun gioco").detail("Nella cartella games/ non c'è un profilo leggibile.").into_any_element();
     };
     if let Some(detail) = &shell.panel.detail {
-        return role(detail, &game.data.profile.stamina.name, cx);
+        return role(game, detail, cx);
     }
     match &game.data.inventory {
         Loaded::Failed(error) => ErrorState::new("Inventario illeggibile").detail(error.clone()).into_any_element(),
@@ -18,12 +18,18 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         Loaded::Ready(_) => Stack::new()
             .gap(Spacing::S1)
             .children(game.roles.iter().map(|r| {
-                let worst = r.worst.as_ref().map_or("pezzo peggiore —".into(), |(name, s)| format!("peggiore: {name} ({s:.0})"));
+                let [worn, scores] = r.lines();
+                let worst = r.worst.as_ref().map(|(name, s)| {
+                    let text = Text::caption(format!("peggiore: {name} ({s:.0})")).ink(Ink::Fg3);
+                    tagged_line(SharedString::from(format!("worst-{}", r.id)), game.icon(|i| &i.gear, name), "pezzo", text)
+                });
+                let element = game.icon(|i| &i.role_elements, &r.id);
                 let id = r.id.clone();
                 ListRow::new(SharedString::from(r.id.clone()), r.name.clone())
-                    .detail(format!("crescita {} · equipaggiamento {}", points(r.growth), points(r.gear)))
-                    .below(Text::caption(worst).ink(Ink::Fg3).lines(1))
-                    .trailing(score_pill(r.total))
+                    .leading(thumb(SharedString::from(format!("role-{}", r.id)), game.icon(|i| &i.roles, &r.id), &r.name, TileSize::Md))
+                    .detail(worn)
+                    .below(Stack::new().gap(Spacing::S0_5).child(Text::caption(scores).ink(Ink::Fg3)).children(worst))
+                    .trailing(tagged(SharedString::from(format!("element-{}", r.id)), element, "elemento", score_pill(r.total)))
                     .chevron(true)
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.panel.select(Some(&id));
@@ -34,12 +40,13 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
     }
 }
 
-fn role(detail: &RoleDetail, stamina: &str, cx: &mut Context<Shell>) -> AnyElement {
+fn role(game: &Game, detail: &RoleDetail, cx: &mut Context<Shell>) -> AnyElement {
     let back = IconButton::new("back", IconName::ArrowLeft, "Tutti i personaggi").on_click(cx.listener(|s, _, _, cx| {
         s.panel.select(None);
         cx.notify();
     }));
     let row = &detail.row;
+    let [worn, scores] = row.lines();
     Stack::new()
         .gap(Spacing::S3)
         .child(
@@ -47,32 +54,49 @@ fn role(detail: &RoleDetail, stamina: &str, cx: &mut Context<Shell>) -> AnyEleme
                 .gap(Spacing::S2)
                 .items(Items::Center)
                 .child(back)
-                .child(Frame::new().grow().no_min_w().child(Text::h3(row.name.clone()).lines(1)))
+                .child(thumb("head", game.icon(|i| &i.roles, &row.id), &row.name, TileSize::Md))
+                .child(
+                    Frame::new()
+                        .grow()
+                        .no_min_w()
+                        .child(tagged_line("head-element", game.icon(|i| &i.role_elements, &row.id), "elemento", Text::h3(row.name.clone()))),
+                )
                 .child(score_pill(row.total)),
         )
-        .child(Text::caption(format!("crescita {} · equipaggiamento {}", points(row.growth), points(row.gear))).ink(Ink::Fg2))
-        .child(guide(detail))
+        .child(Text::caption(scores).ink(Ink::Fg2))
+        .when_some(detail.weapon.as_ref(), |s, (id, name)| {
+            s.child(ListRow::new("weapon", name.clone()).leading(thumb("weapon-icon", game.icon(|i| &i.weapons, id), name, TileSize::Md)).detail("Arma").read_only())
+        })
+        .child(guide(game, detail))
         .child(SectionLabel::new("Pezzi, dal peggiore"))
+        .child(Text::caption(worn).ink(Ink::Fg2))
         .when(detail.pieces.is_empty(), |s| s.child(Text::caption("Nessun pezzo letto").ink(Ink::Fg3)))
-        .children(detail.pieces.iter().map(piece))
+        .children(detail.pieces.iter().map(|p| piece(game, p)))
         .child(SectionLabel::new("Cosa manca"))
-        .child(plan(detail.plan.as_ref(), stamina))
+        .child(plan(game, detail.plan.as_ref()))
         .into_any_element()
 }
 
-fn guide(detail: &RoleDetail) -> AnyElement {
+fn guide(game: &Game, detail: &RoleDetail) -> AnyElement {
     let Some(g) = &detail.guide else {
         return Callout::info("Nessuna guida per questo personaggio: i pezzi non hanno un punteggio.").into_any_element();
     };
-    let mains = g.mains.iter().map(|(slot, m)| format!("{slot}: {}", m.join(" o ")));
+    let sets = g.sets.iter().enumerate().map(|(i, set)| tagged(("guide-set", i), game.icon(|i| &i.sets, set), set, Text::caption(set.clone()).ink(Ink::Fg2)));
+    let mains = g.mains.iter().enumerate().map(|(n, (slot, m))| {
+        Cluster::new().gap(Spacing::S2).child(Text::caption(format!("{slot}:")).ink(Ink::Fg3)).children(m.iter().enumerate().map(|(i, (id, name))| {
+            tagged(SharedString::from(format!("guide-main-{n}-{i}")), game.icon(|i| &i.stats, id), name, Text::caption(name.clone()).ink(Ink::Fg3))
+        }))
+    });
     Stack::new()
         .gap(Spacing::S1)
-        .child(Text::caption(format!("Guida ({}): {}", g.source, g.sets.join(" o "))).ink(Ink::Fg2))
-        .children(mains.map(|m| Text::caption(m).ink(Ink::Fg3)))
+        .child(Text::caption(format!("Guida ({})", g.source)).ink(Ink::Fg2))
+        .child(Cluster::new().gap(Spacing::S2).children(sets))
+        .children(mains)
         .into_any_element()
 }
 
-fn piece(p: &PieceRow) -> impl IntoElement + use<> {
+fn piece(game: &Game, p: &PieceRow) -> impl IntoElement + use<> {
+    let key = |what: &str| SharedString::from(format!("{what}-{}", p.id));
     let level = p.max_level.map_or("—".into(), |max| max.to_string());
     let subs: Vec<String> = p.subs.iter().map(|(name, v, percent)| format!("{name} {}", format_number_in(*v, usize::from(*percent), percent.then_some("%"), ','))).collect();
     let check = |label: &str, ok: Option<bool>| {
@@ -90,16 +114,23 @@ fn piece(p: &PieceRow) -> impl IntoElement + use<> {
                 Row::new()
                     .gap(Spacing::S2)
                     .items(Items::Center)
+                    .child(thumb(key("gear"), game.icon(|i| &i.gear, &p.name), &p.name, TileSize::Md))
                     .child(Frame::new().grow().no_min_w().child(Text::body(p.name.clone()).lines(1)))
                     .child(Text::caption(format!("{} · liv. {} di {level}", p.slot, p.level)).ink(Ink::Fg3))
                     .child(score_pill(p.score)),
             )
-            .child(Cluster::new().gap(Spacing::S1).child(check(&p.main, p.main_ok)).child(check(&p.set, p.set_ok)))
+            .child(
+                Cluster::new()
+                    .gap(Spacing::S2)
+                    .child(tagged(key("main"), game.icon(|i| &i.stats, &p.main_id), &p.main, check(&p.main, p.main_ok)))
+                    .child(tagged(key("set"), game.icon(|i| &i.sets, &p.set), &p.set, check(&p.set, p.set_ok))),
+            )
             .child(Text::caption(if subs.is_empty() { "secondarie —".into() } else { subs.join(" · ") }).ink(Ink::Fg2)),
     )
 }
 
-fn plan(plan: Option<&Plan>, stamina: &str) -> AnyElement {
+fn plan(game: &Game, plan: Option<&Plan>) -> AnyElement {
+    let stamina = &game.data.profile.stamina.name;
     let Some(plan) = plan else {
         return Text::caption("— (il catalogo non ha i costi di questo personaggio)").ink(Ink::Fg3).into_any_element();
     };
@@ -114,12 +145,13 @@ fn plan(plan: Option<&Plan>, stamina: &str) -> AnyElement {
     Stack::new()
         .gap(Spacing::S1)
         .when(done, |s| s.child(Text::caption("Niente: tutto al massimo.").tone(Tone::Ok)))
-        .when(!done, |s| s.child(StatRow::new().stat(Stat::new(energy, stamina.to_owned())).stat(Stat::new(days, "Giorni"))))
+        .when(!done, |s| s.child(StatRow::new().stat(Stat::new(energy, stamina.clone())).stat(Stat::new(days, "Giorni"))))
         .when(plan.trust == Trust::Rough, |s| s.child(Text::caption("Quanto possiedi non è stato letto: si conta tutto il fabbisogno.").ink(Ink::Fg3)))
         .when(!plan.unread.is_empty(), |s| s.child(Text::caption(format!("Non letti, quindi non contati: {}", plan.unread.join(", "))).tone(Tone::Warn)))
         .children(plan.needs.iter().enumerate().map(|(i, n)| {
             let energy = n.stamina.map_or("—".into(), |s| format!("{s} {stamina}"));
             ListRow::new(("need", i), n.name.clone())
+                .leading(thumb(("need-icon", i), game.icon(|i| &i.resources, &n.id), &n.name, TileSize::Sm))
                 .detail(format!("{} · {energy}", n.place.as_deref().unwrap_or("luogo —")))
                 .value(format!("{}{}", if n.owned_known { "" } else { "fino a " }, format_number_in(n.missing as f64, 0, None, ',')))
                 .read_only()

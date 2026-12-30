@@ -5,6 +5,7 @@
 pub mod advice;
 pub mod catalog;
 pub mod cost;
+pub mod goal;
 pub mod labels;
 pub mod model;
 pub mod profile;

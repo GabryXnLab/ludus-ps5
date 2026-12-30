@@ -29,6 +29,42 @@ fn a_role_never_read_has_no_score_and_comes_last() {
     assert!(roles.windows(2).all(|w| w[1].total.is_none() || w[0].total <= w[1].total), "i peggiori per primi");
 }
 
+/// Vuoto, non letto e non verificato sono tre cose diverse.
+#[test]
+fn worn_pieces_tell_empty_from_unread() {
+    let worn = |filled: Option<usize>, keep: usize| {
+        let panel = panel(|d| {
+            d.profile.pieces = 5;
+            d.profile.weight_cap = Some(12);
+            (4..).zip(&mut d.profile.slots).for_each(|(w, s)| s.weight = w);
+            let i = inventory(d);
+            i.roles[1].filled = filled;
+            let own: Vec<String> = i.gear.iter().filter(|g| g.equipped_by.as_deref() == Some("r1")).map(|g| g.id.clone()).collect();
+            i.gear.retain(|g| !own[keep..].contains(&g.id));
+        });
+        panel.game.unwrap().roles.into_iter().find(|r| r.id == "r1").unwrap().worn
+    };
+    assert_eq!(worn(Some(1), 1), "1/5 · costo 4/12 · 4");
+    assert_eq!(worn(Some(3), 2), "3/5 · costo 9/12 · 5 4 · 1 non letti");
+    assert_eq!(worn(Some(0), 0), "0/5");
+    assert_eq!(worn(None, 1), "1/5 · costo 4/12 · 4 · posti vuoti non verificati");
+}
+
+/// Lo spazio della riga nella finestra da 480 pixel, misurato su una cattura: oltre, il testo finisce in «…».
+#[test]
+fn the_lines_of_a_role_fit_the_window() {
+    let panel = panel(|d| {
+        d.profile.pieces = 5;
+        d.profile.weight_cap = Some(12);
+        d.profile.slots.iter_mut().for_each(|s| s.weight = 1);
+        inventory(d).roles[1].filled = None;
+    });
+    let row = panel.game.unwrap().roles.into_iter().find(|r| r.id == "r1").unwrap();
+    let lines = row.lines();
+    assert_eq!(lines[0], row.worn);
+    assert!(lines.iter().all(|l| l.chars().count() <= 52), "{lines:?}");
+}
+
 #[test]
 fn without_a_catalog_growth_and_plan_are_unknown() {
     let mut panel = panel(|d| d.catalog = Loaded::Missing);
@@ -107,4 +143,52 @@ fn the_icon_tells_an_error_from_a_missing_ludusd() {
     assert_eq!(panel.alert(), Alert::Failed);
     panel.apply(Update::Daemon(Daemon::Unreachable("spento".into())));
     assert_eq!(panel.alert(), Alert::Offline, "senza ludusd il resto conta meno");
+}
+
+#[test]
+fn the_weapon_held_counts_in_growth_and_in_the_plan() {
+    let held = |weapon: Option<&str>| {
+        let mut panel = panel(|d| {
+            let Loaded::Ready(catalog) = &mut d.catalog else { unreachable!() };
+            let mut sword = catalog.roles[0].clone();
+            (sword.id, sword.tracks) = ("spada".into(), [("weapon".to_owned(), sword.tracks["level"].clone())].into());
+            catalog.weapons.push(sword);
+            let role = &mut inventory(d).roles[0];
+            role.tracks.insert("weapon".into(), 40);
+            role.weapon = weapon.map(str::to_owned);
+        });
+        panel.select(Some("r0"));
+        panel.detail.unwrap()
+    };
+    let (without, with) = (held(None), held(Some("spada")));
+    assert_eq!((without.row.growth, without.plan.unwrap().needs.len()), (Some(100.0), 0));
+    assert!(with.row.growth.unwrap() < 100.0);
+    assert!(!with.plan.unwrap().needs.is_empty());
+}
+
+#[test]
+fn icons_are_relative_to_the_game_folder_and_a_missing_one_is_none() {
+    let panel = panel(|d| {
+        d.dir = "/dati/prova".into();
+        let Loaded::Ready(catalog) = &mut d.catalog else { unreachable!() };
+        catalog.icons.gear.insert("Pezzo A1".into(), "icons/a.webp".into());
+    });
+    let game = panel.game.as_ref().unwrap();
+    assert_eq!(game.icon(|i| &i.gear, "Pezzo A1"), Some("/dati/prova/icons/a.webp".into()));
+    assert_eq!(game.icon(|i| &i.gear, "Pezzo A2"), None);
+    assert_eq!(game.icon(|i| &i.roles, "Pezzo A1"), None);
+}
+
+#[test]
+fn the_detail_carries_what_is_needed_to_find_the_icons() {
+    let mut panel = panel(|d| {
+        let Loaded::Ready(catalog) = &mut d.catalog else { unreachable!() };
+        catalog.weapons.push(ludus_gear::catalog::CatalogRole { id: "w".into(), name: "Lama".into(), tracks: BTreeMap::new() });
+        inventory(d).roles[1].weapon = Some("w".into());
+    });
+    panel.select(Some("r1"));
+    let detail = panel.detail.unwrap();
+    assert_eq!(detail.weapon, Some(("w".into(), "Lama".into())));
+    assert!(detail.pieces.iter().all(|p| !p.main_id.is_empty()));
+    assert!(detail.plan.unwrap().needs.iter().all(|n| !n.id.is_empty()));
 }

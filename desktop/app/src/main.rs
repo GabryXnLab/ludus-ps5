@@ -65,8 +65,15 @@ fn main() -> ExitCode {
     if !paths.games.is_dir() {
         paths = Paths::from_env(&here);
     }
-    let executor: Arc<dyn Executor> =
-        if demo { Arc::new(DemoExecutor::default()) } else { Arc::new(Live { ludusd: Ludusd { socket: ludus_proto::socket_path() } }) };
+    let executor: Arc<dyn Executor> = if demo {
+        Arc::new(DemoExecutor::default())
+    } else {
+        Arc::new(Live {
+            ludusd: Ludusd { socket: ludus_proto::socket_path() },
+            paths: paths.clone(),
+            reading: Default::default(),
+        })
+    };
 
     gpui_kit::platform::application().with_assets(kosmos::AllAssets).run(move |cx| {
         gpui_kit::init(cx);

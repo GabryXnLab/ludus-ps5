@@ -43,7 +43,7 @@ pub fn data(profile: GameProfile) -> GameData {
         if i == 4 {
             read.clear();
         }
-        roles.push(Role { id: id.clone(), name: (*name).into(), tracks: read });
+        roles.push(Role { id: id.clone(), name: (*name).into(), tracks: read, weapon: None, filled: None });
         for (n, slot) in profile.slots.iter().enumerate().filter(|_| i < 4) {
             let Some(rarity) = &rarity else { break };
             let subs = profile.subs.iter().cycle().skip(i * 2 + n).take(rarity.max_subs.saturating_sub(i / 2));
@@ -56,9 +56,10 @@ pub fn data(profile: GameProfile) -> GameData {
                 level: rarity.max_level(),
                 main: slot.mains[(i * n) % slot.mains.len()].clone(),
                 subs: subs.map(|s| Sub { stat: s.stat.clone(), value: s.tiers[(i + n) % s.tiers.len()].0 }).collect(),
-                locked: true,
-                discarded: false,
+                locked: Some(true),
+                discarded: Some(false),
                 equipped_by: Some(id.clone()),
+                pile: None,
             });
         }
     }
@@ -77,9 +78,11 @@ pub fn data(profile: GameProfile) -> GameData {
             ("nucleo".into(), source("Boss settimanale", Some(60), None)),
         ]),
         gear_sets: BTreeMap::new(),
+        icons: Default::default(),
+        bases: None,
     };
-    let inventory = Inventory { roles, gear, resources: BTreeMap::from([("exp".into(), 14_000), ("nucleo".into(), 3)]) };
-    GameData { profile, catalog: Loaded::Ready(catalog), inventory: Loaded::Ready(inventory), limits: Loaded::Missing }
+    let inventory = Inventory { roles, roles_complete: true, gear, resources: BTreeMap::from([("exp".into(), 14_000), ("nucleo".into(), 3)]) };
+    GameData { profile, dir: Default::default(), catalog: Loaded::Ready(catalog), inventory: Loaded::Ready(inventory), limits: Loaded::Missing }
 }
 
 /// La ricerca finta in corso sul pezzo più debole.

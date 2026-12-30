@@ -1,13 +1,14 @@
 //! Le stesse prove girano su due giochi con regole di crescita diverse: è ciò che tiene generico il nucleo.
 
+mod goal;
 mod read;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ludus_gear::cost::{farm, Cost, Source, Stamina};
-use ludus_gear::labels::{auto_plans, review, weakest, Label};
-use ludus_gear::upgrade::{chance, Limits, Next, Search};
+use ludus_gear::labels::{auto_plans, review, Label, Roster, Wanted};
+use ludus_gear::upgrade::{chance, ready, Limits, Next, Search};
 use ludus_gear::{advice, score, store, GameProfile, Gear, Inventory, Role, RoleGuide, Sub};
 
 fn wuwa() -> GameProfile {
@@ -42,9 +43,10 @@ fn echo(id: &str, level: u32, subs: &[(&str, f64)]) -> Gear {
         level,
         main: "crit_rate".into(),
         subs: subs.iter().map(|(s, v)| Sub { stat: s.to_string(), value: *v }).collect(),
-        locked: false,
-        discarded: false,
+        locked: Some(false),
+        discarded: Some(false),
         equipped_by: None,
+        pile: None,
     }
 }
 
@@ -112,6 +114,9 @@ fn search_drops_the_unlucky_piece_and_moves_on() {
     let search = Search::new(&p, &g, 40.0, limits(1_000_000, 10));
     let Next::Upgrade { gear, to, .. } = search.next(&[echo("sfortunato", 15, &BAD[..3]), echo("nuovo", 0, &[])]) else { panic!() };
     assert_eq!((gear.as_str(), to), ("nuovo", 5));
+    // Se lo scarto non è stato letto, non si spende sul pezzo.
+    let unread = Gear { discarded: None, ..echo("ignoto", 0, &[]) };
+    assert_eq!(search.next(&[unread]), Next::NoCandidate);
 }
 
 #[test]
@@ -143,22 +148,60 @@ fn a_whole_search_never_spends_over_the_limit() {
     assert!(s.spent()["echo_exp"] <= 200_000 && s.touched().len() <= 6);
 }
 
+/// L'inventario di chi possiede `roles`, tutti letti.
+fn owning(roles: &[&str], gear: Vec<Gear>) -> Inventory {
+    let role = |id: &&str| Role { id: id.to_string(), name: id.to_string(), tracks: BTreeMap::new(), weapon: None, filled: None };
+    Inventory { roles: roles.iter().map(role).collect(), roles_complete: true, gear, ..Default::default() }
+}
+
+fn worn(role: &str, subs: &[(&str, f64)]) -> Vec<Gear> {
+    (0..5).map(|n| Gear { equipped_by: Some(role.into()), ..echo(&format!("{role}/{n}"), 25, subs) }).collect()
+}
+
 #[test]
 fn leftovers_are_kept_for_another_role_and_the_rest_discarded() {
     let p = wuwa();
-    let tank = guide("tank", "S", &[("cost4", &["crit_rate"])], &[("def_pct", 1.0), ("hp", 0.5)]);
-    let guides = [dps(), tank];
-    let mut worn = echo("indossato", 25, PERFECT);
-    worn.equipped_by = Some("dps".into());
-    let eq = weakest(&p, &guides, &[worn.clone()]);
+    let guides = [dps(), guide("tank", "S", &[("cost4", &["crit_rate"])], &[("def_pct", 1.0), ("hp", 0.5)])];
+    let label = |owned: &Inventory, gear: &Gear| review(&p, &Roster::new(&p, &guides, owned), gear, 0.05).label;
     let left = echo("avanzo", 25, BAD);
-    let v = review(&p, &guides, &eq, &left, 0.05);
-    assert_eq!((v.label, v.best_for.unwrap().0.as_str()), (Label::Keep, "tank"));
-    assert_eq!(review(&p, &guides[..1], &eq, &left, 0.05).label, Label::Discard);
-    // Un doppione alla pari non è un miglioramento.
-    assert_eq!(review(&p, &guides[..1], &eq, &echo("doppione", 25, PERFECT), 0.05).label, Label::Discard);
-    assert_eq!(review(&p, &guides[..1], &eq, &worn, 0.05).label, Label::Keep);
-    assert_eq!(review(&p, &[], &eq, &left, 0.05).label, Label::Leave, "senza guide non si giudica");
+    let both = owning(&["dps", "tank"], worn("dps", PERFECT));
+    let v = review(&p, &Roster::new(&p, &guides, &both), &left, 0.05);
+    assert_eq!((v.label, v.useful_for[0].0.as_str(), v.useful_for.len()), (Label::Lock, "tank", 1));
+    // Chi non è sbloccato non conta.
+    let mut alone = owning(&["dps"], worn("dps", PERFECT));
+    assert_eq!(label(&alone, &left), Label::Discard);
+    // Un doppione alla pari non è un miglioramento, ma con un posto libero serve anche lui.
+    let twin = echo("doppione", 25, PERFECT);
+    assert_eq!(label(&alone, &twin), Label::Discard);
+    let missing_one = owning(&["dps"], worn("dps", PERFECT)[1..].to_vec());
+    assert_eq!(label(&missing_one, &twin), Label::Lock);
+    assert_eq!(label(&alone, &alone.gear[0]), Label::Keep);
+    assert_eq!(label(&alone, &Gear { locked: None, ..left.clone() }), Label::Leave, "blocco non letto");
+    alone.roles_complete = false;
+    assert_eq!(label(&alone, &left), Label::Leave, "manca forse un personaggio");
+    assert_eq!(label(&owning(&["dps", "senza_guida"], worn("dps", PERFECT)), &left), Label::Leave);
+}
+
+/// Set sbagliato: si tiene se così com'è batte ciò che uno indossa, non per ciò che potrebbe diventare.
+#[test]
+fn an_off_set_leftover_counts_for_what_it_is() {
+    let (p, guides) = (wuwa(), [dps()]);
+    let owned = owning(&["dps"], worn("dps", BAD));
+    let roster = Roster::new(&p, &guides, &owned);
+    let off = |level, subs: &[(&str, f64)]| Gear { set: "altro".into(), ..echo("fuori set", level, subs) };
+    assert_eq!(review(&p, &roster, &off(25, PERFECT), 0.05).label, Label::Lock);
+    assert_eq!(review(&p, &roster, &off(0, &[]), 0.05).label, Label::Discard);
+}
+
+#[test]
+fn a_piece_in_use_is_never_the_answer_and_free_leftovers_are() {
+    let (p, g) = (wuwa(), dps());
+    let used = Gear { equipped_by: Some("altro".into()), ..echo("in uso", 25, PERFECT) };
+    let half = echo("mezzo", 25, &[("crit_rate", 8.1), ("def", 40.0), ("hp", 320.0), ("heavy", 6.4), ("atk_pct", 7.9)]);
+    let all = [used, echo("scarso", 25, BAD), half];
+    assert_eq!(Search::new(&p, &g, 80.0, limits(1_000_000, 10)).next(&all), Next::NoCandidate);
+    let found: Vec<&str> = ready(&p, &g, 10.0, &all).iter().map(|r| r.0.id.as_str()).collect();
+    assert_eq!(found, ["mezzo"]);
 }
 
 #[test]
@@ -175,7 +218,7 @@ fn boost_games_use_the_same_engine_and_never_discard_destructively() {
     let c = chance(&p, &g, &r, 50.0);
     assert!(c > 0.0 && c < 1.0, "{c}");
     r.set = "inutile".into();
-    assert_eq!(review(&p, &[g], &BTreeMap::new(), &r, 0.05).label, Label::Leave);
+    assert_eq!(review(&p, &Roster::new(&p, &[g], &owning(&["r"], vec![])), &r, 0.05).label, Label::Leave);
 }
 
 #[test]
@@ -209,12 +252,18 @@ fn role_score_counts_empty_slots_and_ranks_the_worst_first() {
     let mut b = echo("b", 25, BAD);
     a.equipped_by = Some("dps".into());
     b.equipped_by = Some("dps".into());
-    let role = Role { id: "dps".into(), name: "D".into(), tracks: BTreeMap::from([("level".into(), 45)]) };
+    let role = Role { id: "dps".into(), name: "D".into(), tracks: BTreeMap::from([("level".into(), 45)]), weapon: None, filled: None };
     let max = BTreeMap::from([("level".to_string(), 90)]);
     let s = score::role(&p, &g, &role, &max, &[a.clone(), b.clone()]);
     assert_eq!((s.growth, s.gear), (Some(50.0), Some(20.0)));
     assert_eq!(s.pieces[0].0, "b");
     assert_eq!(score::role(&p, &g, &role, &max, &[]).gear, None, "nessun pezzo letto non è zero");
+    let bare = Role { filled: Some(0), ..role.clone() };
+    let empty = score::role(&p, &g, &bare, &max, &[]);
+    assert_eq!((empty.gear, empty.total), (Some(0.0), 25.0), "visti tutti vuoti è zero: sta peggio di chi ha qualcosa");
+    let plain = Gear { equipped_by: Some("dps".into()), ..echo("nudo", 0, &[]) };
+    let plain = score::role(&p, &g, &role, &max, &[plain]).gear.unwrap();
+    assert_eq!(format!("{plain:.0}"), "0", "senza secondarie il punteggio è 0, non -0");
     let mut silent = echo("muto", 25, PERFECT);
     silent.slot = "cost1".into();
     silent.equipped_by = Some("dps".into());
@@ -244,7 +293,7 @@ fn missing_materials_skip_done_steps_and_name_unread_tracks() {
         name: "R".into(),
         tracks: BTreeMap::from([("level".into(), vec![step(20, 1), step(40, 10), step(90, 100)]), ("skill".into(), vec![step(2, 5)])]),
     };
-    let owned = Role { id: "r".into(), name: "R".into(), tracks: BTreeMap::from([("level".into(), 20)]) };
+    let owned = Role { id: "r".into(), name: "R".into(), tracks: BTreeMap::from([("level".into(), 20)]), weapon: None, filled: None };
     let (cost, unread) = role.missing(&owned, &BTreeMap::from([("level".into(), 40)]));
     assert_eq!((cost["coin"], unread), (10, vec!["skill".to_string()]));
     assert_eq!(role.missing(&owned, &BTreeMap::new()).0["coin"], 110);
@@ -257,6 +306,30 @@ fn a_guide_silent_on_the_slot_never_discards() {
     g.mains.remove("cost4");
     let e = echo("a", 25, BAD);
     assert_eq!(score::gear(&p, &g, &e), None);
-    assert_eq!(review(&p, &[g.clone()], &BTreeMap::new(), &e, 0.05).label, Label::Leave);
+    assert_eq!(review(&p, &Roster::new(&p, &[g.clone()], &owning(&[&g.role], vec![])), &e, 0.05).label, Label::Leave);
     assert!(auto_plans(&p, &[g])[0].unknown.contains("cost4"));
+}
+
+/// Un pezzo appena trovato si giudica su tutti i posseduti: la stessa principale può servire a un guaritore e non a chi attacca.
+#[test]
+fn a_fresh_piece_is_judged_on_every_owned_role() {
+    let p = wuwa();
+    let healer = guide("healer", "S", &[("cost4", &["heal"]), ("cost3", &["energy"]), ("cost1", &["hp_pct"])], &[("hp_pct", 1.0)]);
+    // La seconda fonte aggiunge una principale per lo stesso personaggio.
+    let other = guide("dps", "S", &[("cost3", &["fusion"]), ("cost1", &["atk_pct"])], &[]);
+    let guides = [dps(), healer, other];
+    let fresh = |slot: &str, main: &str| Gear { slot: slot.into(), main: main.into(), ..echo("nuovo", 0, &[]) };
+    let label = |owned: &Inventory, g: &Gear| Wanted::new(&p, &guides, owned).fresh(&p, g);
+    let (both, alone) = (owning(&["dps", "healer"], vec![]), owning(&["dps"], vec![]));
+    for (slot, main) in [("cost4", "crit_rate"), ("cost4", "heal"), ("cost3", "fusion"), ("cost3", "energy"), ("cost1", "hp_pct")] {
+        assert_eq!(label(&both, &fresh(slot, main)), Label::Lock, "{slot} {main}");
+    }
+    assert_eq!(label(&both, &fresh("cost3", "def_pct")), Label::Discard);
+    assert_eq!(label(&alone, &fresh("cost4", "heal")), Label::Discard, "il guaritore non è sbloccato");
+    assert_eq!(label(&both, &Gear { set: "di nessuno".into(), ..fresh("cost4", "crit_rate") }), Label::Discard);
+    assert_eq!(label(&both, &Gear { locked: Some(true), ..fresh("cost3", "def_pct") }), Label::Keep, "bloccato a mano: non si scarta");
+    assert_eq!(label(&both, &Gear { locked: None, ..fresh("cost3", "def_pct") }), Label::Leave);
+    assert_eq!(label(&both, &Gear { level: 5, ..fresh("cost3", "def_pct") }), Label::Leave, "già potenziato: lo giudica review");
+    assert_eq!(label(&Inventory { roles_complete: false, ..both.clone() }, &fresh("cost3", "def_pct")), Label::Leave);
+    assert_eq!(label(&owning(&["dps", "senza_guida"], vec![]), &fresh("cost3", "def_pct")), Label::Leave);
 }
