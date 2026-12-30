@@ -66,11 +66,11 @@ impl<'a> Search<'a> {
 
     pub fn next(&self, candidates: &[Gear]) -> Next {
         let scored = |g: &Gear| score::gear(self.profile, self.guide, g).unwrap_or(0.0);
-        if let Some(best) = candidates.iter().filter(|g| scored(g) >= self.target).max_by(|a, b| scored(a).total_cmp(&scored(b))) {
+        if let Some(best) = candidates.iter().filter(|g| g.equipped_by.is_none() && scored(g) >= self.target).max_by(|a, b| scored(a).total_cmp(&scored(b))) {
             return Next::Found { gear: best.id.clone(), score: scored(best) };
         }
         let (mut best, mut blocked): (Option<(f64, Next)>, bool) = (None, false);
-        for g in candidates.iter().filter(|g| !g.discarded && g.equipped_by.is_none()) {
+        for g in candidates.iter().filter(|g| g.discarded == Some(false) && g.equipped_by.is_none()) {
             let Some(rarity) = self.profile.rarity(g.rarity) else { continue };
             let Some(step) = rarity.next_step(g.level) else { continue };
             let chance = chance(self.profile, self.guide, g, self.target);
@@ -102,6 +102,15 @@ impl<'a> Search<'a> {
             .sum();
         if s > 0.0 { s } else { 1.0 }
     }
+}
+
+/// I pezzi liberi che così come sono battono `now`, il migliore per primo: spesso avanzi livellati per un altro. Si
+/// guardano prima di spendere e quando la ricerca finisce senza aver trovato.
+pub fn ready<'a>(profile: &GameProfile, guide: &RoleGuide, now: f64, gear: &'a [Gear]) -> Vec<(&'a Gear, f64)> {
+    let free = gear.iter().filter(|g| g.equipped_by.is_none());
+    let mut out: Vec<_> = free.filter_map(|g| score::gear(profile, guide, g).filter(|s| *s > now).map(|s| (g, s))).collect();
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out
 }
 
 /// Probabilità che il pezzo, portato al massimo, arrivi a `target`. Simulazione a seme fisso: stesso pezzo, stessa

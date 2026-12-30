@@ -15,6 +15,9 @@ pub struct GameProfile {
     pub slots: Vec<SlotDef>,
     /// Quanti pezzi indossa un personaggio: i posti vuoti contano zero nel punteggio.
     pub pieces: usize,
+    /// Somma massima dei `weight` dei pezzi indossati («COST n/12»). Assente = il gioco non ne ha una.
+    #[serde(default)]
+    pub weight_cap: Option<u32>,
     pub rarities: Vec<Rarity>,
     pub growth: Growth,
     /// Vero se una statistica secondaria non può ripetere la principale (relic di HSR); gli Echo possono.
@@ -46,6 +49,9 @@ pub struct StatDef {
 pub struct SlotDef {
     pub id: String,
     pub mains: Vec<String>,
+    /// Quanto conta verso `weight_cap`.
+    #[serde(default)]
+    pub weight: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -138,7 +144,8 @@ impl GameProfile {
             if r.steps.windows(2).any(|w| w[0].to >= w[1].to) {
                 errors.push(format!("rarities: {} ha passi non crescenti", r.id));
             }
-            if self.growth == Growth::Reveal && r.initial_subs + r.steps.len() != r.max_subs {
+            // Zero secondarie = pezzo che sale di livello e basta.
+            if self.growth == Growth::Reveal && r.max_subs > 0 && r.initial_subs + r.steps.len() != r.max_subs {
                 errors.push(format!("rarities: {} rivela un numero di secondarie diverso da max_subs", r.id));
             }
         }

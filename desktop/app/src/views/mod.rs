@@ -6,10 +6,12 @@ mod roles;
 mod search;
 mod weakest;
 
+use std::path::PathBuf;
+
 use kosmos::prelude::*;
 use kosmos_shell::Form;
 use ludus_panel::Command;
-use ludus_panel::state::Mood;
+use ludus_panel::state::{Mood, points};
 
 use crate::shell::Shell;
 
@@ -24,9 +26,31 @@ fn tone(mood: Mood) -> Tone {
     }
 }
 
-/// Un punteggio 0-100 senza decimali, o «—».
-fn points(score: Option<f64>) -> String {
-    score.map_or("—".into(), |s| format!("{s:.0}"))
+/// L'icona di ciò che si nomina; senza file, o con un file rotto, l'iniziale nella stessa misura. GPUI legge e
+/// decodifica fuori dal filo della finestra e tiene l'immagine pronta: ridisegnare non rilegge.
+fn thumb(id: impl Into<ElementId>, path: Option<PathBuf>, name: &str, size: TileSize) -> AnyElement {
+    let name = SharedString::from(name.to_owned());
+    let alt = name.clone();
+    let letter = move || IconTile::letter(name.clone()).size(size).tone(Tone::Neutral).into_any_element();
+    let Some(path) = path else { return letter() };
+    Frame::new()
+        .fixed()
+        .child(Picture::new(id, path, alt).w(size.side()).h(size.side()).contain().fallback(move |_, _| letter()))
+        .into_any_element()
+}
+
+/// Icona e testo sulla stessa riga; senza icona resta il solo testo (un set o una statistica non hanno iniziale).
+fn tagged(id: impl Into<ElementId>, path: Option<PathBuf>, label: &str, content: impl IntoElement) -> Row {
+    Row::new()
+        .gap(Spacing::S1)
+        .items(Items::Center)
+        .when_some(path, |row, path| row.child(thumb(id, Some(path), label, TileSize::Xs)))
+        .child(content)
+}
+
+/// Come `tagged`, con un testo su una riga sola: senza la larghezza della riga si taglierebbe anche con spazio libero.
+fn tagged_line(id: impl Into<ElementId>, path: Option<PathBuf>, label: &str, text: Text) -> Row {
+    tagged(id, path, label, Frame::new().grow().no_min_w().child(text.lines(1)))
 }
 
 fn score_pill(score: Option<f64>) -> Pill {

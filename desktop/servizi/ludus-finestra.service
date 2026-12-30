@@ -1,0 +1,9 @@
+[Unit]
+Description=Ludus: finestra sopra lo stream
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+ExecStart=%h/.local/share/ludus/finestra/avvia
+Restart=on-failure
+RestartSec=2

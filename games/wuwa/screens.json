@@ -1,0 +1,89 @@
+{
+ "size": [1280, 720],
+ "title": [44, 30, 170, 34],
+ "enter": [
+  {"button": "OPT", "expect": "si apre il menu del gioco", "until": "Terminal"},
+  {"button": "DN", "expect": "il fuoco va su Resonators", "cursor": [574, 324, 24, 28]},
+  {"button": "X", "expect": "si apre Resonators sulla scheda Overview", "until": "Overview"}
+ ],
+ "leave": [
+  {"button": "O", "expect": "si torna al menu del gioco", "until": "Terminal"},
+  {"button": "O", "expect": "si torna al mondo"}
+ ],
+ "tabs": ["Overview", "Weapon", "Echo", "Forte"],
+ "next_tab": "DN",
+ "previous_tab": "UP",
+ "next_role": "R1",
+ "role_name": {"tab": "Overview", "zone": [136, 130, 240, 32]},
+ "weapon_name": {"tab": "Weapon", "zone": [136, 130, 240, 32]},
+ "tracks": {
+  "level": {"tab": "Overview", "zone": [136, 168, 130, 30]},
+  "weapon": {"tab": "Weapon", "zone": [136, 168, 130, 30]},
+  "skill.normal": {"tab": "Forte", "zone": [262, 626, 104, 34]},
+  "skill.skill": {"tab": "Forte", "zone": [414, 536, 104, 34]},
+  "skill.forte": {"tab": "Forte", "zone": [592, 502, 104, 34]},
+  "skill.liberation": {"tab": "Forte", "zone": [770, 536, 104, 34]},
+  "skill.intro": {"tab": "Forte", "zone": [922, 626, 104, 34]}
+ },
+ "gear": {
+  "tab": "Echo",
+  "open": [
+   {"button": "X", "expect": "il fuoco va sulla ruota degli Echo", "cursor": [1056, 178, 28, 28],
+    "from": {"title": "Echo", "cursor": [8, 292, 24, 30]}},
+   {"button": "X", "expect": "si apre il dettaglio del primo slot, col fuoco sul pezzo indossato, ovunque sia in griglia",
+    "shows": {"zone": [40, 48, 72, 30], "text": "/"}, "from": {"title": "Echo", "cursor": [1056, 178, 28, 28]}},
+   {"button": "O", "expect": "il fuoco passa dalla griglia alla colonna degli slot", "cursor": [10, 150, 24, 30]}
+  ],
+  "close": [
+   {"button": "O", "expect": "si torna alla ruota degli Echo", "until": "Echo"},
+   {"button": "O", "expect": "il fuoco torna al menu delle schede", "cursor": [8, 292, 24, 30]}
+  ],
+  "slots": [[10, 150, 24, 30], [14, 262, 24, 30], [18, 333, 24, 30], [14, 405, 24, 30], [12, 477, 26, 30]],
+  "plus": [[74, 165], [74, 276], [74, 348], [74, 420], [74, 492]],
+  "next": "DN",
+  "head": [996, 94, 250, 52],
+  "main": [1025, 152, 221, 28],
+  "subs": [1025, 202, 221, 142],
+  "subs_end": "Scroll",
+  "subs_ignore": ["Upgrade to"],
+  "subs_pending": ["To be Tuned", "Activate New Substat"],
+  "set": [996, 330, 250, 290],
+  "set_mark": "(",
+  "action": [1015, 646, 110, 34],
+  "worn": "Remove",
+  "owner": [1010, 618, 236, 30],
+  "owner_mark": "Equipped by",
+  "total": {"zone": [40, 48, 72, 30], "closed": [886, 94, 70, 26]},
+  "rarity": {"zone": [1000, 98, 130, 24], "hues": {"5": 55, "4": 277, "3": 217, "2": 130}},
+  "locked": {"zone": [1227, 131, 2, 4], "on": [190, 255], "off": [130, 180]},
+  "discarded": {"zone": [1168, 130, 10, 6], "on": [60, 125], "off": [160, 255]}
+ },
+ "protagonist": {"player": [250, 180, 180, 38], "form": [164, 106, 90, 28], "name": "Rover: {}"},
+ "stock": {
+  "enter": 2,
+  "next_page": "R1",
+  "pages": {"cost1": [217, 36, 8, 14], "cost3": [279, 36, 8, 14], "cost4": [341, 36, 8, 14]},
+  "actions": ["Equip", "Switch", "Remove"],
+  "lock": "L3", "discard": "L2",
+  "set": {
+   "chosen": [206, 72, 136, 28], "empty": {"zone": [180, 352, 130, 32], "text": "No Filter Result"},
+   "open": "Q", "first": [186, 118, 150, 30], "first_text": "Filter On/Off",
+   "cursor": [128, 114, 26, 460], "names": [186, 112, 146, 464]
+  },
+  "sort": {
+   "open": [
+    {"button": "OPT", "expect": "il fuoco va sui filtri in basso", "cursor": [110, 648, 28, 28]},
+    {"button": "RT", "expect": "il fuoco va sul menu dell'ordine", "cursor": [188, 648, 28, 28]}
+   ],
+   "title": [80, 66, 90, 34], "title_text": "Sort", "cursor": [146, 130, 660, 410], "names": [196, 130, 226, 410], "column": 316,
+   "reset": "Q", "confirm": "T", "done": [188, 648, 28, 28], "back": "O", "max": 6,
+   "main": {"hp_pct": "Main: HP%", "atk_pct": "Main: ATK%", "def_pct": "Main: DEF%", "crit_rate": "Main: Crit. Rate", "crit_dmg": "Main: Crit. DMG",
+    "heal": "Main: Healing Bonus", "glacio": "Main: Glacio DMG+", "fusion": "Main: Fusion DMG+", "electro": "Main: Electro DMG+", "aero": "Main: Aero DMG+",
+    "spectro": "Main: Spectro DMG+", "havoc": "Main: Havoc DMG+", "energy": "Main: Energy Regen"},
+   "sub": {"hp": "Sub: HP", "hp_pct": "Sub: HP%", "atk": "Sub: ATK", "atk_pct": "Sub: ATK%", "def": "Sub: DEF", "def_pct": "Sub: DEF%",
+    "crit_rate": "Sub: Crit. Rate", "crit_dmg": "Sub: Crit. DMG", "energy": "Sub: Energy Regen", "skill": "Sub: Reson. Skill DMG+",
+    "liberation": "Sub: Reson. Liberation DMG+", "basic": "Sub: BA DMG+", "heavy": "Sub: HA DMG+"}
+  },
+  "cells": {"first": [128, 144, 18, 28], "step": [90, 107], "pile": [18, 39, 82, 20], "columns": 3, "rows": 4}
+ }
+}

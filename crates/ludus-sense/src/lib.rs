@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod cascade;
 pub mod effect;
+mod outage;
 pub mod screens;
 pub mod sound;
 pub mod source;

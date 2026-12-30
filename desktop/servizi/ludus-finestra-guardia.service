@@ -1,0 +1,10 @@
+[Unit]
+Description=Ludus: apre la finestra insieme allo stream di Chiaki
+
+[Service]
+ExecStart=/usr/bin/env python3 %h/.local/share/ludus/finestra/guardia_stream.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

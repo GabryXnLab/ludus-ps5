@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::outage::Outage;
+
 pub const RATE: u32 = 48_000;
 pub const CHANNELS: u16 = 2;
 /// 10 ms per blocco: l'errore di datazione di un blocco resta sotto un tick del mixer (8 ms) più il buffer.
@@ -68,10 +70,11 @@ impl Drop for AudioSource {
 }
 
 fn run(shared: &Shared, command: &[String], on_chunk: &dyn Fn(Instant, &[i16])) {
+    let mut outage = Outage::default();
     while !shared.stop.load(Ordering::Relaxed) {
         if let Err(e) = run_once(shared, command, on_chunk) {
-            if !shared.stop.load(Ordering::Relaxed) {
-                eprintln!("ludus-sense: sorgente audio fermata ({e}), riavvio");
+            if !shared.stop.load(Ordering::Relaxed) && outage.is_new(shared.chunks.load(Ordering::Relaxed), &e.to_string()) {
+                eprintln!("ludus-sense: sorgente audio fermata ({e}), riprovo in silenzio");
             }
         }
         if let Some(mut child) = shared.child.lock().unwrap().take() {

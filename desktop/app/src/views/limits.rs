@@ -1,6 +1,7 @@
 use kosmos::prelude::*;
 use ludus_gear::upgrade::Limits;
 
+use super::thumb;
 use crate::shell::Shell;
 
 /// Cursori e non campi: la finestra non prende la tastiera.
@@ -12,10 +13,13 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
     let caps: Vec<Stack> = game.caps().into_iter().map(|(id, name, cap, top)| {
         // Quaranta tacche: mezzo pezzo intero l'una.
         let key = id.clone();
+        let key_of_icon = id.clone();
         let slider = slider(SharedString::from(id), &name, cap as f32, top as f32, (top as f32 / 40.).max(1.), cx, move |l, v| {
             l.budget.insert(key.clone(), v as u64);
         });
-        line(name, format_number_in(cap as f64, 0, None, ','), slider)
+        let icon = game.icon(|i| &i.resources, &key_of_icon);
+        let icon = thumb(SharedString::from(format!("cap-{key_of_icon}")), icon, &name, TileSize::Sm);
+        line(Some(icon), name, format_number_in(cap as f64, 0, None, ','), slider)
     }).collect();
     let pieces = slider("max-pieces".into(), "Pezzi massimi", l.max_pieces as f32, 50., 1., cx, |l, v| l.max_pieces = v as usize);
     let chance = slider("min-chance".into(), "Probabilità minima", l.min_chance as f32 * 100., 100., 1., cx, |l, v| l.min_chance = f64::from(v) / 100.);
@@ -25,15 +29,22 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         .child(SectionLabel::new("Tetto di spesa"))
         .children(caps)
         .child(SectionLabel::new("Prudenza"))
-        .child(line("Pezzi massimi".into(), l.max_pieces.to_string(), pieces))
-        .child(line("Probabilità minima".into(), format!("{:.0} %", l.min_chance * 100.), chance))
+        .child(line(None, "Pezzi massimi".into(), l.max_pieces.to_string(), pieces))
+        .child(line(None, "Probabilità minima".into(), format!("{:.0} %", l.min_chance * 100.), chance))
         .into_any_element()
 }
 
-fn line(name: String, value: String, slider: ControlledSlider) -> Stack {
+fn line(icon: Option<AnyElement>, name: String, value: String, slider: ControlledSlider) -> Stack {
     Stack::new()
         .gap(Spacing::S1)
-        .child(Row::new().justify(Justify::Between).child(Text::body(name)).child(Text::numeric(value).ink(Ink::Fg2)))
+        .child(
+            Row::new()
+                .gap(Spacing::S2)
+                .items(Items::Center)
+                .when_some(icon, |row, icon| row.child(icon))
+                .child(Frame::new().grow().no_min_w().child(Text::body(name)))
+                .child(Text::numeric(value).ink(Ink::Fg2)),
+        )
         .child(slider)
 }
 
