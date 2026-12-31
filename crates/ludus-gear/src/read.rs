@@ -93,13 +93,13 @@ pub fn gear(profile: &GameProfile, catalog: &Catalog, lines: GearLines, rarity: 
     out.level = level(&head, false, top.unwrap_or(0), Field::Level, &mut out.doubts);
 
     let names = catalog.gear_sets.keys().map(|n| (n.as_str(), n.as_str()));
-    out.name = pick(&head, names, Field::Name, &mut out.doubts);
+    out.name = pick(&wrapped(lines.head), names, Field::Name, &mut out.doubts);
     if out.name.is_none() && !doubted(&out.doubts, &Field::Name) {
         missing(&mut out.doubts, Field::Name);
     }
 
     read_main(profile, lines.main, &mut out);
-    read_set(catalog, &head, &mut out);
+    read_set(catalog, &wrapped(lines.head), &mut out);
     read_slot(profile, &head, &mut out);
     read_subs(profile, rarity, lines.subs, &mut out);
     out
@@ -109,7 +109,7 @@ pub fn gear(profile: &GameProfile, catalog: &Catalog, lines: GearLines, rarity: 
 pub fn role(catalog: &Catalog, name: &[Line], tracks: &[(&str, &[Line])]) -> RoleRead {
     let mut out = RoleRead::default();
     let names = catalog.roles.iter().map(|r| (r.name.as_str(), r.id.as_str()));
-    out.id = pick(&texts(name), names, Field::Name, &mut out.doubts);
+    out.id = pick(&wrapped(name), names, Field::Name, &mut out.doubts);
     let found = out.id.as_ref().and_then(|id| catalog.roles.iter().find(|r| &r.id == id));
     out.name = found.map(|r| r.name.clone());
     if found.is_none() && !doubted(&out.doubts, &Field::Name) {
@@ -154,6 +154,20 @@ pub fn joined(row: &[&Line]) -> String {
     row.iter().map(|l| l.text.trim()).collect::<Vec<_>>().join(" ")
 }
 
+/// Le righe con un valore. Un nome lungo va a capo sotto il suo («Resonance Skill DMG 10.1%», «Bonus»): la riga senza cifre torna
+/// prima del valore, altrimenti «DMG 10.1%» si legge anche come 0,1 (dal vivo, 2026-12-30).
+fn unwrapped(rows: &[Vec<&Line>]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for text in rows.iter().map(|r| joined(r)) {
+        let digits = |t: &str| t.contains(|c: char| c.is_ascii_digit());
+        match out.last_mut().and_then(|above| Some((above.rfind(' ').filter(|at| digits(&above[*at..]))?, above))) {
+            Some((at, above)) if !digits(&text) => above.insert_str(at, &format!(" {text}")),
+            _ => out.push(text),
+        }
+    }
+    out
+}
+
 /// Ogni riga intera e, se è fatta di più riquadri, anche ciascuno da solo.
 fn texts(lines: &[Line]) -> Vec<String> {
     let mut out = Vec::new();
@@ -163,6 +177,13 @@ fn texts(lines: &[Line]) -> Vec<String> {
             out.extend(row.iter().map(|l| l.text.trim().to_owned()));
         }
     }
+    out
+}
+
+/// Come [`texts`], più ogni coppia di righe vicine: un nome lungo va a capo.
+fn wrapped(lines: &[Line]) -> Vec<String> {
+    let mut out = texts(lines);
+    out.extend(rows(lines).windows(2).map(|w| format!("{} {}", joined(&w[0]), joined(&w[1]))));
     out
 }
 
@@ -177,13 +198,19 @@ pub fn contains(text: &str, part: &str) -> bool {
     !part.is_empty() && text.windows(part.len()).any(|w| w == part)
 }
 
-/// Chiave di confronto che ignora spazi, punteggiatura e gli scambi soliti dell'OCR (O/0, l/1/I).
+/// Chiave di confronto che ignora spazi, punteggiatura e gli scambi soliti dell'OCR (O/0, l/1/I, accenti).
 fn key(text: &str) -> Vec<char> {
     text.to_lowercase()
         .chars()
         .map(|c| match c {
             '0' => 'o',
-            '1' | 'i' | '|' => 'l',
+            '1' | 'i' | 'í' | '|' => 'l',
+            // Un puntino dello sfondo sopra una lettera diventa un accento («Plañar Sphere», 2026-12-30).
+            'à' | 'á' | 'â' | 'ä' | 'å' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
             c => c,
         })
         .filter(|c| c.is_alphanumeric())
@@ -413,13 +440,18 @@ fn read_slot(profile: &GameProfile, head: &[String], out: &mut GearRead) {
     }
 }
 
-/// Il valore è la somma di al più `rolls` tiri? Ogni tiro può essere arrotondato di mezzo decimo.
-fn rollable(tiers: &[(f64, f64)], value: f64, rolls: usize) -> bool {
+/// Il valore è la somma di al più `rolls` tiri? Ogni tiro può essere arrotondato di mezzo decimo; con `cut` è invece la
+/// somma a essere tagliata, e ne manca meno di `cut`.
+fn rollable(tiers: &[(f64, f64)], value: f64, rolls: usize, cut: Option<f64>) -> bool {
     let milli = |v: f64| (v * 1000.0).round() as i64;
     let mut sums = BTreeSet::from([0]);
     for n in 1..=rolls {
         sums = sums.iter().flat_map(|s| tiers.iter().map(move |t| s + milli(t.0))).collect();
-        if sums.iter().any(|s| (s - milli(value)).abs() <= 50 * n as i64) {
+        let near = |s: &i64| match cut {
+            Some(cut) => (-1..milli(cut) + 1).contains(&(s - milli(value))),
+            None => (s - milli(value)).abs() <= 50 * n as i64,
+        };
+        if sums.iter().any(near) {
             return true;
         }
     }
@@ -432,14 +464,15 @@ fn read_subs(profile: &GameProfile, rarity: Option<&Rarity>, lines: &[Line], out
         Growth::Reveal => 1,
         Growth::RevealThenBoost => 1 + rarity.map_or_else(|| profile.rarities.iter().map(passed).max().unwrap_or(0), passed),
     };
-    for row in rows(lines) {
-        let text = joined(&row);
+    for text in unwrapped(&rows(lines)) {
         let Some((stat, value)) = stat_row(profile, &text) else {
             out.doubts.push(Doubt::Unreadable { text });
             continue;
         };
         out.doubts.extend(lost_percent(profile, stat, value));
-        if !profile.sub(&stat.id).is_some_and(|d| rollable(&d.tiers, value, rolls)) {
+        let cut = profile.truncated.then_some(if stat.percent { 0.1 } else { 1.0 });
+        let own = rarity.and_then(|r| r.tiers.get(&stat.id));
+        if !own.or(profile.sub(&stat.id).map(|d| &d.tiers)).is_some_and(|t| rollable(t, value, rolls, cut)) {
             out.doubts.push(Doubt::NotARoll { stat: stat.id.clone(), value });
         }
         let repeats_main = profile.main_excludes_sub && out.main.as_ref() == Some(&stat.id);
@@ -455,8 +488,15 @@ fn read_subs(profile: &GameProfile, rarity: Option<&Rarity>, lines: &[Line], out
         (Growth::Reveal, Some(r), Some(_)) => Some((r.initial_subs + passed(r)).min(r.max_subs)),
         _ => None,
     };
+    // Dove crescono, il livello dice solo quante sono almeno.
+    let least = match (profile.growth, rarity, out.level) {
+        (Growth::RevealThenBoost, Some(r), Some(_)) => r.least_subs.map_or(0, |least| (least + passed(r)).min(r.max_subs)),
+        _ => 0,
+    };
     if read > most {
         out.doubts.push(Doubt::SubCount { read, expected: most });
+    } else if read < least {
+        out.doubts.push(Doubt::SubCount { read, expected: least });
     } else if let Some(expected) = due.filter(|d| *d != read) {
         out.doubts.push(Doubt::SubCount { read, expected });
     }

@@ -31,3 +31,7 @@ opt-level = 2
 # Simulazioni da migliaia di prove per pezzo.
 [profile.dev.package.ludus-gear]
 opt-level = 2
+
+# Confronti di fotogrammi interi: senza, i suoi test passano da pochi secondi a un minuto e mezzo.
+[profile.dev.package.ludus-tour]
+opt-level = 2

@@ -28,6 +28,12 @@ pub struct Catalog {
     /// Ciò che serve a calcolare le statistiche finali. Assente nei cataloghi generati prima.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bases: Option<crate::goal::Bases>,
+    /// Chi impugna cosa. Facoltativo: senza, di ogni arma non si sa a chi va bene.
+    #[serde(default)]
+    pub arms: Arms,
+    /// Facoltativo: senza, nessun piano di farm.
+    #[serde(default)]
+    pub farm: crate::farm::FarmData,
 }
 
 /// Percorsi delle icone, relativi alla cartella del catalogo. Chi manca ha un segnaposto.
@@ -44,6 +50,21 @@ pub struct Icons {
     /// Per id di statistica del profilo (gli elementi).
     pub stats: BTreeMap<String, String>,
     pub resources: BTreeMap<String, String>,
+}
+
+/// Il tipo di arma, per id: un personaggio impugna solo quelle del suo.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Arms {
+    pub roles: BTreeMap<String, String>,
+    pub weapons: BTreeMap<String, String>,
+}
+
+impl Arms {
+    /// `None` = del personaggio o dell'arma non si sa il tipo.
+    pub fn fits(&self, role: &str, weapon: &str) -> Option<bool> {
+        Some(self.roles.get(role)? == self.weapons.get(weapon)?)
+    }
 }
 
 /// Un personaggio o un'arma: ogni percorso è una lista di passi con il loro costo.

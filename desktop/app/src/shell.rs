@@ -3,12 +3,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::{Styled as _, div};
+use gpui_kit::{AnyWindowHandle, Styled as _, div};
 use kosmos::prelude::*;
 use kosmos_shell::{Expanding, Form};
 use ludus_panel::place::{self, Place};
 use ludus_panel::{Command, Executor, Panel, Paths, Update, demo};
 
+use crate::studio::Studio;
 use crate::views;
 
 /// Ogni quanto si chiede a ludusd come sta: una pausa data altrove si vede entro un secondo.
@@ -17,34 +18,38 @@ const POLL: Duration = Duration::from_secs(1);
 pub struct Shell {
     pub panel: Panel,
     pub tab: usize,
+    /// La scheda della vista grande: le due finestre ne hanno di diverse.
+    pub studio_tab: usize,
     paths: Paths,
     executor: Arc<dyn Executor>,
     demo: bool,
     /// Assente nella finestra normale, che non cambia misura.
     pub shape: Option<Expanding>,
     form: Form,
+    /// La vista grande, se è aperta.
+    studio: Option<AnyWindowHandle>,
 }
 
 impl Shell {
     pub fn new(paths: Paths, executor: Arc<dyn Executor>, demo: bool, shape: Option<Expanding>, form: Form, cx: &mut Context<Self>) -> Self {
-        let mut shell = Self { panel: Panel::default(), tab: 0, paths, executor, demo, shape, form };
+        let mut shell = Self { panel: Panel::default(), tab: 0, studio_tab: 0, paths, executor, demo, shape, form, studio: None };
         match shell.paths.list() {
             Ok(games) => shell.panel.games = games,
             Err(error) => shell.panel.notice = Some(error),
         }
-        if let Some(first) = shell.panel.games.iter().find(|g| g.error.is_none()).or(shell.panel.games.first()) {
+        let asked = std::env::var("LUDUS_DESKTOP_GAME").ok();
+        if let Some(first) = shell.panel.games.iter().find(|g| Some(&g.id) == asked.as_ref()).or(shell.panel.games.iter().find(|g| g.error.is_none())).or(shell.panel.games.first()) {
             let id = first.id.clone();
-            shell.load(&id);
+            shell.load(&id, true, cx);
         }
         if demo {
             shell.panel.apply(Update::Daemon(demo::status(false)));
-            let search = demo::search(&shell.panel);
-            shell.panel.apply(Update::Activity(search));
-            shell.tab = std::env::var("LUDUS_DESKTOP_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
-            shell.panel.select(std::env::var("LUDUS_DESKTOP_ROLE").ok().as_deref());
         } else {
             Self::poll(cx);
         }
+        // Per le catture, coi dati finti e con quelli veri.
+        shell.tab = std::env::var("LUDUS_DESKTOP_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
+        shell.studio_tab = shell.tab;
         shell
     }
 
@@ -59,9 +64,118 @@ impl Shell {
         .detach();
     }
 
-    pub fn load(&mut self, game: &str) {
-        let data = self.paths.load(game).map(|d| if self.demo { demo::data(d.profile) } else { d });
-        self.panel.open(game, data);
+    /// Il gioco scelto a mano: una bozza aperta non si perde.
+    pub fn change_game(&mut self, game: &str, cx: &mut Context<Self>) {
+        if self.panel.can_leave() {
+            self.load(game, false, cx);
+        }
+        cx.notify();
+    }
+
+    /// Ogni cambio alla bozza passa di qui: dopo, parte il calcolo del suo effetto.
+    pub fn edit(&mut self, act: impl FnOnce(&mut Panel), cx: &mut Context<Self>) {
+        self.panel.notice = None;
+        act(&mut self.panel);
+        self.compute(cx);
+        cx.notify();
+    }
+
+    fn compute(&mut self, cx: &mut Context<Self>) {
+        let Some(job) = self.panel.job() else { return };
+        let work = cx.background_executor().spawn(async move { job.run() });
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |shell, cx| {
+                // Annulla e ripeti si salvano da sé.
+                if shell.panel.computed(outcome) {
+                    shell.save_choices(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn save_choices(&mut self, cx: &mut Context<Self>) {
+        let (paths, demo) = (&self.paths, self.demo);
+        self.panel.save(|game, book| if demo { Ok(()) } else { paths.save_choices(game, book) });
+        cx.notify();
+    }
+
+    /// Apre la vista grande, o porta davanti quella che c'è già.
+    pub fn open_studio(&mut self, cx: &mut Context<Self>) {
+        let raised = self.studio.is_some_and(|w| w.update(cx, |_, window, _| window.activate_window()).is_ok());
+        if raised {
+            return;
+        }
+        let opened = Studio::open(cx.entity(), cx);
+        cx.spawn(async move |this, cx| {
+            let opened = opened.await;
+            let _ = this.update(cx, |shell, cx| {
+                match opened {
+                    Ok(window) => shell.studio = Some(window),
+                    Err(error) => shell.panel.notice = Some(format!("Vista grande non aperta: {error:#}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Legge e calcola fuori dal filo della finestra: con migliaia di pezzi ci vogliono decimi di secondo.
+    fn load(&mut self, game: &str, first: bool, cx: &mut Context<Self>) {
+        let (opening, paths, demo) = (self.panel.begin(game), self.paths.clone(), self.demo);
+        let work = cx.background_executor().spawn(async move {
+            let data = paths.load(opening.id()).map(|d| if demo { demo::data(d.profile) } else { d });
+            opening.run(data)
+        });
+        cx.spawn(async move |this, cx| {
+            let opened = work.await;
+            let _ = this.update(cx, |shell, cx| {
+                if shell.panel.opened(opened) && first {
+                    shell.arrange(cx);
+                }
+                // Pezzi arrivati mentre si apriva.
+                shell.recount(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Ciò che le variabili d'ambiente chiedono di mostrare appena aperto il primo gioco: serve alle catture.
+    fn arrange(&mut self, cx: &mut Context<Self>) {
+        if self.demo {
+            let search = demo::search(&self.panel);
+            self.panel.apply(Update::Activity(search));
+        }
+        if let Ok(role) = std::env::var("LUDUS_DESKTOP_ROLE") {
+            self.panel.select(Some(&role));
+        }
+        if let Ok(mode) = std::env::var("LUDUS_DESKTOP_MODE") {
+            self.panel.edit.mode = mode;
+        }
+        if std::env::var_os("LUDUS_DESKTOP_DRAFT").is_some() {
+            demo::draft(&mut self.panel);
+            self.compute(cx);
+        }
+    }
+
+    /// I conti sull'ultimo inventario arrivato, uno alla volta; finito uno, quello dopo.
+    fn recount(&mut self, cx: &mut Context<Self>) {
+        let Some(job) = self.panel.refresh() else { return };
+        let work = cx.background_executor().spawn(async move { job.run() });
+        cx.spawn(async move |this, cx| {
+            let done = work.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.panel.refreshed(done);
+                // Pezzi nuovi sotto una bozza: il suo effetto va rifatto.
+                shell.compute(cx);
+                shell.recount(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn send(&mut self, command: Command, cx: &mut Context<Self>) {
@@ -84,6 +198,7 @@ impl Shell {
             while let Ok(update) = arrived.recv().await {
                 let applied = this.update(cx, |shell, cx| {
                     shell.panel.apply(update);
+                    shell.recount(cx);
                     cx.notify();
                 });
                 if applied.is_err() {

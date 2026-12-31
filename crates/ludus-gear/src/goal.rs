@@ -93,6 +93,12 @@ pub struct GoalGuide {
     pub floors: Stats,
     #[serde(default)]
     pub missing: Vec<String>,
+    /// Pezzi per il posto principale, il consigliato per primo.
+    #[serde(default)]
+    pub leads: Vec<String>,
+    /// Il loro slot.
+    #[serde(default)]
+    pub lead_slot: String,
 }
 
 impl GoalGuide {
@@ -109,7 +115,11 @@ impl GoalGuide {
             source: self.source.clone(),
             sets: self.sets.iter().map(|s| s.0.clone()).collect(),
             mains: mains.collect(),
-            weights: BTreeMap::new(),
+            floors: self.floors.clone(),
+            leads: self.leads.clone(),
+            lead_slot: self.lead_slot.clone(),
+            lead_doubled: self.slots.iter().filter(|s| **s == self.lead_slot).count() > 1,
+            ..Default::default()
         }
     }
 }
@@ -159,7 +169,7 @@ pub struct Goal {
 
 /// Le parti che compongono le statistiche, e ciò che manca per dire di conoscerle.
 #[derive(Default)]
-struct Sheet {
+pub(crate) struct Sheet {
     base: Stats,
     parts: Vec<Part>,
     /// Statistica (o `None` = qualunque) → motivo.
@@ -167,7 +177,7 @@ struct Sheet {
 }
 
 impl Sheet {
-    fn new(bases: &Bases, role: &str, weapon: &str) -> Self {
+    pub(crate) fn new(bases: &Bases, role: &str, weapon: &str) -> Self {
         let mut sheet = Self::default();
         for (kind, id, found) in [("personaggio", role, bases.roles.get(role)), ("arma", weapon, bases.weapons.get(weapon))] {
             let Some(entry) = found else {
@@ -186,11 +196,11 @@ impl Sheet {
         sheet
     }
 
-    fn add(&mut self, from: &str, stats: &Stats) {
+    pub(crate) fn add(&mut self, from: &str, stats: &Stats) {
         self.parts.extend(stats.iter().map(|(stat, value)| Part { from: from.into(), stat: stat.clone(), value: *value }));
     }
 
-    fn sets(&mut self, bases: &Bases, worn: &[(String, usize)]) {
+    pub(crate) fn sets(&mut self, bases: &Bases, worn: &[(String, usize)]) {
         for (name, pieces) in worn {
             let Some(set) = bases.sets.get(name) else {
                 self.holes.push((None, format!("set «{name}» assente dal catalogo")));
@@ -203,7 +213,7 @@ impl Sheet {
         }
     }
 
-    fn piece(&mut self, bases: &Bases, slot: &str, main: &str) {
+    pub(crate) fn piece(&mut self, bases: &Bases, slot: &str, main: &str) {
         match bases.mains.get(slot).and_then(|m| m.get(main)) {
             Some(value) => self.add(&format!("principale {slot}"), &Stats::from([(main.into(), *value)])),
             None => self.holes.push((Some(main.into()), format!("valore della principale {main} di {slot} assente dal catalogo"))),
@@ -213,7 +223,7 @@ impl Sheet {
         }
     }
 
-    fn target(&self, bases: &Bases, stat: &str) -> Target {
+    pub(crate) fn target(&self, bases: &Bases, stat: &str) -> Target {
         let percent = bases.scaled.get(stat).map(String::as_str);
         let parts: Vec<Part> = self.parts.iter().filter(|p| p.stat == stat || Some(p.stat.as_str()) == percent).cloned().collect();
         let hole = self.holes.iter().find(|(s, _)| s.as_deref().is_none_or(|s| s == stat || Some(s) == percent));

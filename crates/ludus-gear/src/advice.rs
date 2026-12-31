@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::model::{Gear, RoleGuide};
 use crate::profile::GameProfile;
-use crate::score;
+use crate::score::{self, WRONG_LEAD};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Weak {
@@ -17,6 +17,9 @@ pub struct Weak {
 }
 
 pub fn weakest(profile: &GameProfile, guides: &[RoleGuide], all: &[Gear]) -> Vec<Weak> {
+    // Nel posto principale c'è un pezzo che la guida non nomina, e nessun altro indossato è quello giusto.
+    let leads = |guide: &RoleGuide, g: &Gear| score::leads(profile, guide, g);
+    let stopgap = |guide: &RoleGuide, g: &Gear| leads(guide, g) == Some(false) && !all.iter().any(|o| o.equipped_by == g.equipped_by && leads(guide, o) == Some(true));
     let mut out: Vec<Weak> = all
         .iter()
         .filter_map(|g| {
@@ -25,7 +28,7 @@ pub fn weakest(profile: &GameProfile, guides: &[RoleGuide], all: &[Gear]) -> Vec
                 role: guide.role.clone(),
                 gear: g.id.clone(),
                 slot: g.slot.clone(),
-                score: score::gear(profile, guide, g)?,
+                score: score::gear(profile, guide, g)? * if stopgap(guide, g) { WRONG_LEAD } else { 1.0 },
                 sets: guide.sets.clone(),
                 mains: guide.mains.get(&g.slot).cloned().unwrap_or_default(),
             })

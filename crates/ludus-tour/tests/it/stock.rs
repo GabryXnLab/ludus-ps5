@@ -57,6 +57,7 @@ struct Fake<'a> {
     cells: Vec<Cell>,
     lost: Vec<usize>,
     pressed: usize,
+    looks: usize,
     labels: Labels,
 }
 
@@ -78,8 +79,9 @@ struct Labels {
 impl Fake<'_> {
     fn toggle(&mut self, button: &str) {
         let cell = &mut self.cells[self.cell];
-        let state = if button == "L3" { &mut cell.locked } else { &mut cell.discarded };
-        *state = !*state;
+        // Una delle due spegne l'altra: visto dal vivo il 30/12 (L3 su uno scarto, «Discard disabled. Echo locked»).
+        let (state, other) = if button == "L3" { (&mut cell.locked, &mut cell.discarded) } else { (&mut cell.discarded, &mut cell.locked) };
+        (*state, *other) = (!*state, false);
         self.labels.done.push((button.into(), self.cell));
         if let Some(then) = self.labels.then {
             then(&mut self.cells, self.cell);
@@ -97,7 +99,8 @@ impl Fake<'_> {
             At::Tab(0) => vec![on(s.title, &tabs[0]), on(s.role_name.zone, "Gabry"), on(s.protagonist.as_ref().unwrap().form, "Spectro")],
             At::Tab(n) => vec![on(s.title, &tabs[n])],
             At::Wheel => vec![on(s.title, &s.gear.tab)],
-            At::Sets(_) => SETS.iter().enumerate().map(|(n, t)| ((*t).to_owned(), [192.0, 124.0 + 43.0 * n as f64, 110.0, 16.0])).collect(),
+            // Con un set già scelto il menu si apre scorso fin lì, e la prima voce non si vede (dal vivo, 30/12).
+            At::Sets(_) => SETS.iter().enumerate().skip(usize::from(self.set > 0)).map(|(n, t)| ((*t).to_owned(), [192.0, 124.0 + 43.0 * n as f64, 110.0, 16.0])).collect(),
             At::Sort(..) => {
                 let cells = SORTS.iter().enumerate().flat_map(|(r, line)| line.iter().enumerate().map(move |(c, t)| ((*t).to_owned(), [200.0 + 316.0 * c as f64, 212.0 + 68.0 * r as f64, 110.0, 16.0])));
                 cells.chain([on(s.stock.as_ref().unwrap().sort.title, "Sort")]).collect()
@@ -108,14 +111,23 @@ impl Fake<'_> {
                 let stock = s.stock.as_ref().unwrap();
                 let chosen = on(stock.set.chosen, &SETS[self.set].chars().take(9).chain("...".chars()).collect::<String>());
                 let nothing = (self.set == EMPTY).then(|| on(stock.set.empty.zone, "No Filter Result"));
-                let top = (self.cell / 3).saturating_sub(3) * 3;
-                let under = self.cells.iter().skip(top).take(12).enumerate().map(|(n, c)| {
-                    let (first, step, at) = (stock.cells.first, stock.cells.step, stock.cells.pile);
-                    on([first[0] + at[0] + n as u32 % 3 * step[0], first[1] + at[1] + n as u32 / 3 * step[1], at[2], at[3]], &c.under)
+                let first = (self.cell / 3).saturating_sub(3);
+                let under = self.cells.iter().enumerate().skip(first * 3).take(15).map(|(n, c)| {
+                    let (x, y) = self.place(n);
+                    let at = stock.cells.pile;
+                    on([x - 9 + at[0], y - 14 + at[1], at[2], at[3]], &c.under)
                 });
                 [total, chosen].into_iter().chain(under).chain(nothing).chain(shown.flat_map(|(z, lines)| lines.iter().map(|l| (l.text.clone(), [l.rect[0] + f64::from(z[0]), l.rect[1] + f64::from(z[1]), l.rect[2], l.rect[3]])))).collect()
             }
         }
+    }
+
+    /// Centro del cursore sulla casella `n`, con la lista scorsa per quella scelta. Oltre la quarta riga il cursore sta sulla
+    /// quarta; sull'ultima della lista scende, e tutto è allineato al fondo (dal vivo, 30/12).
+    fn place(&self, n: usize) -> (u32, u32) {
+        let (row, here, last) = (n as u32 / 3, self.cell as u32 / 3, (self.cells.len() as u32 - 1) / 3);
+        let y = if last > 3 && here == last { 576 + 107 * row - 107 * last } else { 158 + 107 * row - 107 * here.saturating_sub(3) };
+        (137 + 90 * (n as u32 % 3), y)
     }
 
     fn cursor(&self) -> Option<(u32, u32)> {
@@ -128,7 +140,7 @@ impl Fake<'_> {
             At::Tab(_) => mid(s.gear.close[1].cursor.unwrap()),
             At::Wheel => mid(s.gear.open[0].cursor.unwrap()),
             At::Slots => mid(s.gear.slots[0]),
-            At::Grid => (137 + 90 * (self.cell as u32 % 3), 158 + 107 * (self.cell as u32 / 3).min(3)),
+            At::Grid => self.place(self.cell),
             At::Sets(n) => (141, 132 + 43 * n as u32),
             At::Bar(n) => mid(stock.sort.open[n].cursor.unwrap()),
             At::Sort(r, c) => (157 + 316 * c as u32, 220 + 68 * r as u32),
@@ -166,7 +178,8 @@ impl Console for Fake<'_> {
             (At::Grid, "OPT") => At::Bar(0),
             (At::Grid, "RT" | "LT" | "DN" | "UP") => {
                 let next = match button {
-                    "RT" => self.cell + 1,
+                    // Dall'ultimo si torna al primo (dal vivo, 30/12).
+                    "RT" => (self.cell + 1) % self.cells.len(),
                     "LT" => self.cell.wrapping_sub(1),
                     "DN" => self.cell + 3,
                     _ => self.cell.wrapping_sub(3),
@@ -175,6 +188,7 @@ impl Console for Fake<'_> {
                 At::Grid
             }
             (At::Sets(n), "DN") => At::Sets((n + 1).min(3)),
+            (At::Sets(n), "UP") => At::Sets(n.saturating_sub(1)),
             (At::Sets(n), "X") => {
                 // Riscegliere lo stesso set toglie il filtro.
                 self.set = if self.set == n { 0 } else { n };
@@ -209,6 +223,7 @@ impl Console for Fake<'_> {
     }
 
     fn look(&mut self, zones: &[Zone]) -> Result<Vec<Vec<Line>>, String> {
+        self.looks += 1;
         let texts = self.texts();
         let inside = |z: &Zone, r: &[f64; 4]| {
             let (x, y) = (r[0] + r[2] / 2.0 - f64::from(z[0]), r[1] + r[3] / 2.0 - f64::from(z[1]));
@@ -234,12 +249,24 @@ impl Console for Fake<'_> {
             return flat([if n + 1 == self.page { 248 } else { 25 }; 3]);
         }
         let mut image = RgbImage::new(zone[2], zone[3]);
-        if let Some((x, y)) = self.cursor() {
-            for (x, y) in (x - 4..x + 5).flat_map(|x| (y - 4..y + 5).map(move |y| (x, y))) {
-                if x >= zone[0] && y >= zone[1] && x < zone[0] + zone[2] && y < zone[1] + zone[3] {
-                    image.put_pixel(x - zone[0], y - zone[1], Rgb([240, 220, 110]));
-                }
+        let mut fill = |[x, y, w, h]: Zone, color: [u8; 3]| {
+            let (across, down) = (x.max(zone[0])..(x + w).min(zone[0] + zone[2]), y.max(zone[1])..(y + h).min(zone[1] + zone[3]));
+            for (x, y) in across.flat_map(|x| down.clone().map(move |y| (x, y))) {
+                image.put_pixel(x - zone[0], y - zone[1], Rgb(color));
             }
+        };
+        // Ogni lettera è i bit del suo codice, uno sotto l'altro: testi diversi, pixel diversi.
+        for (text, [x, y, _, _]) in self.texts() {
+            for (n, c) in text.chars().enumerate() {
+                (0..8).filter(|bit| u32::from(c) >> bit & 1 == 1).for_each(|bit| fill([x as u32 + 5 * n as u32, y as u32 + 2 * bit, 5, 2], [230; 3]));
+            }
+        }
+        for lamp in [&g.locked, &g.discarded] {
+            let [r, ..] = self.pixels(lamp.zone)?.get_pixel(0, 0).0;
+            fill(lamp.zone, [r; 3]);
+        }
+        if let Some((x, y)) = self.cursor() {
+            fill([x - 4, y - 4, 9, 9], [240, 220, 110]);
         }
         Ok(image)
     }
@@ -300,7 +327,7 @@ fn stock_with(worn: usize, lost: &[usize], asks: &[Ask], more: usize, change: im
     ];
     cells.extend((0..more).map(|n| cell(&frames[[10, 11][n % 2]], "Equip", None, None, &screens)));
     change(&mut cells);
-    let console = Fake { screens: &screens, at: At::World, page: 0, set: 0, sorted: vec!["Main: DEF%"], cell: 0, worn, cells, lost: lost.to_vec(), pressed: 0, labels: Labels::default() };
+    let console = Fake { screens: &screens, at: At::World, page: 0, set: 0, sorted: vec!["Main: DEF%"], cell: 0, worn, cells, lost: lost.to_vec(), pressed: 0, looks: 0, labels: Labels::default() };
     let mut tour = Tour { screens: &screens, profile: &profile, catalog: &catalog, console, player: None };
     let mut out = Vec::new();
     let end = tour.stock("Rover: Spectro", asks, &mut |s| out.push(s));
@@ -356,11 +383,26 @@ fn whole_set(slot: &str, set: &str) -> Ask {
     Ask { slot: slot.into(), set: set.into(), mains: vec![], subs: vec![] }
 }
 
-/// 5 pezzi più 12: oltre la quarta riga la lista scorre e il cursore resta lì (dal vivo, 30/12).
+/// Oltre la quarta riga la lista scorre e il cursore resta lì, tranne che sull'ultima, dove scende: il 30/12 le ultime due
+/// caselle di Windward Pilgrimage restavano fuori e la lista passava per completa.
 #[test]
 fn a_whole_set_is_read_past_the_visible_rows() {
-    let (end, out, at, _) = stock_asks(0, &[], &[whole_set("cost1", "Molten Rift")], 12);
-    assert_eq!((end, at, out[0].gear.len(), out[0].complete), (Ok(()), At::World, 17, true), "{:?}", out[0].doubts);
+    for more in 5..16 {
+        let (end, out, at, _) = stock_asks(0, &[], &[whole_set("cost1", "Molten Rift")], more);
+        assert_eq!((end, at, out[0].gear.len(), out[0].complete), (Ok(()), At::World, 5 + more, true), "{:?}", out[0].doubts);
+        assert!(out[0].doubts.is_empty(), "{:?}", out[0].doubts);
+    }
+}
+
+/// Tre → persi di fila a metà lista non sono la sua fine. Sul primo pezzo non si distinguono da una lista di uno solo.
+#[test]
+fn a_cursor_that_stops_halfway_is_not_the_end_of_the_list() {
+    let all = |lost: &[usize]| stock_asks(0, lost, &[whole_set("cost1", "Molten Rift")], 12).1.remove(0);
+    let halfway = (20..60).map(|n| all(&[n, n + 1, n + 2])).filter(|s| (2..17).contains(&s.gear.len())).collect::<Vec<_>>();
+    assert!(!halfway.is_empty());
+    for s in halfway {
+        assert!(!s.complete && s.doubts.iter().any(|d| d.contains("possono mancarne")), "{} pezzi, {:?}", s.gear.len(), s.doubts);
+    }
 }
 
 /// Un pezzo mai potenziato, con ciò che la sua casella scrive sotto l'icona.
@@ -407,6 +449,14 @@ fn most_lost_buttons_are_recovered() {
     assert!(failed.len() <= 1 && failed.iter().all(|f| f.1.contains("il filtro lascia passare")), "{failed:?}");
 }
 
+/// Dal vivo il 30/12 il secondo set di un giro fermava tutto: il menu si riapre su quello scelto prima, e qui il prossimo sta più su.
+#[test]
+fn the_set_menu_reopens_on_the_one_chosen_before() {
+    let (end, out, at, _) = stock_asks(0, &[], &[whole_set("cost1", "Void Thunder"), whole_set("cost1", "Molten Rift")], 0);
+    assert_eq!((end, at), (Ok(()), At::World));
+    assert_eq!(out.iter().map(|s| (s.gear.len(), s.complete)).collect::<Vec<_>>(), [(0, true), (5, true)]);
+}
+
 #[test]
 fn a_set_that_is_not_in_the_menu_is_an_error() {
     assert!(stock(&[], "Sierra Gale").0.unwrap_err().contains("non è nel menu"));
@@ -429,6 +479,7 @@ struct Tagging {
     stock: Vec<Stock>,
     done: Vec<(String, usize)>,
     pressed: usize,
+    looks: usize,
     at: At,
 }
 
@@ -458,17 +509,17 @@ fn tagging(complete: bool, apply: bool, most: u32, labels: Labels, change: impl 
     let role = Role { id: "1205".into(), name: "Changli".into(), tracks: Default::default(), weapon: None, filled: None };
     let inventory = Inventory { roles: vec![role], roles_complete: complete, ..Default::default() };
     let mains = [("cost1".to_owned(), vec!["atk_pct".to_owned()])].into();
-    let guide = RoleGuide { role: "1205".into(), source: "prova".into(), sets: vec!["Molten Rift".into()], mains, weights: Default::default() };
-    let wanted = Wanted::new(&profile, &[guide], &inventory);
-    let console = Fake { screens: &screens, at: At::World, page: 0, set: 0, sorted: vec![], cell: 0, worn: 0, cells, lost: vec![], pressed: 0, labels };
+    let guide = RoleGuide { role: "1205".into(), source: "prova".into(), sets: vec!["Molten Rift".into()], mains, ..Default::default() };
+    let wanted = Wanted::new(&profile, &[guide], &inventory, &[]);
+    let console = Fake { screens: &screens, at: At::World, page: 0, set: 0, sorted: vec![], cell: 0, worn: 0, cells, lost: vec![], pressed: 0, looks: 0, labels };
     let mut tour = Tour { screens: &screens, profile: &profile, catalog: &catalog, console, player: None };
     let (mut seen, mut stock) = (Vec::new(), Vec::new());
     let rule = Rule { wanted: &wanted, roles_complete: complete, apply, most };
-    let end = tour.tag("Rover: Spectro", &whole_set("cost1", "Molten Rift"), &rule, &mut |t| seen.push(t.clone()), &mut |s| stock.push(s));
-    let Fake { labels, at, pressed, .. } = tour.console;
+    let end = tour.tag("Rover: Spectro", &[whole_set("cost1", "Molten Rift")], &rule, &mut |t| seen.push(t.clone()), &mut |s| stock.push(s));
+    let Fake { labels, at, pressed, looks, .. } = tour.console;
     // Nessun tasto ancora in viaggio: cambierebbe un'etichetta dopo che si è detto com'è.
     assert!(labels.coming.is_empty());
-    Tagging { end, seen, stock, done: labels.done, pressed, at }
+    Tagging { end, seen, stock, done: labels.done, pressed, looks, at }
 }
 
 fn press(button: &str, cell: usize) -> (String, usize) {
@@ -534,8 +585,15 @@ fn a_button_later_than_the_first_wait_never_ends_in_done() {
     }
 }
 
+/// Il pezzo si legge una volta: prima e dopo il tasto bastano i pixel, e il numero della pila non si rilegge.
 #[test]
-fn what_was_decided_by_hand_or_not_read_is_left_alone() {
+fn a_label_does_not_read_the_piece_again() {
+    let looks = |apply| tagging(true, apply, EVERYONE, Labels::default(), |_| {}).looks;
+    assert_eq!(looks(true), looks(false));
+}
+
+#[test]
+fn labels_put_by_hand_are_put_right_and_the_unread_are_left_alone() {
     let t = tagging(true, true, EVERYONE, Labels::default(), |cells| {
         cells[1].discarded = true; // serve a qualcuno, ma è già scarto
         cells[2].locked = true;
@@ -547,10 +605,10 @@ fn what_was_decided_by_hand_or_not_read_is_left_alone() {
         (unread.discarded, unread.under) = (false, String::new());
         cells.push(unread);
     });
-    assert_eq!((&t.end, t.done.len()), (&Ok(()), 0));
-    assert_eq!(states(&t), [NONE, DISCARDED, LOCKED, NONE, DISCARDED, UNREAD, NONE]);
+    assert_eq!((&t.end, &t.done[..]), (&Ok(()), &[press("L3", 1), press("L2", 2)][..]));
+    assert_eq!(states(&t), [NONE, LOCKED, DISCARDED, NONE, DISCARDED, UNREAD, NONE]);
     let skipped: Vec<_> = t.seen.iter().filter(|s| matches!(s.outcome, Outcome::Skipped(_))).map(|s| s.label.clone()).collect();
-    assert_eq!(skipped, [Label::Lock, Label::Discard], "{:?}", t.seen);
+    assert_eq!(skipped, [Label::Leave, Label::Discard], "{:?}", t.seen);
 }
 
 /// Cosa fa il gioco vero dopo un'etichetta non si sa: qualunque sorpresa ferma, e nessun altro pezzo viene toccato.

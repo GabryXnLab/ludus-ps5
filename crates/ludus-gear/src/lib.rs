@@ -3,8 +3,13 @@
 //! scrivere da solo e che [`GameProfile::validate`] controlla prima dell'uso.
 
 pub mod advice;
+pub mod build;
 pub mod catalog;
+pub mod choices;
 pub mod cost;
+pub mod effect;
+pub mod farm;
+pub mod floors;
 pub mod goal;
 pub mod labels;
 pub mod model;
@@ -12,8 +17,10 @@ pub mod profile;
 pub mod read;
 pub mod score;
 pub mod store;
+pub mod teams;
 pub mod upgrade;
 
 pub use catalog::Catalog;
-pub use model::{Gear, Inventory, Role, RoleGuide, Sub};
+pub use choices::{Book, Choices};
+pub use model::{Gear, Inventory, Role, RoleGuide, Sub, Weapon};
 pub use profile::GameProfile;

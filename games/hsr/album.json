@@ -1,0 +1,605 @@
+{
+ "size": [
+  1280,
+  720
+ ],
+ "tap_ms": 60,
+ "cursor": {
+  "color": [
+   180,
+   132,
+   66
+  ],
+  "near": 50
+ },
+ "enter": [
+  {
+   "button": "OPT",
+   "expect": "si apre il telefono",
+   "shows": {
+    "zone": [
+     856,
+     164,
+     150,
+     22
+    ],
+    "text": "Trailblaze Level"
+   }
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    857,
+    298,
+    160,
+    74
+   ]
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    856,
+    384,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "RT",
+   "expect": "il fuoco va a destra",
+   "cursor": [
+    942,
+    384,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "RT",
+   "expect": "il fuoco va a destra",
+   "cursor": [
+    1028,
+    384,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "RT",
+   "expect": "il fuoco va su Characters",
+   "cursor": [
+    1114,
+    384,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "X",
+   "expect": "si apre Characters sulla scheda Details",
+   "shows": {
+    "zone": [
+     66,
+     24,
+     190,
+     20
+    ],
+    "text": "Character Details"
+   }
+  }
+ ],
+ "leave": [
+  {
+   "button": "O",
+   "expect": "si torna al telefono",
+   "shows": {
+    "zone": [
+     856,
+     164,
+     150,
+     22
+    ],
+    "text": "Trailblaze Level"
+   }
+  },
+  {
+   "button": "O",
+   "expect": "si torna al mondo",
+   "shows": {
+    "zone": [
+     895,
+     690,
+     85,
+     24
+    ],
+    "text": "Phone"
+   }
+  }
+ ],
+ "player": [
+  920,
+  55,
+  120,
+  26
+ ],
+ "protagonist": "Trailblazer",
+ "who": [
+  72,
+  44,
+  200,
+  22
+ ],
+ "next_role": "R1",
+ "tabs": [
+  {
+   "id": "details",
+   "menu": [
+    140,
+    90,
+    90,
+    24
+   ],
+   "keep": [
+    [
+     72,
+     44,
+     200,
+     22
+    ],
+    [
+     990,
+     80,
+     250,
+     110
+    ]
+   ]
+  },
+  {
+   "id": "weapon",
+   "menu": [
+    140,
+    153,
+    100,
+    24
+   ],
+   "keep": [
+    [
+     72,
+     44,
+     200,
+     22
+    ],
+    [
+     990,
+     80,
+     250,
+     110
+    ]
+   ]
+  },
+  {
+   "id": "traces",
+   "menu": [
+    140,
+    215,
+    90,
+    24
+   ],
+   "keep": [
+    [
+     72,
+     44,
+     200,
+     22
+    ],
+    [
+     590,
+     180,
+     390,
+     450
+    ]
+   ]
+  },
+  {
+   "id": "gear",
+   "menu": [
+    140,
+    277,
+    90,
+    24
+   ],
+   "keep": [
+    [
+     72,
+     44,
+     200,
+     22
+    ],
+    [
+     430,
+     110,
+     400,
+     560
+    ]
+   ]
+  }
+ ],
+ "turn": [
+  "DN",
+  "UP"
+ ],
+ "gear": {
+  "tab": "gear",
+  "from": {
+   "zone": [
+    66,
+    24,
+    190,
+    20
+   ],
+   "text": "g Relics"
+  },
+  "shows": {
+   "zone": [
+    66,
+    24,
+    190,
+    20
+   ],
+   "text": "Relic Switch"
+  },
+  "close": "O",
+  "marks": [
+   [
+    72,
+    108,
+    38,
+    5
+   ],
+   [
+    116,
+    108,
+    38,
+    5
+   ],
+   [
+    159,
+    108,
+    38,
+    5
+   ],
+   [
+    203,
+    108,
+    38,
+    5
+   ],
+   [
+    246,
+    108,
+    38,
+    5
+   ],
+   [
+    290,
+    108,
+    38,
+    5
+   ]
+  ],
+  "color": {
+   "color": [
+    220,
+    220,
+    220
+   ],
+   "near": 60
+  },
+  "turn": [
+   "R1",
+   "L1"
+  ],
+  "plus": [
+   [
+    494,
+    190
+   ],
+   [
+    448,
+    468
+   ],
+   [
+    762,
+    237
+   ],
+   [
+    721,
+    509
+   ],
+   [
+    647,
+    424
+   ],
+   [
+    578,
+    262
+   ]
+  ],
+  "panel": {
+   "head": [
+    [
+     990,
+     99,
+     235,
+     86
+    ]
+   ],
+   "main": [
+    1018,
+    196,
+    236,
+    24
+   ],
+   "subs": [
+    1018,
+    223,
+    236,
+    104
+   ],
+   "subs_pending": [
+    "to act"
+   ],
+   "set": [
+    990,
+    366,
+    250,
+    46
+   ],
+   "worn": [
+    [
+     1030,
+     646,
+     75,
+     28
+    ],
+    "Remove"
+   ],
+   "rarity": {
+    "zone": [
+     30,
+     140,
+     12,
+     60
+    ],
+    "hues": {
+     "5": 15,
+     "4": 265,
+     "3": 215,
+     "2": 160
+    }
+   },
+   "locked": {
+    "zone": [
+     1234,
+     126,
+     16,
+     16
+    ],
+    "on": [
+     110,
+     255
+    ],
+    "off": [
+     20,
+     95
+    ]
+   },
+   "discarded": {
+    "zone": [
+     1234,
+     160,
+     16,
+     16
+    ],
+    "on": [
+     110,
+     255
+    ],
+    "off": [
+     20,
+     95
+    ]
+   },
+   "badges": [
+    [
+     1236,
+     223,
+     18,
+     104
+    ],
+    {
+     "color": [
+      75,
+      165,
+      125
+     ],
+     "near": 22
+    }
+   ]
+  }
+ },
+ "read": {
+  "name": {
+   "tab": "details",
+   "zone": [
+    990,
+    80,
+    235,
+    56
+   ]
+  },
+  "weapon": {
+   "tab": "weapon",
+   "zone": [
+    990,
+    80,
+    218,
+    56
+   ]
+  },
+  "no_weapon": "Unequipped",
+  "tracks": {
+   "level": {
+    "tab": "details",
+    "zone": [
+     990,
+     155,
+     110,
+     28
+    ]
+   },
+   "weapon": {
+    "tab": "weapon",
+    "zone": [
+     990,
+     160,
+     120,
+     30
+    ]
+   }
+  },
+  "trees": [
+   {
+    "tab": "traces",
+    "zone": [
+     590,
+     180,
+     390,
+     450
+    ],
+    "columns": [
+     {
+      "x": [
+       640,
+       730
+      ],
+      "tracks": [
+       "skill.basic"
+      ]
+     },
+     {
+      "x": [
+       730,
+       830
+      ],
+      "tracks": [
+       "skill.memosprite_talent",
+       "skill.memosprite_skill",
+       "skill.ultimate"
+      ]
+     },
+     {
+      "x": [
+       830,
+       900
+      ],
+      "tracks": [
+       "skill.skill"
+      ]
+     },
+     {
+      "x": [
+       900,
+       980
+      ],
+      "tracks": [
+       "skill.talent"
+      ]
+     }
+    ]
+   },
+   {
+    "tab": "traces",
+    "zone": [
+     590,
+     180,
+     390,
+     450
+    ],
+    "columns": [
+     {
+      "x": [
+       630,
+       720
+      ],
+      "tracks": [
+       "skill.basic"
+      ]
+     },
+     {
+      "x": [
+       720,
+       815
+      ],
+      "tracks": [
+       "skill.elation",
+       "skill.ultimate",
+       "skill.talent"
+      ]
+     },
+     {
+      "x": [
+       815,
+       920
+      ],
+      "tracks": [
+       "skill.skill"
+      ]
+     }
+    ]
+   },
+   {
+    "tab": "traces",
+    "zone": [
+     590,
+     180,
+     390,
+     450
+    ],
+    "columns": [
+     {
+      "x": [
+       630,
+       720
+      ],
+      "tracks": [
+       "skill.basic"
+      ]
+     },
+     {
+      "x": [
+       720,
+       815
+      ],
+      "tracks": [
+       "skill.talent",
+       "skill.ultimate"
+      ]
+     },
+     {
+      "x": [
+       815,
+       920
+      ],
+      "tracks": [
+       "skill.skill"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "previous_role": "L1"
+}

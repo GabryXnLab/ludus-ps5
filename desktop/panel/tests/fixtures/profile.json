@@ -7,6 +7,7 @@
   "slots": [{"id": "testa", "mains": ["atk", "hp"]}, {"id": "mani", "mains": ["atk"]}],
   "pieces": 3, "rarities": [{"id": 5, "initial_subs": 0, "max_subs": 2, "steps": [
     {"to": 5, "cost": {"polvere": 10}}, {"to": 10, "cost": {"polvere": 30}}]}],
+  "builds": {"frames": [["testa", "mani", "mani"]], "groups": [{"slots": ["testa", "mani"], "plans": [{"pieces": [3], "worth": 1}, {"pieces": [2], "worth": 0.8}]}]},
   "growth": "reveal", "main_excludes_sub": false,
   "subs": [
     {"stat": "atk_pct", "weight": 1, "tiers": [[5, 1], [10, 1]]}, {"stat": "crit", "weight": 1, "tiers": [[5, 1], [10, 1]]},

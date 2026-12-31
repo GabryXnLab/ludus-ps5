@@ -1,0 +1,264 @@
+{
+ "size": [
+  1280,
+  720
+ ],
+ "tap_ms": 80,
+ "cursor": {
+  "color": [
+   180,
+   132,
+   66
+  ],
+  "near": 50
+ },
+ "enter": [
+  {
+   "button": "OPT",
+   "expect": "si apre il telefono",
+   "shows": {
+    "zone": [
+     856,
+     164,
+     150,
+     22
+    ],
+    "text": "Trailblaze Level"
+   }
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    857,
+    298,
+    160,
+    74
+   ]
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    856,
+    384,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    856,
+    470,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "X",
+   "expect": "si apre la guida",
+   "shows": {
+    "zone": [
+     60,
+     24,
+     190,
+     20
+    ],
+    "text": "Interastral"
+   }
+  },
+  {
+   "button": "R1",
+   "expect": "la pagina dei domini",
+   "shows": {
+    "zone": [
+     60,
+     42,
+     160,
+     24
+    ],
+    "text": "Survival Index"
+   }
+  }
+ ],
+ "category": {
+  "rows": {
+   "first": [
+    183,
+    190,
+    266,
+    79
+   ],
+   "step": 1.0,
+   "columns": 1,
+   "height": 404
+  },
+  "name": [
+   18,
+   8,
+   225,
+   32
+  ]
+ },
+ "entry": {
+  "rows": {
+   "first": [
+    463,
+    222,
+    639,
+    86
+   ],
+   "step": 1.0,
+   "columns": 1,
+   "height": 374
+  },
+  "name": [
+   112,
+   14,
+   215,
+   30
+  ]
+ },
+ "title": [
+  800,
+  78,
+  440,
+  30
+ ],
+ "sheet": {
+  "button": "T",
+  "shows": {
+   "zone": [
+    1064,
+    642,
+    96,
+    28
+   ],
+   "text": "Challenge"
+  },
+  "price": {
+   "energy": [
+    1090,
+    32,
+    72,
+    24
+   ],
+   "reserve": [
+    962,
+    32,
+    48,
+    24
+   ],
+   "cost": [
+    904,
+    642,
+    42,
+    28
+   ]
+  }
+ },
+ "single": {
+  "zone": [
+   972,
+   562,
+   190,
+   26
+  ],
+  "text": "Attempts: 1"
+ },
+ "team": {
+  "button": "T",
+  "shows": {
+   "zone": [
+    1060,
+    642,
+    140,
+    28
+   ],
+   "text": "Start Challenge"
+  }
+ },
+ "won": {
+  "zone": [
+   400,
+   125,
+   480,
+   70
+  ],
+  "text": "Challenge Completed"
+ },
+ "again": {
+  "button": "T",
+  "shows": {
+   "zone": [
+    780,
+    635,
+    132,
+    28
+   ],
+   "text": "One More Time"
+  },
+  "price": {
+   "energy": [
+    1090,
+    32,
+    72,
+    24
+   ],
+   "reserve": [
+    962,
+    32,
+    48,
+    24
+   ],
+   "cost": [
+    708,
+    635,
+    42,
+    28
+   ]
+  }
+ },
+ "waiting": {
+  "zone": [
+   1190,
+   686,
+   56,
+   26
+  ],
+  "text": "Cast"
+ },
+ "auto": {
+  "button": "R1",
+  "zone": [
+   1160,
+   20,
+   28,
+   20
+  ],
+  "color": {
+   "color": [
+    205,
+    170,
+    80
+   ],
+   "near": 60
+  },
+  "pixels": 30
+ },
+ "leave": {
+  "button": "O",
+  "expect": "si torna al gioco",
+  "shows": {
+   "zone": [
+    895,
+    690,
+    85,
+    24
+   ],
+   "text": "Phone"
+  }
+ }
+}

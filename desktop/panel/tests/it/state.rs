@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use ludus_gear::GameProfile;
 use ludus_panel::data::{GameData, Loaded};
-use ludus_panel::state::{Activity, Alert, Mood, Trust};
+use ludus_panel::state::{Activity, Alert, Mood, Plan, Trust};
 use ludus_panel::{Command, Daemon, Panel, Update, demo};
 
 fn panel(change: impl FnOnce(&mut GameData)) -> Panel {
@@ -42,12 +42,13 @@ fn worn_pieces_tell_empty_from_unread() {
             let own: Vec<String> = i.gear.iter().filter(|g| g.equipped_by.as_deref() == Some("r1")).map(|g| g.id.clone()).collect();
             i.gear.retain(|g| !own[keep..].contains(&g.id));
         });
-        panel.game.unwrap().roles.into_iter().find(|r| r.id == "r1").unwrap().worn
+        panel.game.unwrap().roles.into_iter().find(|r| r.id == "r1").map(|r| (r.worn, r.worn_short)).unwrap()
     };
-    assert_eq!(worn(Some(1), 1), "1/5 · costo 4/12 · 4");
-    assert_eq!(worn(Some(3), 2), "3/5 · costo 9/12 · 5 4 · 1 non letti");
-    assert_eq!(worn(Some(0), 0), "0/5");
-    assert_eq!(worn(None, 1), "1/5 · costo 4/12 · 4 · posti vuoti non verificati");
+    let both = |worn: &str, short: &str| (worn.to_owned(), short.to_owned());
+    assert_eq!(worn(Some(1), 1), both("1/5 · costo 4/12 · 4", "1/5 · costo 4/12"));
+    assert_eq!(worn(Some(3), 2), both("3/5 · costo 9/12 · 5 4 · 1 non letti", "3/5 · da leggere"));
+    assert_eq!(worn(Some(0), 0), both("0/5", "0/5"));
+    assert_eq!(worn(None, 1), both("1/5 · costo 4/12 · 4 · resto non letto", "1/5 · da leggere"));
 }
 
 /// Lo spazio della riga nella finestra da 480 pixel, misurato su una cattura: oltre, il testo finisce in «…».
@@ -62,16 +63,27 @@ fn the_lines_of_a_role_fit_the_window() {
     let row = panel.game.unwrap().roles.into_iter().find(|r| r.id == "r1").unwrap();
     let lines = row.lines();
     assert_eq!(lines[0], row.worn);
-    assert!(lines.iter().all(|l| l.chars().count() <= 52), "{lines:?}");
+    assert!(lines.iter().all(|l| l.chars().count() <= 42), "{lines:?}");
 }
 
 #[test]
 fn without_a_catalog_growth_and_plan_are_unknown() {
     let mut panel = panel(|d| d.catalog = Loaded::Missing);
     panel.select(Some("r1"));
+    let (worn, source) = (panel.worn(), panel.sheet().unwrap().source);
     let detail = panel.detail.unwrap();
-    assert_eq!((detail.row.growth, detail.plan, detail.guide), (None, None, None));
-    assert!(detail.pieces.iter().all(|p| p.score.is_none() && p.main_ok.is_none()));
+    assert_eq!((detail.row.growth, detail.plan, source.as_str()), (None, None, ""));
+    assert!(!worn.is_empty() && worn.iter().all(|p| p.score.is_none() && p.main_ok.is_none()));
+}
+
+/// A schermo si leggeva «node.1, node.2, node.3…».
+#[test]
+fn unread_paths_are_counted_and_not_named_by_id() {
+    let note = |unread: &[&str]| Plan { needs: vec![], stamina: None, days: None, trust: Trust::AtLeast, unread: unread.iter().map(|s| (*s).to_owned()).collect() }.unread_note();
+    assert_eq!(note(&[]), None);
+    assert!(note(&["node.1"]).unwrap().starts_with("Un percorso"));
+    let two = note(&["node.1", "ability.2"]).unwrap();
+    assert!(two.starts_with("2 percorsi") && !two.contains("node"), "{two}");
 }
 
 #[test]
@@ -128,7 +140,9 @@ fn a_new_inventory_refreshes_the_open_role() {
     panel.select(Some("r4"));
     let mut fresh = panel.game.as_ref().unwrap().data.inventory.ready().unwrap().clone();
     fresh.roles[4].tracks = BTreeMap::from([("level".into(), 90)]);
-    panel.apply(Update::Inventory(Box::new(fresh)));
+    panel.apply(Update::Inventory { game: "prova".into(), inventory: Box::new(fresh) });
+    let refresh = panel.refresh().unwrap();
+    panel.refreshed(refresh.run());
     assert_eq!(panel.detail.unwrap().row.growth, Some(100.0));
     assert_eq!(panel.activity, Activity::Idle);
 }
@@ -187,8 +201,9 @@ fn the_detail_carries_what_is_needed_to_find_the_icons() {
         inventory(d).roles[1].weapon = Some("w".into());
     });
     panel.select(Some("r1"));
+    let worn = panel.worn();
     let detail = panel.detail.unwrap();
     assert_eq!(detail.weapon, Some(("w".into(), "Lama".into())));
-    assert!(detail.pieces.iter().all(|p| !p.main_id.is_empty()));
+    assert!(worn.iter().all(|p| !p.main_id.is_empty()));
     assert!(detail.plan.unwrap().needs.iter().all(|n| !n.id.is_empty()));
 }

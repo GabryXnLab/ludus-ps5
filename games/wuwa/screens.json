@@ -84,6 +84,6 @@
     "crit_rate": "Sub: Crit. Rate", "crit_dmg": "Sub: Crit. DMG", "energy": "Sub: Energy Regen", "skill": "Sub: Reson. Skill DMG+",
     "liberation": "Sub: Reson. Liberation DMG+", "basic": "Sub: BA DMG+", "heavy": "Sub: HA DMG+"}
   },
-  "cells": {"first": [128, 144, 18, 28], "step": [90, 107], "pile": [18, 39, 82, 20], "columns": 3, "rows": 4}
+  "cells": {"first": [128, 144, 18, 28], "last": [128, 562, 18, 28], "step": [90, 107], "pile": [16, 39, 82, 20], "columns": 3, "rows": 4}
  }
 }

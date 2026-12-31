@@ -28,7 +28,8 @@ pub enum Command {
 pub enum Update {
     Daemon(Daemon),
     Activity(Activity),
-    Inventory(Box<Inventory>),
+    /// Pezzi letti in un gioco, che può non essere più quello aperto.
+    Inventory { game: String, inventory: Box<Inventory> },
     /// Un comando non eseguito, con il perché.
     Refused(String),
 }
@@ -60,7 +61,7 @@ impl Live {
         emit(Update::Activity(Activity::Reading { done, total: None }));
         let end = files.read_live(&[], false, &mut |_, inventory| {
             done += 1;
-            emit(Update::Inventory(Box::new(inventory.clone())));
+            emit(Update::Inventory { game: game.to_owned(), inventory: Box::new(inventory.clone()) });
             emit(Update::Activity(Activity::Reading { done, total: None }));
         });
         self.reading.store(false, Relaxed);

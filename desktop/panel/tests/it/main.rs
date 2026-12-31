@@ -1,4 +1,10 @@
+mod build;
 mod data;
+mod edit;
 mod ludusd;
+mod opening;
 mod place;
+mod scope;
+mod squads;
+mod lead;
 mod state;

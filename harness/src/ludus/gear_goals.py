@@ -24,6 +24,7 @@ from ludus.gear_catalog import ImportFailed, http_fetch, write_atomic
 WIKI = "https://api.kurobbs.com/wiki/core/catalogue/item/"
 NAMES = "https://api-v2.encore.moe/api/zh-Hans/"  # stessi id del catalogo, nomi in cinese
 CATALOGUE = "1105"
+ECHOES = "1107"
 PAUSE_S = 2.5
 SECTIONS = re.compile("推荐|攻略|声骸|配装")
 LINK = re.compile(r"https://wiki\.kurobbs\.com/mc/item/(\d+)")
@@ -64,12 +65,13 @@ class Wiki:
         write_atomic(path, json.dumps(value, ensure_ascii=False).encode())
         return value
 
-    def index(self) -> list[dict]:
+    def index(self, catalogue: str = CATALOGUE, name: str = "index") -> list[dict]:
         def read() -> list[dict]:
-            records = self.ask("getPage", {"catalogueId": CATALOGUE, "page": "1", "limit": "1000"})["results"]["records"]
-            return [{"name": r["name"].strip(), "id": str(r["content"]["linkConfig"]["entryId"])} for r in records]
+            records = self.ask("getPage", {"catalogueId": catalogue, "page": "1", "limit": "1000"})["results"]["records"]
+            links = ((r["name"].strip(), r["content"]["linkConfig"].get("entryId")) for r in records)
+            return [{"name": name, "id": str(entry)} for name, entry in links if entry]
 
-        return self.saved("index", read)
+        return self.saved(name, read)
 
     def entry(self, entry_id: str) -> dict:
         """Della voce si tengono solo le sezioni di guida: il resto sono centinaia di KB di storie e voci."""
@@ -80,6 +82,90 @@ class Wiki:
             return {"id": entry_id, "name": data["name"].strip(), "updated": data["lastUpdateTime"], "modules": modules}
 
         return self.saved(entry_id, read)
+
+
+class Echoes:
+    """Gli Echo come li nomina la wiki: nel testo, abbreviati, o con un collegamento alla loro voce."""
+
+    def __init__(self, names: dict[str, dict], titles: Callable[[str], str]):
+        self.names, self.titles = names, titles
+
+    def linked(self, entry_id: str) -> str | None:
+        name = self.titles(entry_id).removesuffix("（声骸）")
+        return name if name in self.names else None
+
+    def written(self, text: str) -> list[str]:
+        """I nomi nel testo, in ordine; uno abbreviato («芬莱克» per «共鸣回响·芬莱克») vale solo se è uno solo."""
+        found = []
+        for word in re.split(r"[\s/、，,＞>]+", text.replace("&middot;", "·").strip()):
+            short = [n for n in self.names if n.endswith("·" + word)]
+            found += [word] if word in self.names else short if len(short) == 1 else []
+        return found
+
+
+def wiki_echoes(wiki: Wiki, fetch: Callable[[str], bytes]) -> Echoes:
+    known = {item["id"]: item["name"] for item in wiki.index(ECHOES, "echo_index")}
+    # L'elenco non ha le voci più recenti: di quelle il titolo si chiede una per una.
+    return Echoes(wiki.saved("echoes", lambda: fetch_echoes(fetch)), lambda entry: known.get(entry) or wiki.entry(entry)["name"])
+
+
+NO_LEAD = "Echo principale"
+UNNAMED_LEAD = "un Echo principale descritto senza nome"
+# Dove la wiki descrive l'abilità dell'Echo senza nominarlo: id -> (slot, nomi, fonte). Per Ciaccona descrive due Echo del set
+# Gusts of Welkin, che le altre guide chiamano per nome (consultate il 30/12/2026).
+LEADS_ELSEWHERE = {
+    "1407": (
+        "cost4",
+        ["Reminiscence: Fleurdelys", "Nightmare: Kelpie"],
+        "dotesports.com (Fleurdelys) e mobalytics.gg (Kelpie), guide di Ciaccona",
+    )
+}
+
+
+def named_elsewhere(guide: dict) -> dict:
+    """La guida col nome dell'Echo principale preso da un'altra fonte, dove la wiki non lo dà."""
+    if guide["leads"] or guide["role"] not in LEADS_ELSEWHERE:
+        return guide
+    slot, leads, where = LEADS_ELSEWHERE[guide["role"]]
+    missing = [m for m in guide["missing"] if m not in (NO_LEAD, UNNAMED_LEAD)]
+    return guide | {"lead_slot": slot, "leads": leads, "missing": missing, "source": f"{guide['source']}; Echo principale: {where}"}
+
+
+def leads_of(entry: dict, tab: list[str], echoes: Echoes, missing: list[str]) -> tuple[str, list[str]]:
+    """L'Echo da mettere al primo posto: (slot, nomi inglesi), il consigliato per primo.
+
+    Le voci vecchie lo scrivono («声骸首位推荐»). Le pagine nuove mettono accanto a ogni set il collegamento all'Echo da usare lì, e
+    a volte scrivono nei costi quale va al primo posto.
+    """
+    found: list[str] = []
+    if "声骸首位推荐" in tab[:-1]:
+        found = echoes.written(tab[tab.index("声骸首位推荐") + 1])
+    else:
+        tabs = [t for m in entry["modules"] for p in m["components"] if "声骸" in m["title"] for t in p.get("tabs") or []]
+        html = next((t["content"] for t in tabs if t["title"] == "主流声骸"), "")
+        stated = re.findall(r"(?:首位推荐|4C)(?:选择)?([^（）()，,/]+)", " ".join(tab))
+        found = [name for text in stated for name in echoes.written(text)]
+        found += filter(None, map(echoes.linked, dict.fromkeys(LINK.findall(html))))
+        if not found:
+            # Nessuno nella scheda principale: quelle dei set descrivono l'abilità dell'Echo da mettere al primo posto.
+            texts = [" ".join(lines_of(t["content"])) for t in tabs if t["title"] != "主流声骸"]
+            named = "|".join(map(re.escape, sorted(echoes.names, key=len, reverse=True)))
+            skills = [re.findall(rf"(?:幻形为?|召唤)({named})", text) for text in texts]
+            linked = [[*filter(None, map(echoes.linked, dict.fromkeys(LINK.findall(t["content"]))))] for t in tabs if t["title"] != "主流声骸"]
+            both = [list(dict.fromkeys([*a, *b])) for a, b in zip(linked, skills, strict=True)]
+            if any(len(re.findall("首位装[配备]", text)) > len(names) for text, names in zip(texts, both, strict=True)):
+                missing.append(UNNAMED_LEAD)
+                both = []
+            found = [name for names in both for name in names]
+    if not found:
+        missing.append(NO_LEAD)
+        return "", []
+    slot = echoes.names[found[0]]["slot"]
+    if other := [n for n in dict.fromkeys(found) if echoes.names[n]["slot"] != slot]:
+        missing.append(f"alternative di un altro costo all'Echo principale: {'、'.join(other)}")
+    same = [n for n in dict.fromkeys(found) if n not in other]
+    # Un «Phantom» è lo stesso Echo con un altro aspetto, e il gioco gli dà un altro nome.
+    return slot, list(dict.fromkeys(name for n in same for name in (echoes.names[n]["name"], *echoes.names[n]["looks"])))
 
 
 class _Text(HTMLParser):
@@ -248,6 +334,29 @@ def parse_guide(tab: list[str], names: dict[str, dict]) -> dict:
     }
 
 
+def fetch_echoes(fetch: Callable[[str], bytes]) -> dict[str, dict]:
+    """Nome cinese -> nome inglese, slot e nomi dei suoi altri aspetti."""
+    try:
+        local = json.loads(fetch(NAMES + "echo"))["Echo"]
+        english = {e["Id"]: e["Name"] for e in json.loads(fetch(NAMES.replace("zh-Hans", "en") + "echo"))["Echo"]}
+    except (OSError, ValueError, KeyError) as err:
+        raise ImportFailed(f"{NAMES}: {err!r}") from err
+    # Classe 2 e 3 = costo 4. Qualche copia (l'aspetto, l'oggetto di una missione) ha una classe più bassa.
+    kind: dict[str, int] = {}
+    for e in local:
+        kind[e["Name"]] = max(kind.get(e["Name"], 0), e["Rarity"])
+    every = set(english.values())
+    return {
+        e["Name"]: {
+            "name": english[e["Id"]],
+            "slot": ("cost1", "cost3", "cost4", "cost4")[kind[e["Name"]]],
+            "looks": [f"Phantom: {english[e['Id']]}"] if f"Phantom: {english[e['Id']]}" in every else [],
+        }
+        for e in local
+        if e["Id"] in english
+    }
+
+
 def fetch_names(fetch: Callable[[str], bytes]) -> dict:
     """Nome cinese -> id del personaggio, e -> nome inglese e soglie del set."""
     try:
@@ -272,6 +381,7 @@ def fetch_names(fetch: Callable[[str], bytes]) -> dict:
 def read_guides(wiki: Wiki, fetch: Callable[[str], bytes]) -> tuple[list[dict], list[str]]:
     """Le guide, una per id di personaggio, e le voci della wiki senza guida."""
     names = wiki.saved("names", lambda: fetch_names(fetch))
+    echoes = wiki_echoes(wiki, fetch)
     guides: dict[str, dict] = {}
     without = []
     for item in wiki.index():
@@ -287,7 +397,10 @@ def read_guides(wiki: Wiki, fetch: Callable[[str], bytes]) -> tuple[list[dict], 
             continue
         source = f"wiki Kuro {entry['id']}, aggiornata {entry['updated']}"
         # Il protagonista ha due voci (corpo maschile e femminile) con la stessa guida per entrambi gli id.
-        guides |= {role: {"role": role, "source": source, **parse_guide(tabs[0], names["sets"])} for role in roles}
+        guide = parse_guide(tabs[0], names["sets"])
+        guide["lead_slot"], guide["leads"] = leads_of(entry, tabs[0], echoes, guide["missing"])
+        for role in roles:
+            guides[role] = named_elsewhere({"role": role, "source": source, **guide})
     return list(guides.values()), without
 
 
