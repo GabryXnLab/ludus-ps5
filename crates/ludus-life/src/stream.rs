@@ -119,6 +119,11 @@ pub struct StreamConfig {
     pub backoff_max: Duration,
     /// Stream su per tanto = il backoff riparte da `backoff_initial`.
     pub stable_after: Duration,
+    /// «Già in uso» entro questo tempo dalla fine di una sessione nostra: forse è la nostra, che la console non ha ancora
+    /// rilasciato (2026-12-30). Si riprova `in_use_tries` volte, distanziate, poi ci si ferma.
+    pub own_session: Duration,
+    pub in_use_wait: Duration,
+    pub in_use_tries: u32,
     pub tick: Duration,
 }
 
@@ -136,6 +141,9 @@ impl StreamConfig {
             backoff_initial: Duration::from_secs(1),
             backoff_max: Duration::from_secs(30),
             stable_after: Duration::from_secs(60),
+            own_session: Duration::from_secs(180),
+            in_use_wait: Duration::from_secs(30),
+            in_use_tries: 3,
             tick: Duration::from_millis(100),
         }
     }
@@ -175,6 +183,9 @@ pub struct Supervisor<C: Clock, P: FrameProbe> {
     phase: Phase,
     backoff: Duration,
     restarts: u32,
+    /// Quando è finita l'ultima sessione che dava immagini, e quanti «già in uso» da allora.
+    ended: Option<Duration>,
+    refused: u32,
     last_error: Arc<Mutex<Option<String>>>,
 }
 
@@ -252,7 +263,7 @@ fn strip_ansi(s: &str) -> String {
 impl<C: Clock, P: FrameProbe> Supervisor<C, P> {
     pub fn new(cfg: StreamConfig, clock: C, frames: P) -> Self {
         let backoff = cfg.backoff_initial;
-        Self { cfg, clock, frames, phase: Phase::Idle, backoff, restarts: 0, last_error: Arc::default() }
+        Self { cfg, clock, frames, phase: Phase::Idle, backoff, restarts: 0, ended: None, refused: 0, last_error: Arc::default() }
     }
 
     /// Ultimo errore di chiaki-ng (prima riga `[E]` del tentativo, o l'ultima riga se è uscito con errore);
@@ -372,7 +383,17 @@ impl<C: Clock, P: FrameProbe> Supervisor<C, P> {
         if up_since.is_some_and(|t| now.saturating_sub(t) >= self.cfg.stable_after) {
             self.backoff = self.cfg.backoff_initial;
         }
-        self.phase = if is_in_use(&err) { Phase::Halted } else { Phase::Waiting { until: now + self.next_backoff() } };
+        if up_since.is_some() {
+            (self.ended, self.refused) = (Some(now), 0);
+        }
+        self.phase = if !is_in_use(&err) {
+            Phase::Waiting { until: now + self.next_backoff() }
+        } else if self.refused < self.cfg.in_use_tries && self.ended.is_some_and(|t| now.saturating_sub(t) <= self.cfg.own_session) {
+            self.refused += 1;
+            Phase::Waiting { until: now + self.cfg.in_use_wait }
+        } else {
+            Phase::Halted
+        };
         StreamState::Down
     }
 

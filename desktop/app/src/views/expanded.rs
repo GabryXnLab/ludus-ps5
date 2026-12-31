@@ -72,7 +72,8 @@ fn header(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .gap(Spacing::S2)
                 .items(Items::Center)
                 .justify(Justify::Between)
-                .child(Text::caption(daemon(&shell.panel.daemon)).ink(Ink::Fg3))
+                .child(Frame::new().grow().no_min_w().child(Text::caption(daemon(&shell.panel.daemon)).ink(Ink::Fg3)))
+                .child(Button::new("studio", "Vista grande").ghost().size(ButtonSize::Sm).icon(IconName::Maximize2).on_click(cx.listener(|s, _, _, cx| s.open_studio(cx))))
                 .when_some(reload, |r, command| {
                     r.child(Button::new("read", "Leggi dal gioco").ghost().size(ButtonSize::Sm).on_click(cx.listener(move |s, _, _, cx| s.send(command.clone(), cx))))
                 }),
@@ -81,13 +82,12 @@ fn header(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
 
 fn games(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let games = &shell.panel.games;
-    let now = shell.panel.game.as_ref().and_then(|g| games.iter().position(|e| e.id == g.id)).unwrap_or(usize::MAX);
+    let now = shell.panel.opening().or(shell.panel.game.as_ref().map(|g| g.id.as_str())).and_then(|id| games.iter().position(|e| e.id == id)).unwrap_or(usize::MAX);
     let ids: Vec<String> = games.iter().map(|g| g.id.clone()).collect();
     let shell = cx.entity();
     Segmented::new("games", games.iter().map(|g| g.name.clone()), now).wrap(true).on_select(move |i, _, cx| {
         shell.update(cx, |s, cx| {
-            s.load(&ids[i]);
-            cx.notify();
+            s.change_game(&ids[i], cx);
         })
     })
 }

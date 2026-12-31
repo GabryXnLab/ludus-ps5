@@ -5,6 +5,9 @@ use super::{tagged, thumb};
 use crate::shell::Shell;
 
 pub fn view(shell: &Shell, _: &mut Context<Shell>) -> AnyElement {
+    if let Some(wait) = super::opening(shell) {
+        return wait;
+    }
     let (Some(game), Activity::Search(s)) = (&shell.panel.game, &shell.panel.activity) else {
         return EmptyState::new("Nessuna ricerca").detail("Si avvia da «Da migliorare», entro i limiti impostati.").into_any_element();
     };

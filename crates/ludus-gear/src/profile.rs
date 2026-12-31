@@ -18,10 +18,26 @@ pub struct GameProfile {
     /// Somma massima dei `weight` dei pezzi indossati («COST n/12»). Assente = il gioco non ne ha una.
     #[serde(default)]
     pub weight_cap: Option<u32>,
+    /// Lo slot del pezzo principale, quello che si usa in battaglia: conta quale pezzo è, non solo set e statistiche. Se ne
+    /// può indossare più d'uno, ma il principale è uno solo. Una guida può dirne un altro. Assente = nel gioco i pezzi di uno slot sono tutti equivalenti.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
+    /// Come comincia il nome di un pezzo che è un altro con un aspetto diverso: per chi gioca sono lo stesso.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<String>,
     pub rarities: Vec<Rarity>,
     pub growth: Growth,
+    /// Come si compone un equipaggiamento. Assente = nessuna proposta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builds: Option<crate::build::Builds>,
+    /// Come si compone una squadra per il farm. Assente = nessun piano.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub squad: Option<crate::farm::SquadRules>,
     /// Vero se una statistica secondaria non può ripetere la principale (relic di HSR); gli Echo possono.
     pub main_excludes_sub: bool,
+    /// Vero se il gioco taglia i decimali che non mostra (HSR: 34,56 è «34.5%») invece di arrotondarli.
+    #[serde(default)]
+    pub truncated: bool,
     pub subs: Vec<SubDef>,
     pub labels: LabelRules,
     pub stamina: Stamina,
@@ -60,9 +76,15 @@ pub struct Rarity {
     pub id: u8,
     /// Quante ne può avere al massimo a livello 0 (4 per un relic che nasce con 3 o 4).
     pub initial_subs: usize,
+    /// Quante ne ha almeno. Assente = non si sa, e una secondaria persa non si nota.
+    #[serde(default)]
+    pub least_subs: Option<usize>,
     pub max_subs: usize,
     /// Un evento sulle secondarie per passo, con ciò che costa arrivarci dal passo prima.
     pub steps: Vec<Step>,
+    /// Tiri di questa rarità, dove non sono quelli di `subs`.
+    #[serde(default)]
+    pub tiers: BTreeMap<String, Vec<(f64, f64)>>,
 }
 
 /// Cosa succede a una secondaria a ogni passo.
@@ -100,6 +122,13 @@ pub struct LabelRules {
     /// Quanti piani automatici ha il gioco (0 = nessuno).
     #[serde(default)]
     pub auto_plans: usize,
+    /// Sotto questa rarità un pezzo è sempre uno scarto, anche bloccato o potenziato. Conta solo dove lo scarto è un'etichetta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discard_below: Option<u8>,
+    /// Statistiche che servono fino a una soglia: se la guida di un personaggio non la dà, un pezzo con quella principale non si
+    /// scarta, perché non si sa se gli serve.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thresholds: Vec<String>,
 }
 
 impl GameProfile {
@@ -129,6 +158,9 @@ impl GameProfile {
                 errors.push(format!("slots: «{}» usa la statistica ignota «{m}»", slot.id));
             }
         }
+        if let Some(lead) = self.lead.as_ref().filter(|l| self.slots.iter().all(|s| s.id != **l)) {
+            errors.push(format!("lead: slot ignoto «{lead}»"));
+        }
         for sub in &self.subs {
             if !stats.contains(sub.stat.as_str()) {
                 errors.push(format!("subs: statistica ignota «{}»", sub.stat));
@@ -138,8 +170,11 @@ impl GameProfile {
             }
         }
         for r in &self.rarities {
-            if r.initial_subs > r.max_subs || r.max_subs >= self.subs.len() {
+            if r.least_subs.is_some_and(|l| l > r.initial_subs) || r.initial_subs > r.max_subs || r.max_subs >= self.subs.len() {
                 errors.push(format!("rarities: {} ha più secondarie di quante ne esistono", r.id));
+            }
+            for (stat, _) in r.tiers.iter().filter(|(s, t)| self.sub(s).is_none() || t.is_empty() || t.iter().any(|t| t.0 <= 0.0)) {
+                errors.push(format!("rarities: {} ha tiri non validi per «{stat}»", r.id));
             }
             if r.steps.windows(2).any(|w| w[0].to >= w[1].to) {
                 errors.push(format!("rarities: {} ha passi non crescenti", r.id));
@@ -149,7 +184,22 @@ impl GameProfile {
                 errors.push(format!("rarities: {} rivela un numero di secondarie diverso da max_subs", r.id));
             }
         }
+        for stat in self.labels.thresholds.iter().filter(|t| !stats.contains(t.as_str())) {
+            errors.push(format!("labels: soglia su una statistica ignota «{stat}»"));
+        }
+        errors.extend(self.builds.iter().flat_map(|b| b.validate(self)));
+        errors.extend(self.squad.iter().flat_map(crate::farm::SquadRules::validate));
         errors
+    }
+
+    /// Uno scarto per la sola rarità, chiunque lo voglia. Chi lo indossa va avvisato, ma il pezzo non si tocca.
+    pub fn is_junk(&self, gear: &crate::Gear) -> bool {
+        self.labels.discard_is_label && self.labels.discard_below.is_some_and(|least| gear.rarity < least)
+    }
+
+    /// Il nome del pezzo senza l'aspetto.
+    pub fn plain<'a>(&self, piece: &'a str) -> &'a str {
+        self.looks.iter().find_map(|look| piece.strip_prefix(look.as_str())).unwrap_or(piece)
     }
 
     /// Il nome da mostrare, o l'id se il profilo non lo dà.

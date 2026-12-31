@@ -29,6 +29,7 @@ fn cfg(sh: String) -> StreamConfig {
     c.backoff_initial = Duration::from_millis(100);
     c.backoff_max = Duration::from_millis(400);
     c.stable_after = Duration::from_secs(60);
+    c.in_use_wait = Duration::from_millis(100);
     c
 }
 
@@ -182,4 +183,35 @@ fn errore_dopo_una_riga_non_utf8_si_vede() {
     let last_error = sup.last_error();
     drive(&mut sup, &frames, &clock, &[Down], |_| false);
     assert_eq!(last_error.lock().unwrap().as_deref(), Some("connect failed: No route to host"));
+}
+
+/// Finita una sessione nostra, la console può dire «già in uso» perché non l'ha ancora rilasciata (2026-12-30).
+#[test]
+fn in_uso_dopo_una_sessione_nostra_si_riprova_poche_volte() {
+    for (free_at, last, runs_expected) in [(3, Up, 3), (99, Down, 5)] {
+        let dir = tempdir(&format!("ludus-life-own-{free_at}"));
+        let runs = dir.join("runs");
+        // La prima corsa dà immagini ed esce; le seguenti trovano la console occupata, fino alla corsa `free_at`.
+        let sh = script(
+            &dir,
+            &format!(
+                "echo x >> {r}\nn=$(wc -l < {r})\n[ $n = 1 ] && {{ sleep 0.4; exit 0; }}\n[ $n -ge {free_at} ] && exec sleep 30\nprintf '[E] Remote is already in use\\n'",
+                r = runs.display()
+            ),
+        );
+        let (mut sup, frames, clock) = setup(sh);
+        let count = || std::fs::read_to_string(&runs).map_or(0, |t| t.lines().count());
+        let mut seen = vec![];
+        let end = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < end && !sup.halted() && !(count() >= free_at && seen.last() == Some(&Up)) {
+            if [1, free_at].contains(&count()) {
+                frames.mark(clock.now());
+            }
+            seen.extend(sup.tick());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!((seen.last(), count()), (Some(&last), runs_expected), "{seen:?}");
+        assert_eq!(sup.halted(), last == Down);
+        sup.stop();
+    }
 }

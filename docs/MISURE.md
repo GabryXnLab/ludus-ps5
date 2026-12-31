@@ -1912,7 +1912,111 @@ zona comprende anche il simbolo della pila; quando sbaglia non legge nulla o agg
 
 | Zona dal cursore [dx, dy, l, a] | Giuste |
 |---|---|
-| **[18, 39, 82, 20]** (in uso; 60/60 anche con dx 16 e dy 37-41) | 60/60 |
+| [18, 39, 82, 20] (60/60 anche con dx 16 e dy 37-41) | 60/60 |
 | [16, 39, 74, 22] | 59/60 |
 | [16, 39, 82, 22] | 9/60 |
 | [60, 38, 30, 24], sola cifra | 8/60 |
+
+Costo 3, 81 fotogrammi veri su 14 caselle (30/12, sera): con dx 18 la terza della prima riga (×1) non si legge mai, 0 su 6; con
+**[16, 39, 82, 20]**, in uso, tutte giuste. Zone più alte o più larghe ne perdono oltre metà.
+
+Etichette di Windward Pilgrimage, dal vivo (30/12, 18:35-18:47): costo 1 e costo 3 completi, 25 caselle in tutto; 20 etichette messe e rilette, nessuna persa, nessuna
+pila divisa (il tasto prende tutta la pila), nessun riordino. Fra 12 e 20 s a etichetta, rilettura compresa.
+
+Inventario degli Echo (30/12, 19:00): 897 caselle su 897, 379 s di giro, **411-445 ms l'una** col PC carico (carico medio 6-12); fermata una volta al
+pezzo 566 e ripresa da lì. Simbolo del set, 897 foto, 18 set: dentro un set al più 14,5 di distanza media per canale, il set sbagliato più vicino da 16,0;
+Freezing Frost e Frosty Resolve distano fra loro 8,2 e al più 1,9 al loro interno.
+
+Lettura delle 897 foto, 3 lettori, stream acceso: **336 s, 374 ms l'una**, 891 senza dubbi. Prima la striscia comprendeva la descrizione dell'abilità (3-4 s di OCR
+a foto) e i nomi su due righe facevano ripetere tutto: fermata dopo 10 minuti, non finita. Chi sta in una pila (mai potenziato) ora si legge senza secondarie.
+
+## Etichette dalla lista degli Echo: tempo per fase (2026-12-30 sera, ludus-pc, PS5 vera)
+
+| | prima | dopo |
+|---|---|---|
+| casella senza etichetta | 5-8 s | 1,9 s di mediana |
+| selezione → tasto dell'etichetta | non misurato a parte | 2,3 s di mediana (1,8-3,9), di cui OCR 0,5 s e 14 fotogrammi |
+| tasto → casella seguente, con la rilettura | casella etichettata 14-45 s in tutto | 1,1 s di mediana (0,9-2,9), 9 fotogrammi |
+
+Causa: OCR a circa 200 ms a riga, e 60 pixel di sfondo animato facevano rileggere ogni volta secondarie e descrizione (fino a 5 s a lettura). Ora i nomi del
+set tollerano lo sfondo, di un +0 non si leggono le secondarie, testo e icone vengono dallo stesso fotogramma (26-31 ms l'uno). 22 etichette, tutte rilette.
+Su 182 s di corsa: OCR 52, fotogrammi 33, tasti 5, il resto attese fisse. La seconda lettura intera
+prima del tasto (`put`) è tolta il 30/12 sera, **non provata dal vivo**: un fotogramma confrontato con quello della lettura (pannello, cursore, icone, pila), e
+due dopo il tasto; se i pixel non bastano si rilegge come prima. Tarato su 36 caselle e 434 fotogrammi di quella corsa: nei testi lo stesso pezzo cambia al più
+27 pixel prima del tasto e 133 dopo, un'altra casella almeno 506; i numeri di pila entro 10 pixel sono sempre uguali (soglia 8).
+Campioni: `LUDUS_TEMPI=<cartella>` scrive `tempi.tsv` e i fotogrammi.
+
+## Inventario di Honkai: Star Rail (2026-12-30, PS5 vera)
+
+Misura con `scripts/agent/tempo-tasti.py RT 12 60 150` (tasto da 60 ms): 8 spostamenti su 8 sentiti, poi il bordo della riga.
+
+| Tratto | Tempo |
+|---|---|
+| foto da `ludusd` (PNG, letta) | 12-17 ms |
+| tasto → cursore sulla casella nuova | 44-65 ms |
+| tasto → pannello nuovo (cambia in un fotogramma solo) | 136-250 ms |
+
+RT non va a capo: si scorre a serpentina. Prima cattura intera dei coni: 117 in 63,3 s, **541 ms l'uno**, 34 dei quali con un pannello uguale al
+precedente (copie dello stesso cono: aspettano la scadenza intera). Il limite del gioco è circa 230 ms: il resto è da togliere.
+Il cursore pulsa fra (175,114,24) e (176,147,98): lato sotto più due lati verticali danno 17-18 punti su 18 col cursore, al più 8 senza.
+Reliquie (2567 possedute; coni 240): 342 in 141,3 s, **413 ms l'una**, nessuna uguale alla precedente. Una volta il cursore è arrivato dopo più di 450 ms.
+Coni rifatti dopo le correzioni: 135 in 82,1 s, **608 ms l'uno** (15 sotto le 4 stelle, 44 copie che aspettano la scadenza). Lettura delle foto su dev-server, 3 OCR:
+120 coni in 15-19 s, 0 dubbi di lettura, 24 su 24 uguali alla foto; 34 «indossati», quanti i ritratti in griglia. 400 reliquie: 400 lette, 0 dubbi di
+lettura, 24 su 24 uguali in ogni campo. In una striscia unica l'OCR perde le cifre isolate («SPD 2»), zona per zona no: si rilegge così solo chi ha dubbi.
+Reliquie intere: 2551 fotografate (2542 a 5 stelle, poi una riga a 4), 1543 delle quali in 752,9 s, **488 ms l'una**. Lettura sul PC, 3 OCR a bassa priorità: 2662 foto in 1923 s
+(circa 0,7 s l'una). 2539 su 2542 lette; 3 senza principale («SPD 4», «HP 43:2%»); 24 su 24 a caso oltre la 400 uguali alla foto. Tre pannelli identici al pixel al
+pezzo prima (1313, 1457, 1870): ipotesi, pannello più lento di 400 ms. Tasti ignorati dal gioco per 2-3 s: due volte (due ← e due ↓ di fila).
+
+## Personaggi di Honkai: Star Rail (2026-12-30, PS5 vera)
+
+`ludus-tour hsr --personaggi` fotografa 4 schede e 6 posti a testa, a serpentina, e legge dopo. 53 personaggi in 429,4 s, **8,1 s l'uno** (il
+lettore con l'OCR a ogni passo, su Wuthering Waves: circa 50). Tratti: 0,72-0,79 s da un posto al seguente, 1,3-1,5 s per aprire la lista, 1,7 s per chiuderla.
+Voce scelta nel menu: 27-47 pixel dorati contro 0 delle altre; posto scelto: 37-40 bianchi contro 0. Cinque pezzi a +15 di Lingsha letti e
+confrontati con lo schermo: uguali in ogni campo, etichetta di scarto compresa. Il nome in alto cambia grandezza da una scheda all'altra: a pixel
+sembra un altro personaggio. Terzo giro: 53 in 445,6 s (8,4 s l'uno), foto lette in 317 s con 3 OCR; 189 indossati su 200 ritrovati addosso a qualcuno. OCR di «SPD 4» e «HP 43.2%»: la riga sola si perde, insieme alle secondarie si legge (3 su 3).
+
+Tracce (30/12, sera): un OCR solo sull'albero intero (390×450) al posto di quattro colonne. 53 personaggi su 53, **0 dubbi sui livelli** (prima 24 personaggi
+ne avevano), lettura intera 320 s con 4 OCR. La barra di «6/6» esce come 1 («616») in circa un livello su dieci: si accetta solo se il massimo torna col
+catalogo. Ordine dei nodi guardato a schermo aprendo il dettaglio: in colonna talento e poi ultimate; Remembrance ed Elation hanno alberi loro.
+Con gli Eidolon il gioco scrive «Lv. 6+2» nel dettaglio e «8/12» nell'albero: il livello pagato è 6.
+
+Build ideale (`--proposte`, build di debug su dev-server): 51 personaggi e 2554 pezzi in 0,36 s.
+
+Chi indossa un pezzo, dal ritratto nella foto (30/12, 185 pezzi indossati, 34 portatori): colore medio di 10×5 riquadri; distanza media per canale fino a **1,4**
+per lo stesso portatore, da **4,0** fra due diversi; soglia 2,5. L'icona della Via presa da un'altra schermata non serve: è disegnata diversa.
+`snap` di `ludusd`: 16 ms in mediana, 27 al più (40 prove, 40 fotogrammi diversi). Rilettura delle 53 schede: 299 s con 5 OCR, 1 dubbio.
+
+Posti dei personaggi (30/12, ore 18): dal tasto al pannello nuovo e fermo 0,37-0,45 s, la linguetta del posto si accende solo a 0,55-0,65; lista aperta a 0,75 s dal ✕,
+scheda di nuovo leggibile a 0,48 dal ◯, voce del menu accesa a 0,74. Senza aspettare la linguetta: 53 personaggi in 375,0 s, **7,1 s l'uno** (prima 8,4),
+53 letture su 53 uguali a quelle del giro lento. Pannello vuoto durante l'apertura: 47 pixel chiari nella testata, contro 1035 e più in 239 foto con un pezzo.
+OCR sul PC di casa a stream acceso: una striscia 1,5 s con un processo, 5 s con cinque: i core liberi sono poco più di uno (4 core, Chiaki, guscio
+e `ludusd` ne tengono quasi tre), quindi altri lettori in parallelo non servono. Il 92 % va nel riconoscimento, non nella ricerca. Copiare le foto su
+dev-server costa più che leggerle lì (0,37 MB/s).
+
+**Prima battaglia vera (30/12, 18:02)**: Path of Drifting VI, squadra salvata «Fire Break» (Firefly, Fugue, Ruan Mei, Lingsha, tutti 80), combattimento
+automatico: vinta in 58 s. Trailblaze Power 300 → 260, riserva 2400 → 2400. Cinque reliquie a 5 stelle (ricompense doppie dell'evento, 3 su 4 rimaste).
+Debolezze a schermo uguali al catalogo: quattro nemici, sette elementi.
+Seconda, a mano: 278 → 238, 64 s. **Terza col comando** `--battaglia` (30/12, 20:03): dal gioco alla battaglia 19 s, 240 → 200, 46 s, riserva 2400 intatta;
+trova il dominio leggendo i nomi, e ogni battaglia si registra in `battles.json` prima di pagarla.
+Poi altre tre: 48, 58 e 54 s, con «One More Time» fra una e l'altra; alla sesta della giornata si ferma sul tetto (240 su 240).
+
+**Armi di Wuthering Waves (30/12)**: 54 foto in 28,5 s (527 ms l'una), 44 armi e 2 materiali da 4 stelle in su, nessun dubbio; le 11 indossate sono quelle
+dei personaggi. Echo: 897 caselle su 897 con la correzione dei set del catalogo.
+## Finestra di controllo — effetto di una modifica (2026-12-30)
+
+Dati veri, programma release su dev-server (ARM), un cambio di set su sei personaggi per gioco.
+
+| Gioco | Personaggi, pezzi | Build di tutti | Effetto (etichette + build prima e dopo) |
+|---|---|---|---|
+| Honkai: Star Rail | 55, 2554 | 221 ms | 441-449 ms (prima 1,1-3,2 s: le guide si confrontavano a ogni pezzo) |
+| Wuthering Waves | 26, 96 | 3 ms | 8 ms (misurato prima della correzione) |
+
+Con le soglie della seconda fonte e l'intero `Job::run` (etichette, build prima e dopo, stato rifatto; release, dev-server): il contributo di ogni pezzo alle
+soglie si calcolava sette volte per personaggio a ogni giro, ora una. Pesano i pezzi liberi: apertura e calcolo crescono con loro.
+
+| Dati | Apertura prima → ora | Una bozza prima → ora |
+|---|---|---|
+| Wuthering Waves vero, 26 personaggi, 104 pezzi | 145 → 38 ms | 261 → 80 ms |
+| Wuthering Waves finto, 40 personaggi, 900 pezzi | 9,0 → 1,5 s | 18,3 → 4,4 s |
+| Honkai: Star Rail vero, 55 personaggi, 2554 pezzi | 362 → 266 ms | 809 → 699 ms |
+

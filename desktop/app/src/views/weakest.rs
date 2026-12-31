@@ -4,6 +4,9 @@ use super::{score_pill, tagged, thumb};
 use crate::shell::Shell;
 
 pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+    if let Some(wait) = super::opening(shell) {
+        return wait;
+    }
     let Some(game) = shell.panel.game.as_ref().filter(|g| !g.weakest.is_empty()) else {
         return EmptyState::new("Nessun pezzo da confrontare").detail("Servono i pezzi letti dal gioco e le guide del catalogo.").into_any_element();
     };

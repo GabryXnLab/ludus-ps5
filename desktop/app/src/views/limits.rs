@@ -6,6 +6,9 @@ use crate::shell::Shell;
 
 /// Cursori e non campi: la finestra non prende la tastiera.
 pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+    if let Some(wait) = super::opening(shell) {
+        return wait;
+    }
     let Some(game) = &shell.panel.game else {
         return EmptyState::new("Nessun gioco").into_any_element();
     };

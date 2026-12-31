@@ -1,11 +1,12 @@
 //! `ludus-desktop [--demo] [--light] [--window]`: la finestra di Ludus sopra il gioco.
 //!
 //! `--window` apre una finestra normale (catture, X11). Le stesse scelte da ambiente, per `scatta.sh` di Kosmos:
-//! `LUDUS_DESKTOP_DEMO=1`, `KOSMOS_LIGHT=1`, `LUDUS_DESKTOP_WINDOW=icon|compact|open`, `LUDUS_DESKTOP_TAB=n`,
-//! `LUDUS_DESKTOP_ROLE=<id>`.
+//! `LUDUS_DESKTOP_DEMO=1`, `KOSMOS_LIGHT=1`, `LUDUS_DESKTOP_WINDOW=icon|compact|open|studio`, `LUDUS_DESKTOP_TAB=n`,
+//! `LUDUS_DESKTOP_GAME=<id>`, `LUDUS_DESKTOP_ROLE=<id>`, `LUDUS_DESKTOP_MODE=<id>`, `LUDUS_DESKTOP_DRAFT=1` (una bozza col suo effetto).
 
 mod display;
 mod shell;
+mod studio;
 mod views;
 
 use std::process::ExitCode;
@@ -80,6 +81,19 @@ fn main() -> ExitCode {
         kosmos::register_fonts(cx);
         kosmos::install(presets::athena(), !light, cx);
         let opened = match window {
+            // La vista grande da sola, senza la colonna.
+            Some(form) if form == "studio" => {
+                let shell = cx.new(|cx| Shell::new(paths, executor, demo, None, Form::Expanded, cx));
+                let opened = studio::Studio::open(shell, cx);
+                cx.spawn(async move |_| {
+                    if let Err(error) = opened.await {
+                        eprintln!("finestra non aperta: {error}");
+                        std::process::exit(1);
+                    }
+                })
+                .detach();
+                return;
+            }
             Some(form) => {
                 let (form, size) = match form.as_str() {
                     "icon" => (Form::Icon, size(px(ICON), px(ICON))),
@@ -90,13 +104,14 @@ fn main() -> ExitCode {
                     window_bounds: Some(WindowBounds::centered(None, kosmos::window_size(size), cx)),
                     ..Default::default()
                 };
-                cx.open_window(options, move |_, cx| cx.new(|cx| Shell::new(paths, executor, demo, None, form, cx)))
+                let task = gpui_kit::open_window(options, cx, move |_, cx| cx.new(|cx| Shell::new(paths, executor, demo, None, form, cx)));
+                cx.spawn(async move |_| task.await.map(|(window, _)| window))
             }
             None => {
                 let shape = remembered(&paths);
                 let (surface, form) = (shape.surface("ludus"), shape.form());
                 match surface.open(cx, move |_, cx| cx.new(|cx| Shell::new(paths, executor, demo, Some(shape), form, cx))) {
-                    Ok(task) => task,
+                    Ok(task) => cx.spawn(async move |_| task.await.map(Into::into)),
                     Err(error) => {
                         eprintln!("finestra non aperta: {error}");
                         std::process::exit(1);

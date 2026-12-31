@@ -25,6 +25,14 @@ pub trait Console {
     /// Le righe di ogni zona, tutte dallo stesso fotogramma.
     fn look(&mut self, zones: &[Zone]) -> Result<Vec<Vec<Line>>, String>;
     fn pixels(&mut self, zone: Zone) -> Result<RgbImage, String>;
+    /// Come [`Console::pixels`], ma dal fotogramma dell'ultima [`Console::look`]: testo e icone dello stesso istante, senza chiederne un altro.
+    fn seen(&mut self, zone: Zone) -> Result<RgbImage, String> {
+        self.pixels(zone)
+    }
+    /// Le righe di una zona dell'ultima lettura dove contano solo nomi, non cifre: lo sfondo che si muove non la fa rileggere.
+    fn names(&mut self, zone: Zone) -> Result<Vec<Line>, String> {
+        Ok(self.look(&[zone])?.remove(0))
+    }
     fn wait(&mut self, time: Duration);
 }
 
@@ -334,7 +342,7 @@ impl<C: Console> Tour<'_, C> {
                 continue;
             }
             let place = format!("slot {}", n + 1);
-            let panel = self.settle(before.as_ref(), std::slice::from_ref(&gear.worn))?;
+            let panel = self.settle(before.as_ref(), std::slice::from_ref(&gear.worn), false)?;
             out.push(match &panel {
                 None => {
                     doubts.push(format!("{place}: il pannello non si ferma"));
@@ -388,11 +396,12 @@ impl<C: Console> Tour<'_, C> {
 
     /// Il pannello, quando due letture di fila coincidono. Finché è uguale allo slot prima può essere in ritardo sul
     /// cursore: si aspetta di più, ma non per sempre, perché due pezzi identici esistono.
-    pub(crate) fn settle(&mut self, before: Option<&Panel>, actions: &[String]) -> Result<Option<Panel>, String> {
+    /// `brief` = di un pezzo mai potenziato non si leggono le secondarie, che non ha: solo dove il numero sulla pila conferma il +0.
+    pub(crate) fn settle(&mut self, before: Option<&Panel>, actions: &[String], brief: bool) -> Result<Option<Panel>, String> {
         let (mut last, mut steady) = (None, 0);
         for _ in 0..TRIES * 2 {
             self.console.wait(BEAT);
-            let now = self.panel(actions)?;
+            let now = self.panel(actions, brief)?;
             let late = now.as_ref() == before && before != Some(&Panel::Empty);
             let sure = match &now {
                 Some(Panel::Empty) => true,
@@ -416,9 +425,9 @@ impl<C: Console> Tour<'_, C> {
     }
 
     /// `None` = la schermata sta ancora cambiando.
-    fn panel(&mut self, actions: &[String]) -> Result<Option<Panel>, String> {
+    fn panel(&mut self, actions: &[String], brief: bool) -> Result<Option<Panel>, String> {
         let g = &self.screens.gear;
-        let mut lines = self.console.look(&[g.head, g.main, g.subs, g.action, g.owner])?;
+        let mut lines = self.console.look(&[g.head, g.main, g.action, g.owner])?;
         let owner = text(&lines.pop().unwrap_or_default());
         let action = text(&lines.pop().unwrap_or_default());
         if action.is_empty() {
@@ -427,16 +436,24 @@ impl<C: Console> Tour<'_, C> {
         if !actions.iter().any(|a| read::contains(&action, a)) {
             return Ok(Some(Panel::Empty));
         }
-        let (subs, pending) = cut(&lines[2], &g.subs_end, &g.subs_ignore, &g.subs_pending);
         let rarity = match &g.rarity {
-            Some(color) => rarity(color, &self.console.pixels(color.zone)?),
+            Some(color) => rarity(color, &self.console.seen(color.zone)?),
             None => None,
         };
-        let parse = |head: &[Line]| read::gear(self.profile, self.catalog, GearLines { head, main: &lines[1], subs: &subs }, rarity);
+        let locked = lamp(&g.locked, &self.console.seen(g.locked.zone)?);
+        let discarded = lamp(&g.discarded, &self.console.seen(g.discarded.zone)?);
+        let below = marked(&self.console.names(g.set)?, &g.set_mark, f64::from(g.set[1]));
+        let (profile, catalog) = (self.profile, self.catalog);
+        let bare = |r: &GearRead| r.level == Some(0) && r.rarity.and_then(|r| profile.rarity(r)).is_some_and(|r| r.initial_subs == 0);
+        let (subs, pending) = if brief && bare(&read::gear(profile, catalog, GearLines { head: &lines[0], main: &lines[1], subs: &[] }, rarity)) {
+            (Vec::new(), 0)
+        } else {
+            cut(&self.console.look(&[g.subs])?.remove(0), &g.subs_end, &g.subs_ignore, &g.subs_pending)
+        };
+        let parse = |head: &[Line]| read::gear(profile, catalog, GearLines { head, main: &lines[1], subs: &subs }, rarity);
         let mut read = parse(&lines[0]);
         // Sempre dallo schermo: il catalogo può dare un set solo e quello sbagliato («Phantom: Lightcrusher», 29/12).
         if read.name.is_some() {
-            let below = marked(&self.console.look(&[g.set])?.remove(0), &g.set_mark, f64::from(g.set[1]));
             if below.is_empty() && read.set.is_some() {
                 read.doubts.push(Doubt::Missing { field: Field::Set });
             } else if !below.is_empty() {
@@ -447,8 +464,6 @@ impl<C: Console> Tour<'_, C> {
         }
         read.doubts.retain(|d| !matches!(d, Doubt::SubCount { read, expected } if read + pending == *expected));
         let owner = owner.replace(&g.owner_mark, "").trim().to_owned();
-        let locked = lamp(&g.locked, &self.console.pixels(g.locked.zone)?);
-        let discarded = lamp(&g.discarded, &self.console.pixels(g.discarded.zone)?);
         Ok(Some(Panel::Piece { read, owner, locked, discarded }))
     }
 
@@ -477,12 +492,15 @@ pub(crate) fn text(lines: &[Line]) -> String {
 
 /// Le righe sopra `end` che possono essere statistiche, e quante secondarie sono ancora in sospeso. I testi di
 /// `pending` non si sommano fra loro (due possono descrivere la stessa secondaria): vale il più frequente.
-fn cut(lines: &[Line], end: &str, ignore: &[String], pending: &[String]) -> (Vec<Line>, usize) {
+pub(crate) fn cut(lines: &[Line], end: &str, ignore: &[String], pending: &[String]) -> (Vec<Line>, usize) {
     let bottom = lines.iter().filter(|l| read::contains(&l.text, end)).map(|l| l.rect[1]).fold(f64::MAX, f64::min);
     let above: Vec<&Line> = lines.iter().filter(|l| l.rect[1] + l.rect[3] / 2.0 < bottom).collect();
     let says = |l: &Line, texts: &[String]| texts.iter().any(|t| read::contains(&l.text, t));
     let count = pending.iter().map(|p| above.iter().filter(|l| read::contains(&l.text, p)).count()).max();
-    let stats = above.into_iter().filter(|l| !says(l, ignore) && !says(l, pending)).cloned().collect();
+    // Una riga in sospeso va via intera: può avere già il suo valore, in un riquadro a parte.
+    let waiting: Vec<f64> = above.iter().filter(|l| says(l, pending)).map(|l| l.rect[1] + l.rect[3] / 2.0).collect();
+    let beside = |l: &Line| waiting.iter().any(|y| (l.rect[1]..l.rect[1] + l.rect[3]).contains(y));
+    let stats = above.into_iter().filter(|l| !says(l, ignore) && !beside(l)).cloned().collect();
     (stats, count.unwrap_or(0))
 }
 
@@ -524,7 +542,7 @@ fn lit(pixels: &RgbImage) -> bool {
 
 /// Un «+» chiaro su sfondo scuro: i bracci contro le diagonali, cercando il centro qui attorno. Misurato su 263 fotogrammi
 /// (30/12): almeno 163 sugli slot vuoti, al più 0 sugli altri.
-fn plus(pixels: &RgbImage) -> bool {
+pub(crate) fn plus(pixels: &RgbImage) -> bool {
     let gray = image::imageops::grayscale(pixels);
     let (w, h) = (i64::from(gray.width()), i64::from(gray.height()));
     let at = |x: i64, y: i64| i32::from(gray.get_pixel(x as u32, y as u32).0[0]);

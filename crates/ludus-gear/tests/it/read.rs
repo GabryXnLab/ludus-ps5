@@ -120,6 +120,16 @@ fn nothing_read_is_all_missing_not_zero() {
     assert_eq!(g, GearRead { doubts: g.doubts.clone(), ..Default::default() });
 }
 
+/// Il valore sta sulla prima delle due righe di un nome lungo; «HP» senza valore non è la fine del nome sopra.
+#[test]
+fn a_stat_name_on_two_lines_keeps_its_value() {
+    let g = read(&wuwa(), &["+25"], &[], &lines(&[(0, 0, "Resonance Skill DMG"), (0, 200, "10.1%"), (1, 0, "Bonus"), (2, 0, "DEF 50"), (3, 0, "Resonance Liberation"), (3, 200, "8.6%"), (4, 0, "DMG Bonus")]));
+    let subs: Vec<_> = g.subs.iter().map(|s| (s.stat.as_str(), s.value)).collect();
+    assert_eq!(subs, [("skill", 10.1), ("def", 50.0), ("liberation", 8.6)]);
+    let g = read(&wuwa(), &["+25"], &[], &lines(&[(0, 0, "DEF 50"), (1, 0, "HP")]));
+    assert!(g.doubts.iter().any(|d| matches!(d, Doubt::Unreadable { .. })), "{g:?}");
+}
+
 #[test]
 fn gear_names_tolerate_typos_and_sets_need_evidence() {
     let g = read(&wuwa(), &["Storn Cal1er  +25"], &["Glacio DMG Bonus 30%"], &[]);
@@ -167,6 +177,15 @@ fn role_levels_and_names() {
     );
 }
 
+/// «Make Farewells More / Beautiful», 2026-12-30: un'arma dal nome lungo usciva come mancante.
+#[test]
+fn a_role_name_on_two_lines_is_one_name() {
+    let mut c = catalog();
+    c.roles.push(ludus_gear::catalog::CatalogRole { id: "long".into(), name: "Make Farewells More Beautiful".into(), ..Default::default() });
+    let r = role(&c, &column(&["Make Farewells More", "Beautiful", "Remembrance"]), &[]);
+    assert_eq!((r.id.as_deref(), r.doubts), (Some("long"), vec![]));
+}
+
 #[test]
 fn two_reads_of_a_settled_panel_are_equal() {
     let one = column(&["Crit. DMG 15%"]);
@@ -186,4 +205,26 @@ fn a_catalog_without_icons_still_loads() {
     assert_eq!(serde_json::from_str::<Catalog>(old).unwrap().icons, Default::default());
     let some = old.replace(r#""gear_sets":{}"#, r#""gear_sets":{},"icons":{"gear":{"Eco":"icons/a.webp"}}"#);
     assert_eq!(serde_json::from_str::<Catalog>(&some).unwrap().icons.gear["Eco"], "icons/a.webp");
+}
+
+/// Reliquie vere lette dai fotogrammi del 2026-12-30, col profilo del gioco: ogni valore è una somma di tiri tagliata.
+#[test]
+fn a_truncating_game_reads_real_pieces_without_doubts() {
+    let p = GameProfile::parse(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games/hsr/profile.json")).unwrap()).unwrap();
+    let mut catalog = catalog();
+    let set = vec!["Iron Cavalry Against the Scourge".to_string()];
+    catalog.gear_sets.insert("Iron Cavalry's Homing Helm".into(), set.clone());
+    catalog.gear_sets.insert("Iron Cavalry's Crushing Wristguard".into(), set);
+    let at = |head: &[&str], main: &str, subs: &[&str]| {
+        gear(&p, &catalog, GearLines { head: &column(head), main: &column(&[main]), subs: &column(subs) }, Some(5))
+    };
+    // Nome e set vanno a capo.
+    let set = ["Iron Cavalry Against the", "Scourge"];
+    let helm = at(&[&["Iron Cavalry's Homing", "Helm", "Head", "+15"][..], &set].concat(), "HP 705", &["ATK 10.3%", "DEF 9.7%", "CRIT Rate 3.2%", "Break Effect 10.3%"]);
+    assert_eq!((helm.name.as_deref(), helm.slot.as_deref(), helm.level, helm.doubts), (Some("Iron Cavalry's Homing Helm"), Some("head"), Some(15), vec![]));
+    let hands = |subs: &[&str]| at(&["Iron Cavalry's Crushing", "Wristguard", "Hands", "+15"], "ATK 352", subs).doubts;
+    assert_eq!(hands(&["DEF 19", "ATK 3.4%", "CRIT Rate 11.9%", "Break Effect 17.4%"]), []);
+    // 3,4 % arrotondato sarebbe 3,5: un valore che nessuna somma dà resta un dubbio, e così una secondaria persa.
+    assert_eq!(hands(&["DEF 19", "ATK 3.7%", "CRIT Rate 11.9%", "Break Effect 17.4%"]), [Doubt::NotARoll { stat: "atk_pct".into(), value: 3.7 }]);
+    assert_eq!(hands(&["DEF 19", "ATK 3.4%", "CRIT Rate 11.9%"]), [Doubt::SubCount { read: 3, expected: 4 }]);
 }

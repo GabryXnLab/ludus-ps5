@@ -1,0 +1,402 @@
+{
+ "size": [
+  1280,
+  720
+ ],
+ "tap_ms": 60,
+ "cursor": {
+  "color": [
+   235,
+   225,
+   185
+  ],
+  "near": 45
+ },
+ "enter": [
+  {
+   "button": "OPT",
+   "expect": "si apre il Terminal",
+   "shows": {
+    "zone": [
+     92,
+     26,
+     100,
+     28
+    ],
+    "text": "Terminal"
+   }
+  },
+  {
+   "button": "R1",
+   "expect": "la seconda pagina del Terminal",
+   "shows": {
+    "zone": [
+     1060,
+     204,
+     120,
+     28
+    ],
+    "text": "Backpack"
+   }
+  },
+  {
+   "button": "RT",
+   "expect": "il cursore va verso Backpack",
+   "arrow": [
+    732,
+    145,
+    36,
+    36
+   ]
+  },
+  {
+   "button": "RT",
+   "expect": "il cursore va verso Backpack",
+   "arrow": [
+    892,
+    145,
+    36,
+    36
+   ]
+  },
+  {
+   "button": "RT",
+   "expect": "il cursore va verso Backpack",
+   "arrow": [
+    1050,
+    145,
+    36,
+    36
+   ]
+  },
+  {
+   "button": "X",
+   "expect": "si apre lo zaino",
+   "shows": {
+    "zone": [
+     130,
+     34,
+     110,
+     26
+    ],
+    "text": "000"
+   }
+  }
+ ],
+ "leave": [
+  {
+   "button": "O",
+   "expect": "il fuoco torna alle pagine",
+   "shows": {
+    "zone": [
+     38,
+     692,
+     66,
+     24
+    ],
+    "text": "Confirm"
+   }
+  },
+  {
+   "button": "O",
+   "expect": "si torna al Terminal",
+   "shows": {
+    "zone": [
+     92,
+     26,
+     100,
+     28
+    ],
+    "text": "Terminal"
+   }
+  },
+  {
+   "button": "O",
+   "expect": "si torna al mondo",
+   "shows": {
+    "zone": [
+     54,
+     666,
+     60,
+     28
+    ],
+    "text": "Map"
+   }
+  }
+ ],
+ "release": 1,
+ "turn": [
+  "DN",
+  "UP"
+ ],
+ "grasp": [
+  {
+   "button": "RT",
+   "expect": "il fuoco va in griglia",
+   "arrow": [
+    94,
+    136,
+    30,
+    34
+   ]
+  }
+ ],
+ "labels": {
+  "lock": "L3",
+  "discard": "L2"
+ },
+ "pages": [
+  {
+   "id": "echoes",
+   "kind": "gear",
+   "grid": {
+    "first": [
+     117,
+     91,
+     97,
+     123
+    ],
+    "step": 117.6,
+    "columns": 6,
+    "height": 520
+   },
+   "panel": {
+    "head": [
+     [
+      884,
+      82,
+      290,
+      30
+     ],
+     [
+      884,
+      130,
+      44,
+      26
+     ],
+     [
+      884,
+      165,
+      90,
+      24
+     ]
+    ],
+    "main": [
+     910,
+     303,
+     326,
+     27
+    ],
+    "subs": [
+     910,
+     362,
+     326,
+     208
+    ],
+    "subs_end": "ho Skill",
+    "subs_pending": [
+     "To be Tuned",
+     "Activate New Substat"
+    ],
+    "pile": [
+     [
+      884,
+      196,
+      110,
+      24
+     ],
+     "Owned"
+    ],
+    "worn": [
+     [
+      910,
+      580,
+      330,
+      28
+     ],
+     "Equipped by"
+    ],
+    "rarity": {
+     "zone": [
+      884,
+      84,
+      130,
+      26
+     ],
+     "hues": {
+      "5": 55,
+      "4": 277,
+      "3": 217,
+      "2": 130
+     }
+    },
+    "locked": {
+     "zone": [
+      991,
+      242,
+      1,
+      2
+     ],
+     "on": [
+      190,
+      255
+     ],
+     "off": [
+      20,
+      120
+     ]
+    },
+    "discarded": {
+     "zone": [
+      897,
+      245,
+      5,
+      3
+     ],
+     "on": [
+      60,
+      150
+     ],
+     "off": [
+      200,
+      255
+     ]
+    },
+    "emblem": {
+     "zone": [
+      915,
+      131,
+      42,
+      22
+     ],
+     "side": 20,
+     "near": 15.5,
+     "known": {
+      "Celestial Light": "34272e3e3131786d59867e56827b4c837b4c847c51766c4d3c312732262b524638afa774605c23736f49969278a4a088767050635f30ada86d4f4426908664756e33797350c3bfab8481708a8674c2bead807a6378733f8d8653514633afa870605b27767055969180a8a49477725c625e37aca96d4d462034282d3d3228787049857f4a827c49837d4a857f4a7670423c3320332828",
+      "Dream of the Lost": "362a313e2f38644e5e72546a6f4e656f4e64725267684a5e402b383429304c38468f6c8476536c42293c5540505d4759472e4073586b8f6e864d3448795a6f663f5a674f62bdafbaa89ea6a99fa8b7acb56e606b64475c7a57714e36488f6b8457384f5a47565c4f5b5d4f5b52404e5842528d6c825031463729353e2b3c6a4b6476526c734f68724e6874536b684a60422a3d362735",
+      "Empyrean Anthem": "342830392f395d5a6c60658058608059607e5d647e575a71332e3d32262e423f4f7984a43c4c6e3d4a624e596e444e626d788d3e4e6b7484a83a3c54686d8647587b737e93bcc1cbe1e5e97c828e5159686970824f5d7a606c8c3f3e527785a8374665515a6b8d939e48505d4b556545526a7584a5353c58312a33322f3f555d795a6686566280546280586586515b7a2e30452f2933",
+      "Eternal Radiance": "35292d3f33317c725eb0a784c6bd97c2ba94aea6817a71543d322933262d52473adcd4a7faf8d0c1c0b393928e807e7abfbeb5f2f1d8d8d3a3504429908664faf4c5bab7ac5c5a5bb4b3b4a7a6a5605f5dadabaaf0eece8b8457524734dcd4a5faf7dabcbab89494957a7a7ab7b6b4f3f0e1d6d2a44d462335292f3d33297e7451aea97dc0bc95bbb890ada77b7a724a3d3422332929",
+      "Flaming Clawprint": "34272e3e2a306844457c48427c423a7b423c7d46426e413d41262834252c4f3132995b56723229663d359e807aac9590b3989384554e9c5a50592b297e4e4b7735298c665d7d66609f8c8883726fe7dedb95827e713a308849405331309d5b516e382e785c56a2918dd0c4c2988582562f289c5a525d292535272e42272b74413c83463e7c423a7c413883443b763e37492623362629",
+      "Freezing Frost": "342930342f3949556843617a3b5e7c3a5e7c3f607b40576e2d2f3d32262d373e4e547b9b35648441617772899a7286964360743a627e4d7c9f293e564c66802254773352679eadb9b1bac1b2bac29eaab3374d5c27547241698a323f544f7da037627e475f6f7787927684904a5e6e3e60764d7da022405b302a342b31403c5b7638648435607f34607f376383365a792433482c2a34",
+      "Frosty Resolve": "34292f34303a49566842607b3b5e7c3b5f7c3f607b41576f2d2f3c31272d373e4e537c9b16476823475f728b9e7c91a02644591c47634d7ea0283e564d67822455784e6c82a2b1be929ea88b97a0a6b3bd586d7c2b577541698a313e554f7da11845632b47597d8f9b84949e30475621455d4d7ea022405c3129332b31403c5b7739648438617f376180376485365b792433482d2a34",
+      "Gusts of Welkin": "34292f3735355d796b7fae9995c9b093c8af7eb099527b662c373032272d3c4e45a1ddc0a7d8c4a7b8afecf2efe7eceabec7c5a4c5b79be0bf29523d609279c7ffe8a6b6ac6e6e6cb7b7b6bab9b9727272989b97d2ffea5294713451429ce2bfdbfff0dde1e0a4a3a5a7a7a7d4d7d4e8fef39cdfbf22553b312b2e2b3a324d826676b69792cbb091caad76b595458264223f302b2c2b",
+      "Havoc Eclipse": "3528303c2c36614b586c4f61694a606a4c616a4e6263495b3c293532262d4a374486657b6d4d638d768685768181727e87738250364886647b4b304272576a5b3950cab7c5473a45b6aab3a398a06d606a968692583e5174546b4b344587657e765c6f8576828e818d9488928e818c69566584667b4b2f433528323c2a386649606e4e64684b5f674a5e6c4d6265475c3e283a342631",
+      "Lingering Tunes": "34282e3a272c52282f5f20285f1a215f19235f1e2759232c40232932262b48262d6c222d72282f85545755292e4c1e2375474a7d40456f1f28531e276129305a0a125e2e309274769d8486c9b5b7785f62320c10540e156c242b4d242c70212a66262a7b57595d3b3d4c282b9b7e8057262a71212a591d2435292f42242c61232c681d26621922621821661b2565202a4a202837262b",
+      "Midnight Veil": "3528303c2c36624b596c4f6368495e684a5f6a4e6263495b3c293633262e4a364487657d4e2e449c8a98b2a5b03926353d25384e324886647c4b304273576b5d3a54442e3fe9dfe7eae6ea786d75ccbec93b28375e3e5575536b4b344688657e52354aa799a4a9a1a85f535d9686934a344585667d4c2f443428323d2a396749606e4e656a4a616a49606d4d6365485c3f2839352532",
+      "Molten Rift": "35282e3e2b2f664344754340774039763e3777423e6b403e41282a33262d4f323491565060241b4e221b9c7a758e6f6a7b57505c281f94544b562c2b7b4d496d2e244b221bd6c1bdcbbdbaa0918ff9f3f058403d6b332a82484053303194554c5c251b694944a18d8b806b6855383456292296554b5b2a2635282f41292b72413c7d423c784038763e347c4138733e3949262536262b",
+      "Moonlit Clouds": "3428303e323980767b8f868c8a83888a83888d868b7c757a3b313732262d524a50bcb8bc646265b6b4b6a5a3a54b4a4c4d4c4d656465bbb7ba4e454a9892977976797d7b7eebeaebebeaeb908f90a6a6a67978797b797a938f9251494fbcb8bc817f82b4b3b4b4b3b478787a888789818082bab8ba4a46493229303b32397d787c8c888c8884888784878c888c7a757938333731292e",
+      "Rejuvenating Glow": "34292e39332e61684765793e5f77346077326378395c6b3a34342432272c444830839e533a5e0e2c47098fa27698a6822d430e405d1280a1493b491c6f804a4a6e16718854b7c3aae3e8dce7eae2bec5b47888654e6e2067843740492880a04c48661f6d7f568c967d929d823042173f5b1a7fa248384c16312b2e3336245a7034607f2e5c7a2d5b7a2b5f7e2e58702b30391a2e2b27",
+      "Sierra Gale": "332a2f363535597465528a6d4888674789684e8a6c4d78612b373031272d3c4e446cb590328159589072265a3f2a5e4450846944896563b88e27523d5f91772d83564b7f62a4c1b06c8a78658673a2beae64877335815a4e967033514266b98f1e6d443060476c907c6c8e7a3b654f2b694a63ba8e205639312a2f2b3932467e6143916b408d67418c6644916a3e8060213f302c2d2c",
+      "Tidebreaking Courage": "34282f3e333a80767b8f878c8b83888a82888d868b7c747a3b323832272e514a4fbbb7ba8885878987898e8d8e9291938c8b8c8f8d8fbab6b94f454c989296797779bbbabc636263cecdcecccccd69696ab7b7b87e7c7e938f9251484fbbb7ba8887898d8c8e8886888c8b8d89888a8c8a8dbab8ba4b46493329303b32397d787c8b888c8885888885888b888b7a767938343831292e",
+      "Void Thunder": "3528303a2a3a593f64613e785e37795e3779603c7a5b3b6d3b253f32252e47304e784e955d337f684c817b648f765f88634879593678774c9b48285968467e54277844275bb09fbe94889ea397acb8aac23b264c522c746b4189482d56794c9d451d673b22518877968474913a244b42215e784c9e4926623527343c2644603a78643b865e397f5e387e6339845f377d3e234c342535",
+      "Windward Pilgrimage": "33282d3533345c776a7fae9887bda287bda27dae97517a652c363032262c3c4c43a1ddc1a2d7c08ea198858d88858c8793a198b3d6c49ce1be29523c609178c6ffe7d4e4dadfdfdf86848689888adedfdedde1ddd1ffe95194713350429ce2c0d8fdeecbd0cf828082858585cdcfcde8fcf29cdfbe21553a2f2a2e2a38314d816576b5948ac2a68bc2a576b597448263213e2d2b2b2a"
+     }
+    }
+   },
+   "least_rarity": 1,
+   "title": {
+    "zone": [
+     70,
+     34,
+     66,
+     26
+    ],
+    "text": "Echoes"
+   },
+   "count": [
+    138,
+    34,
+    90,
+    26
+   ]
+  },
+  {
+   "id": "weapons",
+   "kind": "weapon",
+   "grid": {
+    "first": [
+     117,
+     91,
+     97,
+     123
+    ],
+    "step": 117.6,
+    "columns": 6,
+    "height": 520
+   },
+   "panel": {
+    "head": [
+     [
+      884,
+      82,
+      290,
+      30
+     ],
+     [
+      884,
+      162,
+      140,
+      26
+     ]
+    ],
+    "rank": [
+     [
+      884,
+      386,
+      70,
+      26
+     ],
+     "Rank"
+    ],
+    "other": [
+     [
+      884,
+      133,
+      220,
+      26
+     ],
+     "Weapon EXP Material"
+    ],
+    "worn": [
+     [
+      910,
+      580,
+      330,
+      28
+     ],
+     "Equipped by"
+    ],
+    "rarity": {
+     "zone": [
+      884,
+      84,
+      130,
+      26
+     ],
+     "hues": {
+      "5": 55,
+      "4": 277,
+      "3": 217,
+      "2": 130
+     }
+    }
+   },
+   "least_rarity": 4,
+   "title": {
+    "zone": [
+     70,
+     34,
+     84,
+     26
+    ],
+    "text": "Weapons"
+   },
+   "count": [
+    158,
+    34,
+    90,
+    26
+   ]
+  }
+ ]
+}

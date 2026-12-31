@@ -55,3 +55,73 @@ def test_a_refusal_stops_everything_and_the_copy_is_not_asked_again(tmp_path):
     with pytest.raises(gg.ImportFailed, match="403"):
         wiki.entry("2")
     assert len(asked) == 2 and not (tmp_path / "2.json").exists()
+
+
+def echoes(titles=None):
+    names = {
+        "角": {"name": "Horn", "slot": "cost4", "looks": ["Phantom: Horn"]},
+        "回响·海": {"name": "Sea", "slot": "cost4", "looks": []},
+        "龙": {"name": "Drake", "slot": "cost3", "looks": []},
+    }
+    return gg.Echoes(names, (titles or {}).__getitem__)
+
+
+def page(html):
+    return {"modules": [{"title": "声骸套装推荐", "components": [{"title": "x", "tabs": [{"title": "主流声骸", "content": html}]}]}]}
+
+
+def link(entry):
+    return f'<a href="https://wiki.kurobbs.com/mc/item/{entry}"><img></a>'
+
+
+def test_the_lead_is_read_where_the_older_page_writes_it():
+    missing = []
+    assert gg.leads_of(page(""), ["声骸首位推荐", "海   角", "甲乙丙"], echoes(), missing) == ("cost4", ["Sea", "Horn", "Phantom: Horn"])
+    assert missing == []
+
+
+def test_the_newer_page_links_it_next_to_each_set_and_may_state_the_first():
+    titles = {"1": "甲乙丙", "2": "角（声骸）", "3": "回响·海（声骸）", "4": "龙（声骸）"}
+    html = link(1) + link(2) + link(1) + link(3)
+    assert gg.leads_of(page(html), ["毕业：43311"], echoes(titles), []) == ("cost4", ["Horn", "Phantom: Horn", "Sea"])
+    assert gg.leads_of(page(html), ["毕业：43311（3甲+2乙，首位推荐海）"], echoes(titles), [])[1] == ["Sea", "Horn", "Phantom: Horn"]
+    # Un principale di costo 3: quello di costo 4 non è un'alternativa, e lo si dice.
+    missing = []
+    assert gg.leads_of(page(link(4) + link(2)), ["毕业：34311"], echoes(titles), missing) == ("cost3", ["Drake"])
+    assert len(missing) == 1 and "角" in missing[0]
+
+
+def test_without_links_the_skill_described_for_the_set_names_it_unless_one_has_no_name():
+    def guide(text):
+        tabs = [{"title": "主流声骸", "content": ""}, {"title": "甲乙丙", "content": text}]
+        return {"modules": [{"title": "声骸套装推荐", "components": [{"title": "x", "tabs": tabs}]}]}
+
+    known = "<p>使用声骸技能，幻形回响·海，造成伤害。</p><p>在首位装配该声骸技能时，提升10%。</p>"
+    assert gg.leads_of(guide(known), ["毕业：43311"], echoes(), []) == ("cost4", ["Sea"])
+    missing = []
+    other = "<p>使用声骸技能，召唤【幻刃】。</p><p>在首位装配该声骸技能时，提升10%。</p>"
+    assert gg.leads_of(guide(known + other), ["毕业：43311"], echoes(), missing) == ("", []) and len(missing) == 2
+
+
+def test_a_lead_nobody_names_is_missing_not_guessed():
+    missing = []
+    assert gg.leads_of(page(link(1)), ["毕业：43311"], echoes({"1": "甲乙丙"}), missing) == ("", [])
+    assert gg.leads_of(page(""), ["声骸首位推荐", "神秘"], echoes(), missing) == ("", [])
+    assert missing == ["Echo principale", "Echo principale"]
+
+
+def test_the_cost_of_an_echo_is_that_of_its_highest_copy():
+    zh = [{"Id": 1, "Name": "角", "Rarity": 3}, {"Id": 2, "Name": "角", "Rarity": 0}, {"Id": 3, "Name": "龙", "Rarity": 1}]
+    en = [{"Id": 1, "Name": "Horn"}, {"Id": 2, "Name": "Horn"}, {"Id": 3, "Name": "Drake"}, {"Id": 9, "Name": "Phantom: Drake"}]
+    found = gg.fetch_echoes(lambda url: json.dumps({"Echo": zh if "zh-Hans" in url else en}).encode())
+    assert found == {"角": {"name": "Horn", "slot": "cost4", "looks": []}, "龙": {"name": "Drake", "slot": "cost3", "looks": ["Phantom: Drake"]}}
+
+
+def test_a_main_echo_the_wiki_does_not_name_comes_from_another_source():
+    guide = {"role": "1407", "source": "wiki", "lead_slot": "", "leads": [], "missing": [gg.UNNAMED_LEAD, gg.NO_LEAD, "soglia di energia"]}
+    found = gg.named_elsewhere(guide)
+    assert found["leads"] and found["lead_slot"] == "cost4" and found["missing"] == ["soglia di energia"]
+    assert found["source"].startswith("wiki; ") and "dotesports" in found["source"]
+    # Ciò che la wiki dice vince, e chi non è in elenco resta com'è.
+    assert gg.named_elsewhere(guide | {"leads": ["Sea"]})["leads"] == ["Sea"]
+    assert gg.named_elsewhere(guide | {"role": "1"}) == guide | {"role": "1"}

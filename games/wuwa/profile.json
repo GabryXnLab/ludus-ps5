@@ -184,6 +184,10 @@
  ],
  "pieces": 5,
  "weight_cap": 12,
+ "lead": "cost4",
+ "looks": [
+  "Phantom: "
+ ],
  "rarities": [
   {
    "id": 5,
@@ -324,6 +328,8 @@
    ]
   }
  ],
+ "builds": {"frames": [["cost4", "cost3", "cost3", "cost1", "cost1"], ["cost4", "cost4", "cost1", "cost1", "cost1"]], "groups": [{"slots": ["cost4", "cost3", "cost1"], "plans": [{"pieces": [5], "worth": 1}, {"pieces": [2, 2], "worth": 0.85}]}]},
+ "squad": {"seats": [{"duties": ["damage"], "hits": 0.5}, {"duties": ["support", "damage"]}, {"duties": ["sustain"]}], "duties": {"Main Damage Dealer": [{"does": "damage", "lacks": "heal"}, {"does": "sustain", "wants": "heal"}], "Concerto Efficiency": [{"does": "support", "lacks": "heal"}, {"does": "sustain", "wants": "heal"}], "Support and Healer": [{"does": "sustain"}]}, "ready": {"level": 80, "weapon": 80}},
  "growth": "reveal",
  "main_excludes_sub": false,
  "subs": [
@@ -793,13 +799,18 @@
  "labels": {
   "lock": true,
   "discard_is_label": true,
-  "auto_plans": 25
+  "auto_plans": 25,
+  "discard_below": 5,
+  "thresholds": ["energy"]
  },
  "stamina": {
   "name": "Waveplate",
   "per_day": 240
  },
  "names": {
+  "damage": "attacco",
+  "sustain": "cura",
+  "support": "supporto",
   "cost4": "Costo 4",
   "cost3": "Costo 3",
   "cost1": "Costo 1",
@@ -810,6 +821,7 @@
   "tuner_3": "Sintonizzatori 3 stelle"
  },
  "estimates": [
+  "squad.ready (livelli di chi è pronto)",
   "rarities.2 (esperienza)",
   "subs.tiers (valori e probabilità)",
   "subs.weight (uguali per tutte)",

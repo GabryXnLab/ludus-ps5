@@ -1,0 +1,26 @@
+{
+ "size": [1280, 720],
+ "tap_ms": 60,
+ "enter": [
+  {"button": "OPT", "expect": "si apre il Terminal", "shows": {"zone": [92, 26, 100, 28], "text": "Terminal"}},
+  {"button": "DN", "expect": "il cursore va su Resonators", "arrow": [574, 324, 24, 28]},
+  {"button": "RT", "expect": "il cursore va su Team", "arrow": [732, 327, 36, 36]},
+  {"button": "RT", "expect": "il cursore va su Data Bank", "arrow": [892, 327, 36, 36]},
+  {"button": "X", "expect": "si apre Data Bank", "shows": {"zone": [70, 30, 180, 34], "text": "Data Bank"}},
+  {"button": "DN", "expect": "la schermata Echo Gallery", "shows": {"zone": [70, 30, 180, 34], "text": "Echo Gallery"}},
+  {"button": "DN", "expect": "la schermata Sonata Gallery", "shows": {"zone": [70, 30, 180, 34], "text": "Sonata Gallery"}},
+  {"button": "DN", "expect": "la schermata Data Merge", "shows": {"zone": [70, 30, 180, 34], "text": "Data Merge"}},
+  {"button": "DN", "expect": "la schermata Data Modify", "shows": {"zone": [70, 30, 180, 34], "text": "Data Modify"}},
+  {"button": "DN", "expect": "la schermata Echo Management", "shows": {"zone": [70, 30, 180, 34], "text": "Echo Management"}}
+ ],
+ "leave": [
+  {"button": "O", "expect": "si torna al Terminal", "shows": {"zone": [92, 26, 100, 28], "text": "Terminal"}},
+  {"button": "O", "expect": "si torna al mondo", "shows": {"zone": [54, 666, 60, 28], "text": "Map"}}
+ ],
+ "title": {"zone": [70, 30, 180, 34], "text": "Echo Management"},
+ "into": "RT",
+ "set": {"zone": [656, 88, 560, 30], "text": "Management Plan"},
+ "list": [180, 140, 386, 466],
+ "kept": {"cost4": [1206, 131, 20, 24], "cost3": [1206, 361, 20, 24]},
+ "junk": {"zone": [512, 98, 34, 14], "on": [130, 255], "off": [0, 60]}
+}

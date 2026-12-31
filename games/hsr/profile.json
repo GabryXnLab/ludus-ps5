@@ -1,0 +1,1097 @@
+{
+ "id": "hsr",
+ "name": "Honkai: Star Rail",
+ "stats": [
+  {
+   "id": "hp",
+   "names": [
+    "HP"
+   ],
+   "percent": false
+  },
+  {
+   "id": "atk",
+   "names": [
+    "ATK"
+   ],
+   "percent": false
+  },
+  {
+   "id": "def",
+   "names": [
+    "DEF"
+   ],
+   "percent": false
+  },
+  {
+   "id": "spd",
+   "names": [
+    "SPD"
+   ],
+   "percent": false
+  },
+  {
+   "id": "hp_pct",
+   "names": [
+    "HP"
+   ],
+   "percent": true
+  },
+  {
+   "id": "atk_pct",
+   "names": [
+    "ATK"
+   ],
+   "percent": true
+  },
+  {
+   "id": "def_pct",
+   "names": [
+    "DEF"
+   ],
+   "percent": true
+  },
+  {
+   "id": "crit_rate",
+   "names": [
+    "CRIT Rate"
+   ],
+   "percent": true
+  },
+  {
+   "id": "crit_dmg",
+   "names": [
+    "CRIT DMG"
+   ],
+   "percent": true
+  },
+  {
+   "id": "break",
+   "names": [
+    "Break Effect"
+   ],
+   "percent": true
+  },
+  {
+   "id": "heal",
+   "names": [
+    "Outgoing Healing Boost"
+   ],
+   "percent": true
+  },
+  {
+   "id": "energy",
+   "names": [
+    "Energy Regeneration Rate"
+   ],
+   "percent": true
+  },
+  {
+   "id": "effect_hit",
+   "names": [
+    "Effect Hit Rate"
+   ],
+   "percent": true
+  },
+  {
+   "id": "effect_res",
+   "names": [
+    "Effect RES"
+   ],
+   "percent": true
+  },
+  {
+   "id": "physical",
+   "names": [
+    "Physical DMG Boost"
+   ],
+   "percent": true
+  },
+  {
+   "id": "fire",
+   "names": [
+    "Fire DMG Boost"
+   ],
+   "percent": true
+  },
+  {
+   "id": "ice",
+   "names": [
+    "Ice DMG Boost"
+   ],
+   "percent": true
+  },
+  {
+   "id": "lightning",
+   "names": [
+    "Lightning DMG Boost"
+   ],
+   "percent": true
+  },
+  {
+   "id": "wind",
+   "names": [
+    "Wind DMG Boost"
+   ],
+   "percent": true
+  },
+  {
+   "id": "quantum",
+   "names": [
+    "Quantum DMG Boost"
+   ],
+   "percent": true
+  },
+  {
+   "id": "imaginary",
+   "names": [
+    "Imaginary DMG Boost"
+   ],
+   "percent": true
+  }
+ ],
+ "slots": [
+  {
+   "id": "head",
+   "mains": [
+    "hp"
+   ]
+  },
+  {
+   "id": "hands",
+   "mains": [
+    "atk"
+   ]
+  },
+  {
+   "id": "body",
+   "mains": [
+    "hp_pct",
+    "atk_pct",
+    "def_pct",
+    "crit_rate",
+    "crit_dmg",
+    "heal",
+    "effect_hit"
+   ]
+  },
+  {
+   "id": "feet",
+   "mains": [
+    "hp_pct",
+    "atk_pct",
+    "def_pct",
+    "spd"
+   ]
+  },
+  {
+   "id": "planar_sphere",
+   "mains": [
+    "hp_pct",
+    "atk_pct",
+    "def_pct",
+    "physical",
+    "fire",
+    "ice",
+    "lightning",
+    "wind",
+    "quantum",
+    "imaginary"
+   ]
+  },
+  {
+   "id": "link_rope",
+   "mains": [
+    "hp_pct",
+    "atk_pct",
+    "def_pct",
+    "break",
+    "energy"
+   ]
+  }
+ ],
+ "pieces": 6,
+ "rarities": [
+  {
+   "id": 5,
+   "initial_subs": 4,
+   "least_subs": 3,
+   "max_subs": 4,
+   "steps": [
+    {
+     "to": 3,
+     "cost": {
+      "relic_exp": 2400
+     }
+    },
+    {
+     "to": 6,
+     "cost": {
+      "relic_exp": 5100
+     }
+    },
+    {
+     "to": 9,
+     "cost": {
+      "relic_exp": 10000
+     }
+    },
+    {
+     "to": 12,
+     "cost": {
+      "relic_exp": 19500
+     }
+    },
+    {
+     "to": 15,
+     "cost": {
+      "relic_exp": 39000
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "initial_subs": 3,
+   "least_subs": 2,
+   "max_subs": 4,
+   "steps": [
+    {
+     "to": 3,
+     "cost": {
+      "relic_exp": 1800
+     }
+    },
+    {
+     "to": 6,
+     "cost": {
+      "relic_exp": 3700
+     }
+    },
+    {
+     "to": 9,
+     "cost": {
+      "relic_exp": 7500
+     }
+    },
+    {
+     "to": 12,
+     "cost": {
+      "relic_exp": 14500
+     }
+    }
+   ],
+   "tiers": {
+    "hp": [
+     [
+      27.096,
+      1
+     ],
+     [
+      30.483,
+      1
+     ],
+     [
+      33.87,
+      1
+     ]
+    ],
+    "atk": [
+     [
+      13.548,
+      1
+     ],
+     [
+      15.2415,
+      1
+     ],
+     [
+      16.935,
+      1
+     ]
+    ],
+    "def": [
+     [
+      13.548,
+      1
+     ],
+     [
+      15.2415,
+      1
+     ],
+     [
+      16.935,
+      1
+     ]
+    ],
+    "spd": [
+     [
+      1.6,
+      1
+     ],
+     [
+      1.8,
+      1
+     ],
+     [
+      2.0,
+      1
+     ]
+    ],
+    "hp_pct": [
+     [
+      2.7648,
+      1
+     ],
+     [
+      3.1104,
+      1
+     ],
+     [
+      3.456,
+      1
+     ]
+    ],
+    "atk_pct": [
+     [
+      2.7648,
+      1
+     ],
+     [
+      3.1104,
+      1
+     ],
+     [
+      3.456,
+      1
+     ]
+    ],
+    "def_pct": [
+     [
+      3.456,
+      1
+     ],
+     [
+      3.888,
+      1
+     ],
+     [
+      4.32,
+      1
+     ]
+    ],
+    "crit_rate": [
+     [
+      2.0736,
+      1
+     ],
+     [
+      2.3328,
+      1
+     ],
+     [
+      2.592,
+      1
+     ]
+    ],
+    "crit_dmg": [
+     [
+      4.1472,
+      1
+     ],
+     [
+      4.6656,
+      1
+     ],
+     [
+      5.184,
+      1
+     ]
+    ],
+    "effect_hit": [
+     [
+      2.7648,
+      1
+     ],
+     [
+      3.1104,
+      1
+     ],
+     [
+      3.456,
+      1
+     ]
+    ],
+    "effect_res": [
+     [
+      2.7648,
+      1
+     ],
+     [
+      3.1104,
+      1
+     ],
+     [
+      3.456,
+      1
+     ]
+    ],
+    "break": [
+     [
+      4.1472,
+      1
+     ],
+     [
+      4.6656,
+      1
+     ],
+     [
+      5.184,
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "id": 3,
+   "initial_subs": 2,
+   "least_subs": 1,
+   "max_subs": 4,
+   "steps": [
+    {
+     "to": 3,
+     "cost": {
+      "relic_exp": 1200
+     }
+    },
+    {
+     "to": 6,
+     "cost": {
+      "relic_exp": 2600
+     }
+    },
+    {
+     "to": 9,
+     "cost": {
+      "relic_exp": 5000
+     }
+    }
+   ],
+   "tiers": {
+    "hp": [
+     [
+      20.322,
+      1
+     ],
+     [
+      22.8622,
+      1
+     ],
+     [
+      25.4025,
+      1
+     ]
+    ],
+    "atk": [
+     [
+      10.161,
+      1
+     ],
+     [
+      11.4311,
+      1
+     ],
+     [
+      12.7013,
+      1
+     ]
+    ],
+    "def": [
+     [
+      10.161,
+      1
+     ],
+     [
+      11.4311,
+      1
+     ],
+     [
+      12.7013,
+      1
+     ]
+    ],
+    "spd": [
+     [
+      1.2,
+      1
+     ],
+     [
+      1.3,
+      1
+     ],
+     [
+      1.4,
+      1
+     ]
+    ],
+    "hp_pct": [
+     [
+      2.0736,
+      1
+     ],
+     [
+      2.3328,
+      1
+     ],
+     [
+      2.592,
+      1
+     ]
+    ],
+    "atk_pct": [
+     [
+      2.0736,
+      1
+     ],
+     [
+      2.3328,
+      1
+     ],
+     [
+      2.592,
+      1
+     ]
+    ],
+    "def_pct": [
+     [
+      2.592,
+      1
+     ],
+     [
+      2.916,
+      1
+     ],
+     [
+      3.24,
+      1
+     ]
+    ],
+    "crit_rate": [
+     [
+      1.5552,
+      1
+     ],
+     [
+      1.7496,
+      1
+     ],
+     [
+      1.944,
+      1
+     ]
+    ],
+    "crit_dmg": [
+     [
+      3.1104,
+      1
+     ],
+     [
+      3.4992,
+      1
+     ],
+     [
+      3.888,
+      1
+     ]
+    ],
+    "effect_hit": [
+     [
+      2.0736,
+      1
+     ],
+     [
+      2.3328,
+      1
+     ],
+     [
+      2.592,
+      1
+     ]
+    ],
+    "effect_res": [
+     [
+      2.0736,
+      1
+     ],
+     [
+      2.3328,
+      1
+     ],
+     [
+      2.592,
+      1
+     ]
+    ],
+    "break": [
+     [
+      3.1104,
+      1
+     ],
+     [
+      3.4992,
+      1
+     ],
+     [
+      3.888,
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "id": 2,
+   "initial_subs": 1,
+   "least_subs": 0,
+   "max_subs": 4,
+   "steps": [
+    {
+     "to": 3,
+     "cost": {
+      "relic_exp": 720
+     }
+    },
+    {
+     "to": 6,
+     "cost": {
+      "relic_exp": 1530
+     }
+    }
+   ],
+   "tiers": {
+    "hp": [
+     [
+      13.548,
+      1
+     ],
+     [
+      15.2415,
+      1
+     ],
+     [
+      16.935,
+      1
+     ]
+    ],
+    "atk": [
+     [
+      6.774,
+      1
+     ],
+     [
+      7.6208,
+      1
+     ],
+     [
+      8.4675,
+      1
+     ]
+    ],
+    "def": [
+     [
+      6.774,
+      1
+     ],
+     [
+      7.6208,
+      1
+     ],
+     [
+      8.4675,
+      1
+     ]
+    ],
+    "spd": [
+     [
+      1.0,
+      1
+     ],
+     [
+      1.1,
+      1
+     ],
+     [
+      1.2,
+      1
+     ]
+    ],
+    "hp_pct": [
+     [
+      1.3824,
+      1
+     ],
+     [
+      1.5552,
+      1
+     ],
+     [
+      1.728,
+      1
+     ]
+    ],
+    "atk_pct": [
+     [
+      1.3824,
+      1
+     ],
+     [
+      1.5552,
+      1
+     ],
+     [
+      1.728,
+      1
+     ]
+    ],
+    "def_pct": [
+     [
+      1.728,
+      1
+     ],
+     [
+      1.944,
+      1
+     ],
+     [
+      2.16,
+      1
+     ]
+    ],
+    "crit_rate": [
+     [
+      1.0368,
+      1
+     ],
+     [
+      1.1664,
+      1
+     ],
+     [
+      1.296,
+      1
+     ]
+    ],
+    "crit_dmg": [
+     [
+      2.0736,
+      1
+     ],
+     [
+      2.3328,
+      1
+     ],
+     [
+      2.592,
+      1
+     ]
+    ],
+    "effect_hit": [
+     [
+      1.3824,
+      1
+     ],
+     [
+      1.5552,
+      1
+     ],
+     [
+      1.728,
+      1
+     ]
+    ],
+    "effect_res": [
+     [
+      1.3824,
+      1
+     ],
+     [
+      1.5552,
+      1
+     ],
+     [
+      1.728,
+      1
+     ]
+    ],
+    "break": [
+     [
+      2.0736,
+      1
+     ],
+     [
+      2.3328,
+      1
+     ],
+     [
+      2.592,
+      1
+     ]
+    ]
+   }
+  }
+ ],
+ "squad": {"seats": [{"duties": ["damage"], "hits": 0.5}, {"duties": ["sustain"]}, {"duties": ["support", "damage"]}, {"duties": ["support", "damage"]}], "duties": {"Destruction": [{"does": "damage"}], "The Hunt": [{"does": "damage"}], "Erudition": [{"does": "damage"}], "Elation": [{"does": "damage"}], "Harmony": [{"does": "support"}], "Nihility": [{"does": "damage", "wants": "crit_rate"}, {"does": "support", "lacks": "crit_rate"}], "Remembrance": [{"does": "damage", "wants": "crit_rate"}, {"does": "support", "lacks": "crit_rate"}], "Abundance": [{"does": "sustain"}], "Preservation": [{"does": "sustain"}]}, "ready": {"level": 80, "weapon": 70}},
+  "builds": {"frames": [["head", "hands", "body", "feet", "planar_sphere", "link_rope"]], "groups": [{"slots": ["head", "hands", "body", "feet"], "plans": [{"pieces": [4], "worth": 1}, {"pieces": [2, 2], "worth": 0.85}]}, {"slots": ["planar_sphere", "link_rope"], "plans": [{"pieces": [2], "worth": 1}]}]},
+ "growth": "reveal_then_boost",
+ "main_excludes_sub": true,
+ "truncated": true,
+ "subs": [
+  {
+   "stat": "hp",
+   "weight": 1.0,
+   "tiers": [
+    [
+     33.87,
+     1
+    ],
+    [
+     38.1038,
+     1
+    ],
+    [
+     42.3375,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "atk",
+   "weight": 1.0,
+   "tiers": [
+    [
+     16.935,
+     1
+    ],
+    [
+     19.0519,
+     1
+    ],
+    [
+     21.1688,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "def",
+   "weight": 1.0,
+   "tiers": [
+    [
+     16.935,
+     1
+    ],
+    [
+     19.0519,
+     1
+    ],
+    [
+     21.1688,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "spd",
+   "weight": 1.0,
+   "tiers": [
+    [
+     2.0,
+     1
+    ],
+    [
+     2.3,
+     1
+    ],
+    [
+     2.6,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "hp_pct",
+   "weight": 1.0,
+   "tiers": [
+    [
+     3.456,
+     1
+    ],
+    [
+     3.888,
+     1
+    ],
+    [
+     4.32,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "atk_pct",
+   "weight": 1.0,
+   "tiers": [
+    [
+     3.456,
+     1
+    ],
+    [
+     3.888,
+     1
+    ],
+    [
+     4.32,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "def_pct",
+   "weight": 1.0,
+   "tiers": [
+    [
+     4.32,
+     1
+    ],
+    [
+     4.86,
+     1
+    ],
+    [
+     5.4,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "crit_rate",
+   "weight": 1.0,
+   "tiers": [
+    [
+     2.592,
+     1
+    ],
+    [
+     2.916,
+     1
+    ],
+    [
+     3.24,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "crit_dmg",
+   "weight": 1.0,
+   "tiers": [
+    [
+     5.184,
+     1
+    ],
+    [
+     5.832,
+     1
+    ],
+    [
+     6.48,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "effect_hit",
+   "weight": 1.0,
+   "tiers": [
+    [
+     3.456,
+     1
+    ],
+    [
+     3.888,
+     1
+    ],
+    [
+     4.32,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "effect_res",
+   "weight": 1.0,
+   "tiers": [
+    [
+     3.456,
+     1
+    ],
+    [
+     3.888,
+     1
+    ],
+    [
+     4.32,
+     1
+    ]
+   ]
+  },
+  {
+   "stat": "break",
+   "weight": 1.0,
+   "tiers": [
+    [
+     5.184,
+     1
+    ],
+    [
+     5.832,
+     1
+    ],
+    [
+     6.48,
+     1
+    ]
+   ]
+  }
+ ],
+ "labels": {
+  "lock": true,
+  "discard_is_label": false
+ },
+ "stamina": {
+  "name": "Trailblaze Power",
+  "per_day": 240
+ },
+ "names": {
+  "head": "Testa",
+  "hands": "Mani",
+  "body": "Corpo",
+  "feet": "Piedi",
+  "planar_sphere": "Sfera",
+  "link_rope": "Corda",
+  "relic_exp": "Esperienza reliquie",
+  "damage": "attacco",
+  "sustain": "cura o difesa",
+  "support": "supporto",
+  "fire": "fuoco",
+  "ice": "ghiaccio",
+  "imaginary": "immaginario",
+  "lightning": "fulmine",
+  "physical": "fisico",
+  "quantum": "quanto",
+  "wind": "vento"
+ },
+ "estimates": [
+  "subs.weight (uguali per tutte)",
+  "rarities 2-4 (secondarie iniziali)",
+  "costi in crediti dei potenziamenti (assenti)"
+ ]
+}

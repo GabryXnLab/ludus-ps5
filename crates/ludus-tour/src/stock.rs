@@ -7,7 +7,7 @@ use ludus_gear::{Gear, Inventory, RoleGuide};
 use ludus_gear::read;
 use serde::Serialize;
 
-use crate::screens::{Press, StockScreens, Zone};
+use crate::screens::{Press, SetMenu, StockScreens, Zone};
 use crate::tour::{BEAT, Console, PRESSES, Panel, TRIES, Tour, piece, text};
 
 /// Mezza altezza della riga di un menu attorno al cursore.
@@ -51,7 +51,8 @@ pub struct Stock {
 }
 
 /// Cosa fare di un pezzo appena letto, col cursore ancora nella sua casella. Chi ne cambia lo stato aggiorna pezzo e pannello.
-pub(crate) type Each<'a, C> = dyn FnMut(&mut Tour<'_, C>, Zone, &mut Gear, &mut Option<Panel>) -> Result<(), String> + 'a;
+/// `photo`: lo schermo intero da cui è stato letto, col numero della pila com'era quando si è letto quello.
+pub(crate) type Each<'a, C> = dyn FnMut(&mut Tour<'_, C>, Zone, &mut Gear, &mut Option<Panel>, &RgbImage) -> Result<(), String> + 'a;
 
 impl Stock {
     fn new(ask: &Ask) -> Self {
@@ -63,16 +64,28 @@ impl Stock {
     pub fn merge(&self, inventory: &mut Inventory) {
         let ask = &self.ask;
         let asked = |g: &Gear| g.slot == ask.slot && g.set == ask.set && (ask.mains.is_empty() || ask.mains.contains(&g.main));
-        // Una lettura a metà aggiorna ciò che ha visto: gli altri non li ha visti, non è che non ci siano più.
-        inventory.gear.retain(|g| g.equipped_by.is_some() || !(self.complete && asked(g) || self.gear.iter().any(|new| new.id == g.id)));
-        inventory.gear.extend(self.gear.iter().filter(|g| g.equipped_by.is_none()).cloned());
+        let new: Vec<&Gear> = self.gear.iter().filter(|g| g.equipped_by.is_none()).collect();
+        if self.complete {
+            inventory.gear.retain(|g| g.equipped_by.is_some() || !asked(g));
+        } else {
+            // Una lettura a metà aggiorna ciò che ha visto: gli altri non li ha visti, non è che non ci siano più. Ogni pezzo visto ne
+            // sostituisce uno solo uguale, anche se l'altro lettore gli ha dato un id diverso.
+            for g in &new {
+                let twin = |old: &Gear| old.equipped_by.is_none() && traits(old) == traits(g);
+                let at = inventory.gear.iter().position(|old| twin(old) && old.id == g.id);
+                if let Some(at) = at.or_else(|| inventory.gear.iter().position(twin)) {
+                    inventory.gear.remove(at);
+                }
+            }
+        }
+        inventory.gear.extend(new.into_iter().cloned());
     }
 }
 
 impl<C: Console> Tour<'_, C> {
     /// Dalla lista di `role`, i pezzi per ogni richiesta. Non cambia nulla: né equipaggia né segna.
     pub fn stock(&mut self, role: &str, asks: &[Ask], emit: &mut dyn FnMut(Stock)) -> Result<(), String> {
-        self.list(role, asks, &mut |_, _, _, _| Ok(()), emit)
+        self.list(role, asks, &mut |_, _, _, _, _| Ok(()), emit)
     }
 
     /// Lo stesso, con `each` su ogni casella. Se si ferma a metà, ciò che ha visto esce lo stesso.
@@ -86,9 +99,10 @@ impl<C: Console> Tour<'_, C> {
                 tour.go(&tour.screens.next_tab, tab, tab)?;
             }
             tour.follow(&gear.open[..s.enter])?;
+            let mut plain = false;
             for ask in asks {
                 let mut found = Stock::new(ask);
-                let end = tour.find(s, ask, &mut found, each);
+                let end = tour.find(s, ask, &mut plain, &mut found, each);
                 if end.is_ok() || !found.gear.is_empty() {
                     emit(found);
                 }
@@ -104,14 +118,19 @@ impl<C: Console> Tour<'_, C> {
         Ok(())
     }
 
-    fn find(&mut self, s: &StockScreens, ask: &Ask, out: &mut Stock, each: &mut Each<C>) -> Result<(), String> {
+    /// `plain` = il menu dell'ordine è già stato svuotato da una richiesta prima.
+    fn find(&mut self, s: &StockScreens, ask: &Ask, plain: &mut bool, out: &mut Stock, each: &mut Each<C>) -> Result<(), String> {
         self.page(s, &ask.slot)?;
         self.pick_set(s, &ask.set)?;
         if self.nothing(s)? {
             out.complete = true;
             return Ok(());
         }
-        self.sort(s, ask)?;
+        let none = ask.mains.is_empty() && ask.subs.is_empty();
+        if !(*plain && none) {
+            self.sort(s, ask)?;
+            *plain = none;
+        }
         self.scan(s, ask, out, each)
     }
 
@@ -134,8 +153,11 @@ impl<C: Console> Tour<'_, C> {
         if !chosen.is_empty() && set.to_lowercase().starts_with(&chosen.to_lowercase()) {
             return Ok(());
         }
-        self.until(&menu.open, "si apre il menu dei set", menu.first, &menu.first_text)?;
-        for _ in 0..MENU {
+        self.open_sets(menu, chosen)?;
+        // Riaperto a metà, il set cercato può essere più su: in fondo, se l'elenco non ricomincia, si torna indietro.
+        // Fermi una volta sola può essere un tasto perso.
+        let (mut way, mut last, mut still) = ("DN", None, 0);
+        for _ in 0..MENU * 2 {
             let at = self.cursor(menu.cursor)?.ok_or("il cursore non è nel menu dei set")?;
             let line = strip(menu.names, at.1);
             let lines = self.console.look(&[line])?.remove(0);
@@ -144,14 +166,38 @@ impl<C: Console> Tour<'_, C> {
                 self.console.wait(BEAT * 2);
                 continue;
             }
-            if read::contains(&text(&lines), set) {
+            if names(&text(&lines), set) {
                 self.choose(around(at), &format!("sceglie il set «{set}»"))?;
                 self.console.wait(BEAT * 4);
                 return self.close_sets(s, line, set);
             }
-            self.step("DN", menu.cursor, at)?;
+            let here = Some((at.1, text(&lines)));
+            still = if here == last { still + 1 } else { 0 };
+            if still == PRESSES - 1 {
+                (way, still) = (if way == "DN" { "UP" } else { "DN" }, 0);
+            }
+            last = here;
+            self.step(way, menu.cursor, at)?;
         }
         Err(format!("il set «{set}» non è nel menu"))
+    }
+
+    /// Aperto = si vede la prima voce, o il cursore è sul set già scelto: il menu si riapre scorso fin lì (dal vivo, 30/12).
+    fn open_sets(&mut self, menu: &SetMenu, chosen: &str) -> Result<(), String> {
+        for _ in 0..PRESSES {
+            self.console.press(&menu.open, "si apre il menu dei set")?;
+            for _ in 0..TRIES {
+                self.console.wait(BEAT);
+                if read::contains(&text(&self.console.look(&[menu.first])?.remove(0)), &menu.first_text) {
+                    return Ok(());
+                }
+                let Some(at) = self.cursor(menu.cursor)?.filter(|_| !chosen.is_empty()) else { continue };
+                if read::contains(&text(&self.console.look(&[strip(menu.names, at.1)])?.remove(0)), chosen) {
+                    return Ok(());
+                }
+            }
+        }
+        Err(format!("il menu dei set non si apre dopo {PRESSES} pressioni"))
     }
 
     /// Chiuso = il nome appena scelto non è più lì e il cursore è su una cella, qualunque sia. Si ripreme ◯ solo se il
@@ -162,7 +208,7 @@ impl<C: Console> Tour<'_, C> {
             let mut open = true;
             for _ in 0..TRIES {
                 self.console.wait(BEAT);
-                open = read::contains(&text(&self.console.look(&[line])?.remove(0)), set);
+                open = names(&text(&self.console.look(&[line])?.remove(0)), set);
                 if !open && (self.cell(s)?.is_some() || self.nothing(s)?) {
                     return Ok(());
                 }
@@ -238,7 +284,7 @@ impl<C: Console> Tour<'_, C> {
         Err("il fuoco non torna in griglia".into())
     }
 
-    /// Le celle una dopo l'altra (a fine riga il gioco va a capo da solo), fino in fondo o finché la principale è fra quelle volute.
+    /// Le celle una dopo l'altra (a fine riga il gioco va a capo da solo), fino al ritorno al primo o finché la principale è fra quelle volute.
     fn scan(&mut self, s: &StockScreens, ask: &Ask, out: &mut Stock, each: &mut Each<C>) -> Result<(), String> {
         let c = &s.cells;
         let cell = |column: u32, row: u32| -> Zone { [c.first[0] + column * c.step[0], c.first[1] + row * c.step[1], c.first[2], c.first[3]] };
@@ -246,12 +292,25 @@ impl<C: Console> Tour<'_, C> {
         let mut before = None;
         for n in 0.. {
             let (row, column) = ((n / c.columns).min(c.rows - 1), n % c.columns);
-            // Oltre l'ultimo pezzo il cursore non si muove.
-            if n > 0 && self.aim("RT", "il pezzo seguente", cell(column, row)).is_err() {
-                out.complete = true;
-                break;
+            let mut zone = cell(column, row);
+            if n > 0 {
+                let mut goals = vec![zone];
+                // Oltre le righe visibili il cursore resta sulla quarta, tranne che nell'ultima riga della lista: lì scende.
+                goals.extend((n / c.columns >= c.rows).then(|| [c.last[0] + column * c.step[0], c.last[1], c.last[2], c.last[3]]));
+                // Dall'ultimo pezzo → torna al primo. Dal primo non si distingue da un tasto perso.
+                goals.extend((n > 1).then(|| cell(0, 0)));
+                let at = self.reach("RT", "il pezzo seguente", &goals)?;
+                if at.is_none() && n > 1 {
+                    out.doubts.push(format!("dopo la cella {n} il cursore non va né avanti né al primo pezzo: possono mancarne"));
+                    break;
+                }
+                let Some(next) = at.filter(|at| n == 1 || at + 1 < goals.len()) else {
+                    out.complete = true;
+                    break;
+                };
+                zone = goals[next];
             }
-            let mut panel = self.settle(before.as_ref(), &s.actions)?;
+            let mut panel = self.settle(before.as_ref(), &s.actions, true)?;
             let place = format!("cella {}", n + 1);
             if let Some(Panel::Piece { read, owner, locked, discarded }) = &panel.clone() {
                 out.doubts.extend(read.doubts.iter().map(|d| format!("{place}: {d:?}")));
@@ -266,15 +325,18 @@ impl<C: Console> Tour<'_, C> {
                 match piece(read, *locked, *discarded, String::new(), owner) {
                     Some(mut gear) => {
                         gear.id = identity(&gear, &out.gear);
+                        let mut photo = self.console.seen(self.whole())?;
                         // Il gioco impila solo i mai potenziati.
                         if gear.level == 0 {
-                            let written = self.steady(c.pile_at(cell(column, row)))?;
+                            let written = self.steady(c.pile_at(zone))?;
                             gear.pile = pile(&written);
+                            let at = c.pile_at(zone);
+                            image::imageops::replace(&mut photo, &self.console.seen(at)?, i64::from(at[0]), i64::from(at[1]));
                             if gear.pile.is_none() && !written.starts_with('+') {
                                 out.doubts.push(format!("{place}: numero della pila non letto («{written}»)"));
                             }
                         }
-                        let end = each(self, cell(column, row), &mut gear, &mut panel);
+                        let end = each(self, zone, &mut gear, &mut panel, &photo);
                         out.gear.push(gear);
                         end?;
                     }
@@ -286,6 +348,10 @@ impl<C: Console> Tour<'_, C> {
             before = panel;
         }
         Ok(())
+    }
+
+    pub(crate) fn whole(&self) -> Zone {
+        [0, 0, self.screens.size[0], self.screens.size[1]]
     }
 
     /// Porta il cursore sulla prima cella da dove si trova.
@@ -334,19 +400,34 @@ impl<C: Console> Tour<'_, C> {
 
     /// Preme finché il cursore non compare in `zone`.
     fn aim(&mut self, button: &str, expect: &str, zone: Zone) -> Result<(), String> {
+        let seen = self.reach(button, expect, &[zone])?;
+        seen.map(drop).ok_or_else(|| format!("«{expect}»: dopo {PRESSES} pressioni di {button} il cursore non è lì"))
+    }
+
+    /// Preme finché il cursore non compare in una di `zones`: quale.
+    fn reach(&mut self, button: &str, expect: &str, zones: &[Zone]) -> Result<Option<usize>, String> {
         for _ in 0..PRESSES {
-            if arrow(&self.console.pixels(zone)?).is_some() {
-                return Ok(());
+            if let Some(at) = self.under(zones)? {
+                return Ok(Some(at));
             }
             self.console.press(button, expect)?;
             for _ in 0..TRIES / 2 {
                 self.console.wait(BEAT);
-                if arrow(&self.console.pixels(zone)?).is_some() {
-                    return Ok(());
+                if let Some(at) = self.under(zones)? {
+                    return Ok(Some(at));
                 }
             }
         }
-        Err(format!("«{expect}»: dopo {PRESSES} pressioni di {button} il cursore non è lì"))
+        Ok(None)
+    }
+
+    fn under(&mut self, zones: &[Zone]) -> Result<Option<usize>, String> {
+        for (n, zone) in zones.iter().enumerate() {
+            if arrow(&self.console.pixels(*zone)?).is_some() {
+                return Ok(Some(n));
+            }
+        }
+        Ok(None)
     }
 
     /// Un passo in un menu che scorre: il cursore può restare fermo mentre scorre l'elenco, quindi si aspetta e basta.
@@ -369,16 +450,6 @@ impl<C: Console> Tour<'_, C> {
         Ok(arrow(&self.console.pixels(zone)?).map(|(x, y)| (zone[0] + x, zone[1] + y)))
     }
 
-    fn until(&mut self, button: &str, expect: &str, zone: Zone, title: &str) -> Result<(), String> {
-        for _ in 0..PRESSES {
-            self.console.press(button, expect)?;
-            if self.shown(zone, title).is_ok() {
-                return Ok(());
-            }
-        }
-        Err(format!("«{expect}»: «{title}» non compare"))
-    }
-
     fn shown(&mut self, zone: Zone, title: &str) -> Result<(), String> {
         let mut last = String::new();
         for _ in 0..TRIES {
@@ -390,6 +461,12 @@ impl<C: Console> Tour<'_, C> {
         }
         Err(format!("attesa «{title}», si legge «{last}»: mi fermo qui"))
     }
+}
+
+/// La riga porta questo nome? Parola per parola: di un nome su due righe l'OCR può rendere prima la seconda («Pilgrimage
+/// Windward», 2026-12-30, con un'icona accanto).
+fn names(line: &str, set: &str) -> bool {
+    set.split_whitespace().all(|word| read::contains(line, word))
 }
 
 fn around((x, y): (u32, u32)) -> Zone {
@@ -405,6 +482,11 @@ fn strip([x, y, w, h]: Zone, at: u32) -> Zone {
 /// Solo cifre: «+0» è un livello, e `parse` da solo lo accetterebbe.
 pub(crate) fn pile(written: &str) -> Option<u32> {
     written.parse().ok().filter(|n| *n > 0 && written.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Ciò che distingue un pezzo da un altro, senza l'etichetta e il numero della pila.
+fn traits(g: &Gear) -> impl PartialEq + '_ {
+    (&g.slot, &g.set, &g.name, &g.main, g.level, g.rarity, &g.subs)
 }
 
 /// Il gioco non dà un nome ai singoli pezzi: li distingue ciò che hanno, e gli identici si contano.
@@ -441,4 +523,31 @@ fn densest(points: &mut Vec<(u32, u32)>, of: impl Fn(&(u32, u32)) -> u32) {
 fn white(pixels: &RgbImage) -> bool {
     let gray = image::imageops::grayscale(pixels);
     gray.pixels().map(|p| u32::from(p.0[0])).sum::<u32>() > 190 * gray.width() * gray.height()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{names, Ask, Gear, Inventory, Stock};
+
+    /// L'altro lettore dà id suoi: senza confrontare i pezzi, una lista interrotta li metteva due volte nell'inventario.
+    #[test]
+    fn half_a_list_replaces_one_twin_for_each_piece_it_saw() {
+        let gear = |id: &str, main: &str, discarded| Gear { id: id.into(), slot: "a".into(), set: "S".into(), name: "N".into(), main: main.into(), rarity: 5, level: 0, subs: vec![], locked: Some(false), discarded: Some(discarded), equipped_by: None, pile: None };
+        let mut bag = Inventory { gear: vec![gear("p#1", "x", false), gear("p#2", "x", false), gear("p#3", "y", false)], ..Default::default() };
+        let ask = Ask { slot: "a".into(), set: "S".into(), mains: vec![], subs: vec![] };
+        let half = Stock { ask, gear: vec![gear("a|S|N|x#1", "x", true)], doubts: vec![], complete: false };
+        half.merge(&mut bag);
+        half.merge(&mut bag);
+        let left: Vec<_> = bag.gear.iter().map(|g| (g.id.as_str(), g.discarded)).collect();
+        assert_eq!(left, [("p#2", Some(false)), ("p#3", Some(false)), ("a|S|N|x#1", Some(true))]);
+        Stock { complete: true, ..half }.merge(&mut bag);
+        assert_eq!(bag.gear.len(), 1);
+    }
+
+    #[test]
+    fn a_name_on_two_lines_is_read_in_any_order() {
+        assert!(names("Pilgrimage Windward", "Windward Pilgrimage"));
+        assert!(!names("Rejuvenating Glow", "Windward Pilgrimage"));
+        assert!(!names("Windward", "Windward Pilgrimage"));
+    }
 }

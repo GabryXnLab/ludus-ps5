@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use ludus_gear::cost::Cost;
 use ludus_gear::upgrade::Limits;
-use ludus_gear::{Catalog, GameProfile, Inventory, store};
+use ludus_gear::goal::GoalGuide;
+use ludus_gear::{Book, Catalog, GameProfile, Inventory, RoleGuide, store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -54,7 +55,14 @@ pub struct GameData {
     pub profile: GameProfile,
     /// La cartella dati del gioco: le icone del catalogo sono relative a questa.
     pub dir: PathBuf,
+    /// Come lo calcola il software: le scelte dell'utente si applicano in [`crate::state::Game`].
     pub catalog: Loaded<Catalog>,
+    /// Le scelte dell'utente. Illeggibili = nessun giudizio, invece di quello calcolato che l'utente aveva cambiato.
+    pub book: Loaded<Book>,
+    /// Le guide dell'altra fonte: contano solo per le etichette.
+    pub more: Loaded<Vec<RoleGuide>>,
+    /// Le squadre consigliate.
+    pub teams: Loaded<Vec<ludus_gear::teams::Team>>,
     pub inventory: Loaded<Inventory>,
     pub limits: Loaded<Limits>,
 }
@@ -104,8 +112,27 @@ impl Paths {
                 Err(error) => Loaded::Failed(error),
             },
             limits: read(&self.limits_path(game)),
+            book: match Book::load(&self.choices_path(game)) {
+                Ok(Some(book)) => Loaded::Ready(book),
+                Ok(None) => Loaded::Missing,
+                Err(error) => Loaded::Failed(error),
+            },
+            teams: read(&dir.join("teams.json")),
+            more: match read::<Vec<GoalGuide>>(&dir.join("goal_guides.json")) {
+                Loaded::Ready(found) => Loaded::Ready(found.iter().map(GoalGuide::wants).collect()),
+                Loaded::Missing => Loaded::Missing,
+                Loaded::Failed(error) => Loaded::Failed(error),
+            },
             dir,
         })
+    }
+
+    fn choices_path(&self, game: &str) -> PathBuf {
+        self.data.join(game).join("choices.json")
+    }
+
+    pub fn save_choices(&self, game: &str, book: &Book) -> Result<(), String> {
+        book.save(&self.choices_path(game))
     }
 
     fn limits_path(&self, game: &str) -> PathBuf {

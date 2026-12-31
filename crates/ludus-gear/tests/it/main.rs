@@ -1,7 +1,13 @@
 //! Le stesse prove girano su due giochi con regole di crescita diverse: è ciò che tiene generico il nucleo.
 
+mod build;
+mod choices;
+mod farm;
 mod goal;
+mod labels;
+mod lead;
 mod read;
+mod teams;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -26,6 +32,7 @@ fn guide(role: &str, set: &str, mains: &[(&str, &[&str])], weights: &[(&str, f64
         sets: vec![set.into()],
         mains: mains.iter().map(|(s, m)| (s.to_string(), m.iter().map(|x| x.to_string()).collect())).collect(),
         weights: weights.iter().map(|(s, w)| (s.to_string(), *w)).collect(),
+        ..Default::default()
     }
 }
 
@@ -162,10 +169,10 @@ fn worn(role: &str, subs: &[(&str, f64)]) -> Vec<Gear> {
 fn leftovers_are_kept_for_another_role_and_the_rest_discarded() {
     let p = wuwa();
     let guides = [dps(), guide("tank", "S", &[("cost4", &["crit_rate"])], &[("def_pct", 1.0), ("hp", 0.5)])];
-    let label = |owned: &Inventory, gear: &Gear| review(&p, &Roster::new(&p, &guides, owned), gear, 0.05).label;
+    let label = |owned: &Inventory, gear: &Gear| review(&p, &Roster::new(&p, &guides, owned, &[]), gear, 0.05).label;
     let left = echo("avanzo", 25, BAD);
     let both = owning(&["dps", "tank"], worn("dps", PERFECT));
-    let v = review(&p, &Roster::new(&p, &guides, &both), &left, 0.05);
+    let v = review(&p, &Roster::new(&p, &guides, &both, &[]), &left, 0.05);
     assert_eq!((v.label, v.useful_for[0].0.as_str(), v.useful_for.len()), (Label::Lock, "tank", 1));
     // Chi non è sbloccato non conta.
     let mut alone = owning(&["dps"], worn("dps", PERFECT));
@@ -187,7 +194,7 @@ fn leftovers_are_kept_for_another_role_and_the_rest_discarded() {
 fn an_off_set_leftover_counts_for_what_it_is() {
     let (p, guides) = (wuwa(), [dps()]);
     let owned = owning(&["dps"], worn("dps", BAD));
-    let roster = Roster::new(&p, &guides, &owned);
+    let roster = Roster::new(&p, &guides, &owned, &[]);
     let off = |level, subs: &[(&str, f64)]| Gear { set: "altro".into(), ..echo("fuori set", level, subs) };
     assert_eq!(review(&p, &roster, &off(25, PERFECT), 0.05).label, Label::Lock);
     assert_eq!(review(&p, &roster, &off(0, &[]), 0.05).label, Label::Discard);
@@ -218,7 +225,7 @@ fn boost_games_use_the_same_engine_and_never_discard_destructively() {
     let c = chance(&p, &g, &r, 50.0);
     assert!(c > 0.0 && c < 1.0, "{c}");
     r.set = "inutile".into();
-    assert_eq!(review(&p, &Roster::new(&p, &[g], &owning(&["r"], vec![])), &r, 0.05).label, Label::Leave);
+    assert_eq!(review(&p, &Roster::new(&p, &[g], &owning(&["r"], vec![]), &[]), &r, 0.05).label, Label::Leave);
 }
 
 #[test]
@@ -230,7 +237,7 @@ fn auto_plans_merge_roles_and_respect_the_game_limit() {
     let mut c = dps();
     c.sets = vec!["raro".into()];
     p.labels.auto_plans = 1;
-    let plans = auto_plans(&p, &[c, dps(), b]);
+    let plans = auto_plans(&p, &Wanted::new(&p, &[c, dps(), b], &owning(&["dps", "b"], vec![]), &[]));
     assert_eq!(plans.len(), 1);
     assert_eq!((plans[0].set.as_str(), plans[0].keep["cost4"].len()), ("S", 3));
 }
@@ -306,8 +313,8 @@ fn a_guide_silent_on_the_slot_never_discards() {
     g.mains.remove("cost4");
     let e = echo("a", 25, BAD);
     assert_eq!(score::gear(&p, &g, &e), None);
-    assert_eq!(review(&p, &Roster::new(&p, &[g.clone()], &owning(&[&g.role], vec![])), &e, 0.05).label, Label::Leave);
-    assert!(auto_plans(&p, &[g])[0].unknown.contains("cost4"));
+    assert_eq!(review(&p, &Roster::new(&p, &[g.clone()], &owning(&[&g.role], vec![]), &[]), &e, 0.05).label, Label::Leave);
+    assert!(auto_plans(&p, &Wanted::new(&p, &[g.clone()], &owning(&[&g.role], vec![]), &[]))[0].unknown.contains("cost4"));
 }
 
 /// Un pezzo appena trovato si giudica su tutti i posseduti: la stessa principale può servire a un guaritore e non a chi attacca.
@@ -319,7 +326,7 @@ fn a_fresh_piece_is_judged_on_every_owned_role() {
     let other = guide("dps", "S", &[("cost3", &["fusion"]), ("cost1", &["atk_pct"])], &[]);
     let guides = [dps(), healer, other];
     let fresh = |slot: &str, main: &str| Gear { slot: slot.into(), main: main.into(), ..echo("nuovo", 0, &[]) };
-    let label = |owned: &Inventory, g: &Gear| Wanted::new(&p, &guides, owned).fresh(&p, g);
+    let label = |owned: &Inventory, g: &Gear| Wanted::new(&p, &guides, owned, &[]).fresh(&p, g);
     let (both, alone) = (owning(&["dps", "healer"], vec![]), owning(&["dps"], vec![]));
     for (slot, main) in [("cost4", "crit_rate"), ("cost4", "heal"), ("cost3", "fusion"), ("cost3", "energy"), ("cost1", "hp_pct")] {
         assert_eq!(label(&both, &fresh(slot, main)), Label::Lock, "{slot} {main}");
@@ -327,7 +334,11 @@ fn a_fresh_piece_is_judged_on_every_owned_role() {
     assert_eq!(label(&both, &fresh("cost3", "def_pct")), Label::Discard);
     assert_eq!(label(&alone, &fresh("cost4", "heal")), Label::Discard, "il guaritore non è sbloccato");
     assert_eq!(label(&both, &Gear { set: "di nessuno".into(), ..fresh("cost4", "crit_rate") }), Label::Discard);
-    assert_eq!(label(&both, &Gear { locked: Some(true), ..fresh("cost3", "def_pct") }), Label::Keep, "bloccato a mano: non si scarta");
+    assert_eq!(label(&both, &Gear { locked: Some(true), ..fresh("cost3", "def_pct") }), Label::Discard, "un blocco messo a mano si rivede");
+    assert_eq!(label(&both, &Gear { locked: Some(true), ..fresh("cost4", "heal") }), Label::Keep);
+    assert_eq!(label(&both, &Gear { discarded: Some(true), ..fresh("cost4", "heal") }), Label::Lock, "uno scarto che serve");
+    assert_eq!(label(&both, &Gear { locked: Some(true), equipped_by: Some("dps".into()), ..fresh("cost3", "def_pct") }), Label::Keep, "in uso");
+    assert_eq!(label(&Inventory { roles_complete: false, ..both.clone() }, &Gear { locked: Some(true), ..fresh("cost3", "def_pct") }), Label::Leave);
     assert_eq!(label(&both, &Gear { locked: None, ..fresh("cost3", "def_pct") }), Label::Leave);
     assert_eq!(label(&both, &Gear { level: 5, ..fresh("cost3", "def_pct") }), Label::Leave, "già potenziato: lo giudica review");
     assert_eq!(label(&Inventory { roles_complete: false, ..both.clone() }, &fresh("cost3", "def_pct")), Label::Leave);

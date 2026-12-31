@@ -1,0 +1,49 @@
+"""Scrive games/hsr/profile.json. Numeri dai dati del client 4.8.0: Mar-7th/StarRailRes (index_new/en/relic_*_affixes.json)
+e DimbreathBot/TurnBasedGameData (ExcelOutput/RelicExpType.json). Uso: python games/genera_hsr.py"""
+import json, pathlib
+
+P = lambda i, *n: {"id": i, "names": list(n), "percent": True}
+F = lambda i, *n: {"id": i, "names": list(n), "percent": False}
+ELEMENTS = ["physical", "fire", "ice", "lightning", "wind", "quantum", "imaginary"]
+stats = [F("hp", "HP"), F("atk", "ATK"), F("def", "DEF"), F("spd", "SPD"), P("hp_pct", "HP"), P("atk_pct", "ATK"), P("def_pct", "DEF"),
+         P("crit_rate", "CRIT Rate"), P("crit_dmg", "CRIT DMG"), P("break", "Break Effect"), P("heal", "Outgoing Healing Boost"),
+         P("energy", "Energy Regeneration Rate"), P("effect_hit", "Effect Hit Rate"), P("effect_res", "Effect RES")]
+stats += [P(e, f"{e.capitalize()} DMG Boost") for e in ELEMENTS]
+# Esperienza cumulata a +3, +6…
+EXP = {5: [2400, 7500, 17500, 37000, 76000], 4: [1800, 5500, 13000, 27500], 3: [1200, 3800, 8800], 2: [720, 2250]}
+# Primo tiro e passo dei tre possibili, per rarità.
+ROLLS = {
+    5: dict(hp=(33.87, 4.23376), atk=(16.935, 2.11688), spd=(2, .3), pct=(3.456, .432), dfp=(4.32, .54), cr=(2.592, .324), cd=(5.184, .648)),
+    4: dict(hp=(27.096, 3.387), atk=(13.548, 1.6935), spd=(1.6, .2), pct=(2.7648, .3456), dfp=(3.456, .432), cr=(2.0736, .2592), cd=(4.1472, .5184)),
+    3: dict(hp=(20.322, 2.54025), atk=(10.161, 1.27013), spd=(1.2, .1), pct=(2.0736, .2592), dfp=(2.592, .324), cr=(1.5552, .1944), cd=(3.1104, .3888)),
+    2: dict(hp=(13.548, 1.6935), atk=(6.77401, .846751), spd=(1, .1), pct=(1.3824, .1728), dfp=(1.728, .216), cr=(1.0368, .1296), cd=(2.0736, .2592)),
+}
+KIND = {"hp": "hp", "atk": "atk", "def": "atk", "spd": "spd", "hp_pct": "pct", "atk_pct": "pct", "def_pct": "dfp", "crit_rate": "cr",
+        "crit_dmg": "cd", "effect_hit": "pct", "effect_res": "pct", "break": "cd"}
+tiers = lambda r, stat: [[round(ROLLS[r][KIND[stat]][0] + n * ROLLS[r][KIND[stat]][1], 4), 1] for n in range(3)]
+rarities = []
+for r, cum in EXP.items():
+    steps = [{"to": 3 * (i + 1), "cost": {"relic_exp": c - (cum[i - 1] if i else 0)}} for i, c in enumerate(cum)]
+    # Un 5 stelle nasce con 3 o 4 secondarie (visti tutti e due il 2026-12-30), una rarità in meno ne toglie una.
+    entry = {"id": r, "initial_subs": r - 1, "least_subs": r - 2, "max_subs": 4, "steps": steps}
+    if r != 5:
+        entry["tiers"] = {stat: tiers(r, stat) for stat in KIND}
+    rarities.append(entry)
+base = ["hp_pct", "atk_pct", "def_pct"]
+profile = {
+    "id": "hsr", "name": "Honkai: Star Rail", "stats": stats,
+    "slots": [{"id": "head", "mains": ["hp"]}, {"id": "hands", "mains": ["atk"]},
+              {"id": "body", "mains": [*base, "crit_rate", "crit_dmg", "heal", "effect_hit"]}, {"id": "feet", "mains": [*base, "spd"]},
+              {"id": "planar_sphere", "mains": [*base, *ELEMENTS]}, {"id": "link_rope", "mains": [*base, "break", "energy"]}],
+    "pieces": 6, "rarities": rarities, "growth": "reveal_then_boost", "main_excludes_sub": True, "truncated": True,
+    "subs": [{"stat": k, "weight": 1.0, "tiers": tiers(5, k)} for k in KIND],
+    # Lo smontaggio distrugge le reliquie segnate: finché non è provato in gioco il software non propone scarti.
+    "labels": {"lock": True, "discard_is_label": False},
+    "stamina": {"name": "Trailblaze Power", "per_day": 240},
+    "names": {"head": "Testa", "hands": "Mani", "body": "Corpo", "feet": "Piedi", "planar_sphere": "Sfera", "link_rope": "Corda",
+              "relic_exp": "Esperienza reliquie",
+              "damage": "attacco", "sustain": "cura o difesa", "support": "supporto", "fire": "fuoco", "ice": "ghiaccio",
+              "imaginary": "immaginario", "lightning": "fulmine", "physical": "fisico", "quantum": "quanto", "wind": "vento"},
+    "estimates": ["subs.weight (uguali per tutte)", "rarities 2-4 (secondarie iniziali)", "costi in crediti dei potenziamenti (assenti)"],
+}
+pathlib.Path(__file__).with_name("hsr").joinpath("profile.json").write_text(json.dumps(profile, ensure_ascii=False, indent=1) + "\n")

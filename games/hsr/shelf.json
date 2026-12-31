@@ -1,0 +1,304 @@
+{
+ "size": [
+  1280,
+  720
+ ],
+ "tap_ms": 60,
+ "cursor": {
+  "color": [
+   180,
+   132,
+   66
+  ],
+  "near": 50
+ },
+ "enter": [
+  {
+   "button": "OPT",
+   "expect": "si apre il telefono",
+   "shows": {
+    "zone": [
+     856,
+     164,
+     150,
+     22
+    ],
+    "text": "Trailblaze Level"
+   }
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    857,
+    298,
+    160,
+    74
+   ]
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    856,
+    384,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    856,
+    470,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "DN",
+   "expect": "il fuoco scende di una riga",
+   "cursor": [
+    856,
+    556,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "RT",
+   "expect": "il fuoco va su Inventory",
+   "cursor": [
+    942,
+    556,
+    79,
+    76
+   ]
+  },
+  {
+   "button": "X",
+   "expect": "si apre l'inventario",
+   "shows": {
+    "zone": [
+     66,
+     24,
+     190,
+     20
+    ],
+    "text": "Inventory"
+   }
+  }
+ ],
+ "leave": [
+  {
+   "button": "O",
+   "expect": "si torna al telefono",
+   "shows": {
+    "zone": [
+     856,
+     164,
+     150,
+     22
+    ],
+    "text": "Trailblaze Level"
+   }
+  },
+  {
+   "button": "O",
+   "expect": "si torna al mondo",
+   "shows": {
+    "zone": [
+     895,
+     690,
+     85,
+     24
+    ],
+    "text": "Phone"
+   }
+  }
+ ],
+ "pages": [
+  {
+   "id": "weapons",
+   "kind": "weapon",
+   "grid": {
+    "first": [
+     84,
+     84,
+     83,
+     97
+    ],
+    "step": 83.2,
+    "columns": 9,
+    "height": 536
+   },
+   "panel": {
+    "head": [
+     [
+      934,
+      71,
+      295,
+      41
+     ],
+     [
+      934,
+      244,
+      140,
+      28
+     ]
+    ],
+    "rank": [
+     [
+      950,
+      344,
+      220,
+      26
+     ],
+     "Superimposition"
+    ],
+    "worn": [
+     [
+      1098,
+      586,
+      95,
+      26
+     ],
+     "Equipped"
+    ],
+    "rarity": {
+     "zone": [
+      934,
+      71,
+      240,
+      38
+     ],
+     "hues": {
+      "5": 36,
+      "4": 265,
+      "3": 215,
+      "2": 160
+     }
+    }
+   },
+   "least_rarity": 4,
+   "title": {
+    "zone": [
+     66,
+     43,
+     200,
+     22
+    ],
+    "text": "Light Cone"
+   },
+   "count": [
+    1085,
+    33,
+    90,
+    22
+   ]
+  },
+  {
+   "id": "relics",
+   "kind": "gear",
+   "grid": {
+    "first": [
+     84,
+     130,
+     83,
+     97
+    ],
+    "step": 83.2,
+    "columns": 9,
+    "height": 490
+   },
+   "panel": {
+    "head": [
+     [
+      934,
+      71,
+      250,
+      41
+     ],
+     [
+      942,
+      186,
+      130,
+      46
+     ]
+    ],
+    "main": [
+     962,
+     264,
+     266,
+     26
+    ],
+    "subs": [
+     962,
+     292,
+     266,
+     104
+    ],
+    "subs_pending": [
+     "to activate"
+    ],
+    "set": [
+     934,
+     404,
+     295,
+     24
+    ],
+    "worn": [
+     [
+      1098,
+      586,
+      95,
+      26
+     ],
+     "Equipped"
+    ],
+    "rarity": {
+     "zone": [
+      934,
+      71,
+      240,
+      38
+     ],
+     "hues": {
+      "5": 36,
+      "4": 265,
+      "3": 215,
+      "2": 160
+     }
+    }
+   },
+   "wearers": {
+    "zone": [1051, 582, 60, 30],
+    "known": {
+     "Trailblazer: Harmony": "1f20211e21211f21221f20201f20222f2c2d716666837675655b5a2726271010111c1d1f212225121315101012453b3d755c55826a646f5953352e2e1111143234364c4c4f2425280f1011544a4aa38c89ae96918c757138313210111328292c3d3d401b1d1f0d10122120226b59568b6a665f4e4d1513141b1c212325282224271c1d201c1c1f1c1c201e1e212520221c1d201b1e20",
+     "Trailblazer: Preservation": "1f2121202022202022202022202022323031928b8d877e7f544c4d2623241010121d1c1f2c2d301415190f1013393536776a67806e6a695a593932320f101148494c4444471d1d210f1014302c2a84726ca7948b7f6b6538312e0d0f1222242643444615161a0f10121f1d1c5e524f6f5e59584c4a1415161b1c201d1f212324271c1d201c1d1f1c1d1f1d1d1e2320211d1d1f1b1e1f"
+    }
+   },
+   "least_rarity": 5,
+   "title": {
+    "zone": [
+     66,
+     43,
+     200,
+     22
+    ],
+    "text": "Relics"
+   },
+   "count": [
+    1085,
+    33,
+    90,
+    22
+   ]
+  }
+ ],
+ "turn": [
+  "R1",
+  "L1"
+ ]
+}

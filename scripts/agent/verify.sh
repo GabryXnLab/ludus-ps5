@@ -25,10 +25,13 @@ if [ -f Cargo.toml ] && has '^(crates/.*\.rs|Cargo\.(toml|lock)|tachys\.toml|cra
     else run timeout 580 cargo test --workspace -q; fi
   fi
 fi
+# La finestra (desktop/) è un workspace a parte: qui solo la metà senza grafica, che compila ovunque.
+has '^(desktop/(panel/|Cargo)|crates/ludus-(gear|tour|proto)/)' && run timeout 580 cargo test -q --manifest-path desktop/Cargo.toml -p ludus-panel
 # Harness Python (harness/, uv) e contratti (proto/, validati da harness/tests/test_proto.py).
 if [ -f harness/pyproject.toml ] && has '^(harness|proto)/'; then
   run uv run --directory harness ruff check -q .
-  run timeout 580 uv run --directory harness pytest -q -x
+  # Il gruppo ocr serve ai test che leggono immagini: in una worktree nuova mancherebbe Pillow.
+  run timeout 580 uv run --directory harness --group ocr pytest -q -x
 fi
 # Sveglia del mattino: comandi finti, nessuna rete.
 has '^scripts/agent/(mattino.*|local)\.sh$' && run scripts/agent/mattino-test.sh

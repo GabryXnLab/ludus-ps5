@@ -109,12 +109,14 @@ pub struct SortMenu {
 pub struct Cells {
     /// Il cursore sulla prima cella, e di quanto si sposta.
     pub first: Zone,
+    /// Lo stesso sulla prima cella dell'ultima riga, quando la lista ne ha più di `rows`: è allineata al fondo.
+    pub last: Zone,
     pub step: [u32; 2],
     /// Dove una cella scrive quanti pezzi uguali contiene, da `first`: [dx, dy, larghezza, altezza]. I pezzi potenziati
     /// lì scrivono «+livello».
     pub pile: Zone,
     pub columns: u32,
-    /// Le righe che si vedono intere: più in basso è la lista a scorrere, e il cursore resta sull'ultima.
+    /// Le righe che si vedono intere: più in basso è la lista a scorrere, e il cursore resta sull'ultima di queste.
     pub rows: u32,
 }
 

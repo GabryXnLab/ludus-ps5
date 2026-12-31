@@ -20,7 +20,7 @@ def fake_fetch(url: str) -> bytes:
     pages = {
         gc.API + "character": {"roleList": [{"Id": 1}]},
         gc.API + "character/1": "character",
-        gc.API + "weapon": {"weapons": [{"Id": 5}]},
+        gc.API + "weapon": {"weapons": [{"Id": 5, "Type": 2}]},
         gc.API + "weapon/5": "weapon",
         gc.API + "echo": TABLES["echo"],
         gc.API + "item/2": {"Name": "Moneta di prova"},
@@ -31,7 +31,7 @@ def fake_fetch(url: str) -> bytes:
         gc.DATA + "BinData/VisionRecommend/phantomrecommend.json": TABLES["phantomrecommend"],
         gc.DATA + "BinData/VisionRecommend/refinerecommend.json": TABLES["refinerecommend"],
     } | {
-        f"{gc.DATA}BinData/phantom/{name}.json": [] for name in ("phantommainpropitem", "phantomgrowth", "phantomfetter")
+        f"{gc.DATA}BinData/phantom/{name}.json": [] for name in ("phantomitem", "phantommainpropitem", "phantomgrowth", "phantomfetter")
     }
     page = pages[url]
     if isinstance(page, str):
@@ -85,6 +85,15 @@ def test_alternate_look_shares_the_sets_of_its_echo(tmp_path):
     assert sets["Phantom: Solo"] == ["Set 93"]
 
 
+def test_every_item_of_an_echo_gives_its_sets(tmp_path):
+    group = lambda n: {"Id": n, "Name": f"Set {n}"}
+    echoes = [{"Name": "Uno", "FetterGroups": [group(1)], "ItemIds": [10, 11, 99]}, {"Name": "Due", "FetterGroups": [group(2)]}, *TABLES["echo"]["Echo"]]
+    items = [{"ItemId": 11, "FetterGroup": [2, 7]}, {"ItemId": 10, "FetterGroup": [1]}]
+    pages = {gc.API + "echo": {"Echo": echoes}, gc.DATA + "BinData/phantom/phantomitem.json": items}
+    _, catalog, _ = run(tmp_path, lambda url: json.dumps(pages[url]).encode() if url in pages else fake_fetch(url))
+    assert catalog["gear_sets"]["Uno"] == ["Set 1", "Set 2"]
+
+
 def test_guide_weights_and_mains(tmp_path):
     catalog = run(tmp_path)[1]
     guide = catalog["guides"][0]
@@ -118,9 +127,22 @@ def test_override_wins(tmp_path):
     chosen = {"role": "Prova", "source": "a mano", "sets": [], "mains": {}, "weights": {"hp": 1}}
     path = tmp_path / "data/ludus/games/wuwa/guides.override.json"
     path.parent.mkdir(parents=True)
-    path.write_text(json.dumps([chosen]))
+    # Armi e soglie sono facoltative.
+    for guide in (chosen, chosen | {"weapons": ["5"], "floors": {"energy": 120}}):
+        path.write_text(json.dumps([guide]))
+        catalog = run(tmp_path)[1]
+        assert catalog["guides"] == [guide | {"role": catalog["roles"][0]["id"]}]
+    path.write_text(json.dumps([chosen | {"soglie": {}}]))
+    with pytest.raises(gc.ImportFailed, match="facoltativi"):
+        run(tmp_path)
+
+
+def test_who_can_wield_what(tmp_path):
     catalog = run(tmp_path)[1]
-    assert catalog["guides"] == [chosen | {"role": catalog["roles"][0]["id"]}]
+    [traits] = catalog["farm"]["traits"].values()
+    assert (traits["element"], traits["kind"], traits["person"]) == ("fusion", "Main Damage Dealer", "Prova")
+    role, weapon = catalog["roles"][0]["id"], catalog["weapons"][0]["id"]
+    assert catalog["arms"] == {"roles": {role: "2"}, "weapons": {weapon: "2"}}
 
 
 def test_network_error_keeps_old_catalog(tmp_path):

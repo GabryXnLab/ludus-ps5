@@ -1,7 +1,7 @@
 """Importatore del catalogo di un gioco nella forma di `ludus_gear::catalog::Catalog`.
 
-Uso: `python -m ludus.gear_catalog wuwa`. Scrive `$XDG_DATA_HOME/ludus/games/wuwa/catalog.json`: sono contenuti
-del gioco e non vanno in git. Le risposte stanno in cache per versione del client: una versione nuova riscarica
+Uso: `python -m ludus.gear_catalog wuwa`, o `hsr` (fonti in `gear_catalog_hsr.py`). Scrive
+`$XDG_DATA_HOME/ludus/games/<gioco>/catalog.json`: sono contenuti del gioco e non vanno in git. Le risposte stanno in cache per versione del client: una versione nuova riscarica
 tutto, gli elenchi si richiedono ogni volta.
 
 Le icone stanno accanto al catalogo in `icons/`, e il catalogo ne tiene il percorso relativo: quelle già scaricate
@@ -30,7 +30,7 @@ DATA = "https://raw.githubusercontent.com/Arikatsu/WutheringWaves_Data/HEAD/"
 USER_AGENT = "catalog-importer/1"
 PARALLEL = 4
 RESOURCES = "https://api-v2.encore.moe/resource/"
-MAX_PAGE = 8_000_000
+MAX_PAGE = 80_000_000
 MAX_ICON = 256_000
 # Risorse del profilo che non sono un oggetto dei costi: l'icona è quella dell'oggetto più alto della sua famiglia.
 PROFILE_ITEMS = {"role_exp": 43010004, "weapon_exp": 43020004, "echo_exp": 36000004, "tuner_5": 36000014}
@@ -57,6 +57,7 @@ DAMAGE_TYPES = {
 }
 SLOTS = {4: "cost4", 3: "cost3", 1: "cost1"}
 GUIDE_KEYS = {"role", "source", "sets", "mains", "weights"}
+MORE_KEYS = {"weapons", "floors"}  # facoltative
 
 Fetch = Callable[[str], bytes]
 
@@ -331,6 +332,13 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
             sets[group["Id"]] = group["Name"]
             if group["Name"] not in names:
                 names.append(group["Name"])
+    # La fonte elenca i set di un oggetto solo per Echo, il client ne ha uno per rarità e riedizione, con set diversi (Lottie Lost
+    # e Cuddle Wuddle, 30/12): valgono tutti.
+    fetters = {row["ItemId"]: row["FetterGroup"] for row in table("phantom/phantomitem.json")}
+    for echo in echoes:
+        names = gear_sets[echo["Name"]]
+        found = (sets[g] for item in echo.get("ItemIds", ()) for g in fetters.get(item, ()) if g in sets)
+        names[:] = dict.fromkeys([*names, *found])
     # «Phantom: X» è l'aspetto alternativo di X, ma la fonte dà ai due nomi elenchi diversi e incompleti (visto a schermo:
     # «Phantom: Lightcrusher» con il set che la fonte dà solo a «Lightcrusher»): valgono entrambi.
     for name, own in gear_sets.items():
@@ -342,7 +350,10 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
     heads = {r["Id"]: r.get("RoleHeadIcon") for r in listed}
     ids = [r["Id"] for r in listed]
     roles: dict[str, dict] = {}
+    # Il client non consiglia armi (nessuna tabella in `BinData`): le guide tacciono, il tipo invece si sa.
+    arms: dict[str, dict[str, str]] = {"roles": {}, "weapons": {}}
     guides: dict[str, dict] = {}
+    traits: dict[str, dict[str, str]] = {}
     chars = pages.many([f"{API}character/{i}" for i in ids])
     for char in chars:
         name = char["Name"]["Content"]
@@ -350,6 +361,10 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
             entry = {"id": str(char["Id"]), "name": name, "tracks": role_tracks(char, role_exp[char["LevelConsumeId"]])}
             if name not in roles:
                 roles[name] = entry
+                arms["roles"][entry["id"]] = str(char["WeaponType"])
+                # La prima etichetta è il ruolo in squadra. Le forme («Rover: Havoc») sono la stessa persona.
+                kind = char["Tags"][0]["TagName"] if char.get("Tags") else ""
+                traits[entry["id"]] = {"element": ELEMENTS[char["ElementId"] - 1], "kind": kind, "person": name.split(":")[0]}
                 element = icon_urls(char.get("ElementIcon"))
                 icons["roles"][entry["id"]] = icon_urls(heads[char["Id"]], char.get("RoleHeadIcon"))
                 icons["role_elements"][entry["id"]] = element
@@ -365,6 +380,7 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
 
     listed = pages.get(API + "weapon", keep=False)["weapons"]
     pictures = {w["Id"]: w.get("Icon") for w in listed}
+    types = {w["Id"]: str(w["Type"]) for w in listed}
     ids = [w["Id"] for w in listed]
     weapons: dict[str, dict] = {}
     weapon_pages = pages.many([f"{API}weapon/{i}" for i in ids])
@@ -377,6 +393,7 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
             tracks = weapon_tracks(weapon, weapon_exp[weapon["LevelId"]])
             if name not in weapons:
                 weapons[name] = {"id": str(item_id), "name": name, "tracks": tracks}
+                arms["weapons"][str(item_id)] = types[item_id]
                 icons["weapons"][str(item_id)] = icon_urls(weapon.get("IconSmall"), pictures[item_id])
         except (KeyError, ValueError) as err:
             raise ImportFailed(f"{API}weapon/{item_id}: forma inattesa ({err!r})") from err
@@ -422,6 +439,8 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
         "gear_sets": dict(sorted(gear_sets.items())),
         "icons": icons,
         "bases": bases,
+        "arms": arms,
+        "farm": {"domains": [], "traits": traits},
     }
     return catalog, warnings
 
@@ -434,8 +453,8 @@ def apply_override(catalog: dict, path: Path) -> None:
         return
     except (OSError, ValueError) as err:
         raise ImportFailed(f"{path}: {err}") from err
-    if not isinstance(chosen, list) or not all(isinstance(g, dict) and set(g) == GUIDE_KEYS for g in chosen):
-        raise ImportFailed(f"{path}: serve una lista di guide con i campi {sorted(GUIDE_KEYS)}")
+    if not isinstance(chosen, list) or not all(isinstance(g, dict) and GUIDE_KEYS <= set(g) <= GUIDE_KEYS | MORE_KEYS for g in chosen):
+        raise ImportFailed(f"{path}: serve una lista di guide con i campi {sorted(GUIDE_KEYS)}, facoltativi {sorted(MORE_KEYS)}")
     # A mano si scrive il nome; il resto del programma abbina per id.
     ids = {r["name"]: r["id"] for r in catalog["roles"]} | {r["id"]: r["id"] for r in catalog["roles"]}
     if missing := [g["role"] for g in chosen if g["role"] not in ids]:
@@ -446,7 +465,13 @@ def apply_override(catalog: dict, path: Path) -> None:
 
 def import_catalog(game: str, fetch: Fetch, data_home: Path, cache_home: Path) -> tuple[Path, dict, list[str]]:
     target = data_home / "ludus" / "games" / game / "catalog.json"
-    catalog, warnings = build(fetch, cache_home / "ludus" / "gear" / game, game)
+    if game == "hsr":
+        from ludus import gear_catalog_hsr  # qui: quel modulo usa le funzioni di questo
+
+        make = gear_catalog_hsr.build
+    else:
+        make = build
+    catalog, warnings = make(fetch, cache_home / "ludus" / "gear" / game, game)
     apply_override(catalog, target.with_name("guides.override.json"))
     wanted = catalog["icons"]
     catalog["icons"] = download_icons(fetch, target.parent / "icons", wanted)
@@ -459,7 +484,7 @@ def import_catalog(game: str, fetch: Fetch, data_home: Path, cache_home: Path) -
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Genera il catalogo di un gioco, fuori da git.")
-    parser.add_argument("game", choices=["wuwa"])
+    parser.add_argument("game", choices=["hsr", "wuwa"])
     args = parser.parse_args(argv)
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -480,4 +505,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Dal modulo importato, non da `__main__`: altrimenti `ImportFailed` degli altri importatori sarebbe un'altra classe.
+    from ludus.gear_catalog import main as run
+
+    sys.exit(run())
