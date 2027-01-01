@@ -171,3 +171,11 @@ def test_un_file_orfano_non_blocca_l_id(tmp_path):
     assert rec["version"] == 2 and "supersedes" not in rec
     assert orphan.read_text() == "UP\n", "l'orfano non si sovrascrive"
     assert ws.read_body(rec) == "DN\n"
+
+
+def test_una_riga_senza_a_capo_non_ingoia_la_successiva(ws):
+    first = ws.draft("macro", "shared/macros/a", "X")
+    ws.registry_path.write_text(ws.registry_path.read_text().removesuffix("\n"))
+    second = ws.draft("macro", "shared/macros/b", "O")
+    assert [r["id"] for r in _check_registry(ws)] == [first["id"], second["id"]]
+    assert len(ws.find()) == 2

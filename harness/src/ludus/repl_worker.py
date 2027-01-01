@@ -1,6 +1,6 @@
 """Worker del REPL in sandbox: protocollo JSON a righe su stdin/stdout.
 
-Richiesta `{"code": "..."}`, risposta `{"stdout", "stderr", "error"}`. Lo stato vive nel
+All'avvio una riga `{"ready": true}`. Richiesta `{"code": "..."}`, risposta `{"stdout", "stderr", "error"}`. Lo stato vive nel
 namespace `ns` per tutta la vita del processo.
 """
 
@@ -44,6 +44,7 @@ def main() -> None:
     with open(os.devnull) as null:
         os.dup2(null.fileno(), 0)
     ns: dict = {"__name__": "__main__"}
+    chan.write(json.dumps({"ready": True}) + "\n")
     for line in requests:
         out, err = io.StringIO(), io.StringIO()
         error = None

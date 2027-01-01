@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use ludus_proto::{to_line, Reply, Request};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use tokens::Tokens;
 
@@ -97,6 +97,26 @@ async fn connect(_: &std::path::Path) -> std::io::Result<(tokio::io::Empty, toki
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "il demone ludusd è solo Linux"))
 }
 
+/// Prossima riga di `ludusd`, con un tetto; `None` a flusso chiuso. Si può annullare (`select!`): i byte già
+/// letti restano in `partial` per la chiamata seguente.
+async fn next_line<R: AsyncBufRead + Unpin>(reader: &mut R, partial: &mut Vec<u8>, max: u64) -> std::io::Result<Option<String>> {
+    let invalid = |e: String| std::io::Error::new(std::io::ErrorKind::InvalidData, e);
+    let left = (max + 1).saturating_sub(partial.len() as u64);
+    reader.take(left).read_until(b'\n', partial).await?;
+    if partial.is_empty() {
+        return Ok(None);
+    }
+    if partial.ends_with(b"\n") {
+        partial.pop();
+        if partial.ends_with(b"\r") {
+            partial.pop();
+        }
+    } else if partial.len() as u64 > max {
+        return Err(invalid(format!("riga di ludusd più lunga di {max} byte")));
+    }
+    String::from_utf8(std::mem::take(partial)).map(Some).map_err(|e| invalid(e.to_string()))
+}
+
 async fn session(mut socket: WebSocket, gw: &Gateway) -> std::io::Result<()> {
     let mut asks = gw.owner.subscribe();
     for line in gw.owner.pending_lines() {
@@ -112,13 +132,14 @@ async fn session(mut socket: WebSocket, gw: &Gateway) -> std::io::Result<()> {
             return Err(e);
         }
     };
-    let mut lines = BufReader::new(read).lines();
+    let mut reader = BufReader::new(read);
+    let mut partial = Vec::new();
     let sub = to_line(&Request { id: SUBSCRIBE_ID, cmd: ludus_proto::Command::Subscribe });
     write.write_all(format!("{sub}\n").as_bytes()).await?;
 
     loop {
         tokio::select! {
-            line = lines.next_line() => {
+            line = next_line(&mut reader, &mut partial, ludus_proto::MAX_DAEMON_LINE) => {
                 let Some(line) = line? else { break };
                 let is_sub_reply = serde_json::from_str::<serde_json::Value>(&line)
                     .map(|v| v.get("id").and_then(|i| i.as_u64()) == Some(SUBSCRIBE_ID))
@@ -159,4 +180,20 @@ async fn session(mut socket: WebSocket, gw: &Gateway) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_line;
+
+    #[tokio::test]
+    async fn una_riga_del_demone_oltre_il_tetto_chiude_la_sessione() {
+        let mut r: &[u8] = b"abcd\nfine";
+        let mut partial = Vec::new();
+        assert_eq!(next_line(&mut r, &mut partial, 4).await.unwrap().as_deref(), Some("abcd"));
+        assert_eq!(next_line(&mut r, &mut partial, 4).await.unwrap().as_deref(), Some("fine"));
+        assert_eq!(next_line(&mut r, &mut partial, 4).await.unwrap(), None);
+        let mut r: &[u8] = b"abcdefgh";
+        assert_eq!(next_line(&mut r, &mut partial, 4).await.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    }
 }

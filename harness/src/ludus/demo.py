@@ -6,7 +6,7 @@ Dalla cartella di una demo (`steps.jsonl` di `crates/ludusd/src/demo.rs` + keyfr
 `page` dei keyframe (titolo e voci dall'OCR), gli archi di `nav.json` per i passi a effetto `screen` e le `route` con
 `exec` per il camminatore (`walk.py`). Tutto `draft` con autore `owner`: diventa `tested` solo con un replay riuscito.
 
-OCR: quello dell'harness (`agent.OcrProcess`); se nella cartella c'è `ocr.json` lo sostituisce (fixture senza PNG):
+OCR: quello dell'harness (`ocr_process.RestartingOcr`); se nella cartella c'è `ocr.json` lo sostituisce (fixture senza PNG):
 `{"frames": {"key/0001-post.png": "<pagina>"}, "pages": {"<pagina>": {"lines": [...], "boxes": [[x, y, w, h], ...]}}}`.
 """
 
@@ -67,9 +67,9 @@ def json_ocr(folder: Path) -> Ocr:
 
 
 def process_ocr(folder: Path) -> Ocr:
-    from .agent import OcrProcess
+    from .ocr_process import RestartingOcr
 
-    proc = OcrProcess()
+    proc = RestartingOcr()
 
     def read(rel: str):
         p = folder / rel

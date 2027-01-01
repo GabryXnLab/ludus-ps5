@@ -1,13 +1,14 @@
 //! Le battaglie su un gioco finto che perde tasti e addebita energia.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::{Rgb, RgbImage};
 use ludus_gear::read::Line;
+use crate::clock::Clock;
 use ludus_tour::{spent, Battle, BattleScreens, Console, Fight, Zone};
 
 const SCREENS: &str = r#"{"size":[400,300],"tap_ms":60,"cursor":{"color":[180,132,66],"near":50},
-"enter":[{"button":"OPT","expect":"si apre la guida","shows":{"zone":[0,0,50,10],"text":"Guide"}}],
+"enter":[{"button":"OPT","expect":"si apre la guida","needs":{"zone":[0,270,90,10],"text":"Phone"},"shows":{"zone":[0,0,50,10],"text":"Guide"}}],
 "category":{"rows":{"first":[10,20,100,30],"step":1.0,"columns":1,"height":130},"name":[5,5,80,20]},
 "entry":{"rows":{"first":[150,20,100,30],"step":1.0,"columns":1,"height":130},"name":[5,5,80,20]},
 "title":[0,200,90,10],
@@ -46,11 +47,12 @@ struct Game {
     /// Pressioni che il gioco non sente.
     deaf: Vec<usize>,
     pressed: Vec<String>,
+    clock: Clock,
 }
 
 impl Game {
     fn new(energy: &str) -> Self {
-        Self { at: At::World, rows: [0, 0], energy: energy.into(), attempts: "Attempts: 1".into(), title: "Challenge Completed".into(), auto: false, left: 0, deaf: vec![], pressed: vec![] }
+        Self { at: At::World, rows: [0, 0], energy: energy.into(), attempts: "Attempts: 1".into(), title: "Challenge Completed".into(), auto: false, left: 0, deaf: vec![], pressed: vec![], clock: Clock::default() }
     }
 
     fn pay(&mut self) {
@@ -141,7 +143,11 @@ impl Console for Game {
     }
 
     fn wait(&mut self, time: Duration) {
-        std::thread::sleep(time / 50);
+        self.clock.pass(time);
+    }
+
+    fn now(&self) -> Instant {
+        self.clock.now()
     }
 }
 
@@ -229,4 +235,21 @@ fn more_than_one_attempt_is_refused() {
 #[test]
 fn the_real_screens_are_valid() {
     BattleScreens::parse(include_str!("../../../../games/hsr/battle.json")).unwrap();
+}
+
+/// Il 31/12 la lista dei domini cominciava 28 pixel più in alto del giorno prima: lato sotto della prima riga a 280, non a 308.
+#[test]
+fn the_first_domain_is_seen_wherever_the_list_starts() {
+    let real: serde_json::Value = serde_json::from_str(include_str!("../../../../games/hsr/battle.json")).unwrap();
+    let rows: ludus_tour::Grid = serde_json::from_value(real["entry"]["rows"].clone()).unwrap();
+    let cursor = serde_json::from_value(real["cursor"].clone()).unwrap();
+    for (top, bottom) in [(193, 282), (221, 310)] {
+        let mut frame = image::RgbImage::new(1280, 720);
+        for (x, y) in (460..1106).flat_map(|x| (top..=bottom).map(move |y| (x, y))) {
+            if x < 465 || x > 1100 || y < top + 4 || y + 4 > bottom {
+                frame.put_pixel(x, y, image::Rgb([180, 132, 66]));
+            }
+        }
+        assert!(rows.cursor(&cursor, &frame).is_some_and(|(_, y)| y.abs_diff(bottom) <= 6), "{top}");
+    }
 }

@@ -1,0 +1,11 @@
+# Ciò che i test chiedono alla macchina; si provano altrove con `fucina prova` (formato: build-kit, README.it.md §ambiente).
+# `mkfifo` (test di ludusd) è di coreutils: nessun programma da installare.
+#
+# Un verde remoto NON copre (si prova sulla macchina che ha i file, con `scripts/agent/verify.sh`):
+# - le prove di ludus-sense sulle schermate vere (`screens`, `source`, tests/it `cascade` ed `effect`): i PNG di
+#   fixtures/ stanno fuori da git e in remoto quelle prove passano senza provare nulla. Qui LUDUS_REQUIRE_FIXTURES
+#   non si imposta: vale solo in locale;
+# - i test `#[ignore]` (uv e rapidocr, ffmpeg con h264_vaapi, due casi aperti di `effect`);
+# - desktop/ (workspace a parte), harness/ (uv) e app/ (Gradle).
+comando = "cargo test --workspace --locked --no-fail-fast"
+minuti = 30

@@ -204,6 +204,15 @@ impl Matcher {
         hit
     }
 
+    /// Torna come appena costruito, senza allocare: dopo un buco nello stream la storia e il disarmo non valgono più.
+    pub fn reset(&mut self) {
+        self.ring.fill(0.0);
+        self.history.clear();
+        (self.pos, self.pending, self.run) = (0, 0, 0);
+        self.armed = true;
+        self.last_score = 0.0;
+    }
+
     /// Punteggio dell'ultima colonna (0 finché lo stream non ha `prefix_ms` di colonne).
     pub fn last_score(&self) -> f32 {
         self.last_score
@@ -301,6 +310,26 @@ mod tests {
 
     fn sample() -> Vec<i16> {
         chirp(500.0, 3000.0).into_iter().map(to_i16).collect()
+    }
+
+    #[test]
+    fn reset_matcher_behaves_like_a_new_one() {
+        let mut mono = vec![0.0; 4800];
+        mono.extend(chirp(500.0, 3000.0));
+        let mut fresh = Matcher::new(&sample(), PARAMS).unwrap();
+        let (want, ..) = run(&mut fresh, &mono);
+        assert!(!want.is_empty(), "il campione pulito si riconosce");
+
+        // interrotto appena scattato (disarmato, storia piena) e a metà di una colonna
+        let mut used = Matcher::new(&sample(), PARAMS).unwrap();
+        let (hits, ..) = run(&mut used, &mono[..want[0].0]);
+        assert_eq!(hits.len(), 1);
+        used.push(&[1000; 100 * CHANNELS as usize]);
+        used.reset();
+        assert_eq!(used.last_score(), 0.0);
+        let (got, ..) = run(&mut used, &mono);
+        assert_eq!(got, want);
+        assert_eq!(used.last_score(), fresh.last_score());
     }
 
     /// Spinge `mono` duplicato sui canali a blocchi da 480 frame; ritorna gli scatti (campione dopo il blocco,

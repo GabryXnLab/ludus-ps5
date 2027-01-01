@@ -5,7 +5,7 @@
 set -euo pipefail
 . "$(dirname "$0")/local.sh"
 cd "$(dirname "$0")/../.."
-if [ "${1:-}" = --niente-build ]; then shift; else LUDUS_REMOTO_MIN_GB=${LUDUS_REMOTO_MIN_GB:-4} scripts/agent/remoto.sh -- cargo build --release -q -p ludus-tour; fi
+if [ "${1:-}" = --niente-build ]; then shift; else LUDUS_REMOTO_SOLO=1 scripts/agent/remoto.sh -- cargo build --release -q -p ludus-tour; fi
 ssh "$LUDUS_REMOTO_HOST" "LUDUS_GIOCO=${LUDUS_GIOCO:-wuwa} bash -s -- ${*:+$(printf '%q ' "$@")}" <<'REMOTO'
 set -o pipefail
 exec 9>~/.cache/ludus-ps5.lock; flock -w 1800 9 || { echo "PS5 occupata da un altro autopilota da 30 min"; exit 75; }

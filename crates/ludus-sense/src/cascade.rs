@@ -8,7 +8,9 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -237,16 +239,28 @@ pub struct OcrWorker {
     pending: Cell<usize>,
     /// Risposte già arrivate con [`Self::wait`], che escono al prossimo [`Self::poll`].
     ready: Cell<Vec<OcrResult>>,
+    /// Alzata alla chiusura: le letture ancora in coda si saltano.
+    stop: Arc<AtomicBool>,
+    drop_wait: Duration,
 }
+
+/// Quanto la chiusura aspetta la lettura in corso prima di abbandonare il thread: più di [`OCR_READ_TIMEOUT`], così
+/// un server bloccato viene ucciso dalla sua scadenza mentre il thread è ancora atteso.
+const OCR_DROP_WAIT: Duration = Duration::from_secs(32);
 
 impl OcrWorker {
     pub fn start(mut engine: impl OcrEngine) -> Self {
         let (tx, jobs) = mpsc::channel::<(String, u64, GrayImage)>();
         let (out, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
         let handle = std::thread::Builder::new()
             .name("ludus-ocr".into())
             .spawn(move || {
                 for (name, frame, img) in jobs {
+                    if stopped.load(Ordering::Relaxed) {
+                        break;
+                    }
                     let t = Instant::now();
                     let lines = engine.read(&img);
                     let ms = t.elapsed().as_secs_f32() * 1000.0;
@@ -256,7 +270,7 @@ impl OcrWorker {
                 }
             })
             .expect("thread dell'OCR");
-        Self { tx: Some(tx), rx, handle: Some(handle), pending: Cell::new(0), ready: Cell::default() }
+        Self { tx: Some(tx), rx, handle: Some(handle), pending: Cell::new(0), ready: Cell::default(), stop, drop_wait: OCR_DROP_WAIT }
     }
 
     fn submit(&self, name: &str, frame: u64, img: GrayImage) {
@@ -296,10 +310,24 @@ impl OcrWorker {
 
 impl Drop for OcrWorker {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
         self.tx.take();
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
+        let Some(h) = self.handle.take() else { return };
+        // ermetico: il tempo limita solo quanto si aspetta
+        let deadline = Instant::now() + self.drop_wait;
+        loop {
+            // ermetico: il tempo limita solo quanto si aspetta
+            match self.rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(_) => {}
+                // Il thread ha lasciato il canale: sta uscendo (il motore si distrugge con lui).
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    eprintln!("ludus-sense: OCR ancora in lettura dopo {:?}, thread abbandonato", self.drop_wait);
+                    return;
+                }
+            }
         }
+        let _ = h.join();
     }
 }
 
@@ -826,16 +854,88 @@ impl Cascade {
     }
 }
 
+/// Scadenza della prima lettura di un server appena avviato (`uv run` e caricamento del modello) *[stima]*.
+const OCR_START_TIMEOUT: Duration = Duration::from_secs(120);
+/// Scadenza delle letture seguenti: a stream acceso e macchina carica se ne sono misurate da 5 s, una da 11,9 s
+/// (MISURE §F2.13). Sotto quei tempi si ucciderebbe un server sano, e ricaricare il modello costa di più.
+const OCR_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Byte di una risposta del server OCR: senza tetto un server guasto che non va mai a capo riempie la memoria.
+const MAX_OCR_LINE: u64 = 1 << 20;
+
+/// Il server avviato: un thread proprio scrive la richiesta e legge la risposta, così chi aspetta ha una scadenza
+/// anche se il server non legge lo stdin o non risponde.
+struct OcrServer {
+    child: std::process::Child,
+    requests: Sender<String>,
+    replies: Receiver<std::io::Result<String>>,
+    io: JoinHandle<()>,
+    answered: bool,
+}
+
+impl OcrServer {
+    fn spawn(cmd: &[String]) -> std::io::Result<Self> {
+        use std::io::{BufRead, Read, Write};
+        let mut command = std::process::Command::new(&cmd[0]);
+        command.args(&cmd[1..]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        // Gruppo proprio: `uv run` ha come figlio il server vero, che va ucciso con lui.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command.spawn()?;
+        let mut stdin = child.stdin.take().expect("stdin in pipe");
+        let mut out = std::io::BufReader::new(child.stdout.take().expect("stdout in pipe"));
+        let (requests, jobs) = mpsc::channel::<String>();
+        let (tx, replies) = mpsc::channel();
+        let io = std::thread::Builder::new().name("ludus-ocr-io".into()).spawn(move || {
+            for req in jobs {
+                let mut line = String::new();
+                let reply = writeln!(stdin, "{req}").and_then(|()| match Read::take(&mut out, MAX_OCR_LINE).read_line(&mut line)? {
+                    0 => Err(std::io::Error::other("server OCR chiuso")),
+                    n if n as u64 == MAX_OCR_LINE && !line.ends_with('\n') => Err(std::io::Error::other("risposta OCR troppo lunga")),
+                    _ => Ok(line),
+                });
+                if tx.send(reply).is_err() {
+                    break;
+                }
+            }
+        });
+        match io {
+            Ok(io) => Ok(Self { child, requests, replies, io, answered: false }),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(e)
+            }
+        }
+    }
+
+    /// Uccide il server (su unix tutto il suo gruppo) e restituisce il thread di I/O, che con le pipe chiuse esce.
+    fn kill(mut self) -> JoinHandle<()> {
+        // Prima di `wait`: finché il figlio non è raccolto il suo pid, e quindi il gruppo, non si riusa.
+        #[cfg(unix)]
+        // SAFETY: `kill` non tocca memoria; il gruppo è quello creato da `spawn` per questo figlio.
+        unsafe {
+            libc::kill(-(self.child.id() as libc::pid_t), libc::SIGKILL);
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.io
+    }
+}
+
 /// OCR vero: `python -m ludus.ocr_server` (harness, gruppo `ocr`) come processo figlio persistente.
-/// Se il processo muore la ROI risulta vuota e il server viene rilanciato alla richiesta seguente.
+/// Se il processo muore o non risponde entro la scadenza la ROI risulta vuota, il server viene ucciso e rilanciato
+/// alla richiesta seguente.
 pub struct ProcessOcr {
     cmd: Vec<String>,
-    child: Option<(std::process::Child, std::io::BufReader<std::process::ChildStdout>)>,
+    child: Option<OcrServer>,
+    start_timeout: Duration,
+    read_timeout: Duration,
 }
 
 impl ProcessOcr {
     pub fn new(cmd: Vec<String>) -> Self {
-        Self { cmd, child: None }
+        Self { cmd, child: None, start_timeout: OCR_START_TIMEOUT, read_timeout: OCR_READ_TIMEOUT }
     }
 
     /// Comando predefinito: l'harness con uv, dalla cartella `harness` data. `LUDUS_UV` dà il percorso di
@@ -851,24 +951,23 @@ impl ProcessOcr {
     }
 
     fn ask(&mut self, png: &[u8]) -> std::io::Result<Vec<(String, [f64; 4])>> {
-        use std::io::{BufRead, Write};
         if self.child.is_none() {
-            let mut c = std::process::Command::new(&self.cmd[0])
-                .args(&self.cmd[1..])
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()?;
-            let out = std::io::BufReader::new(c.stdout.take().expect("stdout in pipe"));
-            self.child = Some((c, out));
+            self.child = Some(OcrServer::spawn(&self.cmd)?);
         }
-        let (c, out) = self.child.as_mut().expect("appena avviato");
+        let server = self.child.as_mut().expect("appena avviato");
         use base64::Engine as _;
         let req = serde_json::json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) });
-        writeln!(c.stdin.as_mut().expect("stdin in pipe"), "{req}")?;
-        let mut line = String::new();
-        if out.read_line(&mut line)? == 0 {
-            return Err(std::io::Error::other("server OCR chiuso"));
-        }
+        let within = if server.answered { self.read_timeout } else { self.start_timeout };
+        let closed = || std::io::Error::other("server OCR chiuso");
+        server.requests.send(req.to_string()).map_err(|_| closed())?;
+        let line = match server.replies.recv_timeout(within) {
+            Ok(reply) => reply?,
+            Err(RecvTimeoutError::Disconnected) => return Err(closed()),
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(std::io::Error::other(format!("server OCR senza risposta entro {within:?}")));
+            }
+        };
+        server.answered = true;
         let v: serde_json::Value = serde_json::from_str(&line).map_err(std::io::Error::other)?;
         if let Some(error) = v["error"].as_str() {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, error.to_owned()));
@@ -886,9 +985,8 @@ impl ProcessOcr {
         let read = self.ask(png.get_ref());
         // Una ROI che il server rifiuta non è un server caduto.
         if read.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::InvalidInput) {
-            if let Some((mut c, _)) = self.child.take() {
-                let _ = c.kill();
-                let _ = c.wait();
+            if let Some(server) = self.child.take() {
+                server.kill();
             }
         }
         read
@@ -909,9 +1007,119 @@ impl OcrEngine for ProcessOcr {
 
 impl Drop for ProcessOcr {
     fn drop(&mut self) {
-        if let Some((mut c, _)) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
+        if let Some(server) = self.child.take() {
+            server.kill();
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod ocr_deadline_tests {
+    use super::*;
+
+    /// Solo per non far appendere la suite se la scadenza provata manca.
+    const STUCK: Duration = Duration::from_secs(30);
+
+    fn script(sh: &str) -> ProcessOcr {
+        let mut ocr = ProcessOcr::new(["sh", "-c", sh].map(String::from).to_vec());
+        ocr.start_timeout = Duration::from_millis(200);
+        ocr.read_timeout = Duration::from_millis(200);
+        ocr
+    }
+
+    fn within_stuck<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || tx.send(f()));
+        rx.recv_timeout(STUCK).expect("appeso oltre la scadenza")
+    }
+
+    #[test]
+    fn una_risposta_senza_fine_e_un_errore() {
+        within_stuck(|| {
+            let mut ocr = script("exec cat /dev/zero");
+            ocr.start_timeout = STUCK;
+            let e = ocr.ask(b"png").unwrap_err();
+            assert!(e.to_string().contains("troppo lunga"), "{e}");
+        });
+    }
+
+    #[test]
+    fn a_silent_server_times_out_and_is_replaced() {
+        within_stuck(|| {
+            let mut ocr = script("exec sleep 1000");
+            for _ in 0..2 {
+                let e = ocr.ask(b"png").unwrap_err();
+                assert!(e.to_string().contains("senza risposta"), "{e}");
+                ocr.child.take().expect("server ancora da uccidere").kill().join().unwrap();
+            }
+            assert!(ocr.read(&GrayImage::new(4, 4)).is_empty());
+            assert!(ocr.child.is_none(), "dopo la scadenza il server si butta");
+        });
+    }
+
+    #[test]
+    fn a_server_that_does_not_read_stdin_times_out_too() {
+        within_stuck(|| {
+            // Richiesta più grande del buffer della pipe: si blocca la scrittura.
+            let e = script("exec sleep 1000").ask(&vec![0; 1 << 20]).unwrap_err();
+            assert!(e.to_string().contains("senza risposta"), "{e}");
+        });
+    }
+
+    #[test]
+    fn killing_the_server_reaches_its_children() {
+        within_stuck(|| {
+            // Come `uv run`: il server vero è un nipote che tiene aperto lo stdout.
+            let mut ocr = script("sleep 1000 & wait");
+            ocr.ask(b"png").unwrap_err();
+            // Il thread di I/O vede la fine del flusso solo se anche il nipote è morto.
+            ocr.child.take().unwrap().kill().join().unwrap();
+        });
+    }
+
+    #[test]
+    fn an_answering_server_is_kept() {
+        within_stuck(|| {
+            let mut ocr = script(r#"while read -r _; do echo '{"lines":["ok"],"boxes":[[1,2,3,4]]}'; done"#);
+            ocr.start_timeout = STUCK;
+            ocr.read_timeout = STUCK;
+            for _ in 0..2 {
+                assert_eq!(ocr.ask(b"png").unwrap(), [("ok".to_owned(), [1.0, 2.0, 3.0, 4.0])]);
+            }
+        });
+    }
+
+    /// Motore che segnala l'ingresso in lettura e risponde solo quando il test lo dice.
+    struct Held {
+        entered: Sender<()>,
+        release: Receiver<()>,
+    }
+
+    impl OcrEngine for Held {
+        fn read(&mut self, _roi: &GrayImage) -> Vec<String> {
+            let _ = self.entered.send(());
+            let _ = self.release.recv();
+            Vec::new()
+        }
+    }
+
+    fn held_worker() -> (OcrWorker, Receiver<()>, Sender<()>) {
+        let (entered, entries) = mpsc::channel();
+        let (release, gate) = mpsc::channel();
+        let mut worker = OcrWorker::start(Held { entered, release: gate });
+        worker.drop_wait = Duration::from_millis(200);
+        worker.submit("a", 1, GrayImage::new(4, 4));
+        worker.submit("b", 2, GrayImage::new(4, 4));
+        (worker, entries, release)
+    }
+
+    #[test]
+    fn drop_gives_up_on_a_read_that_never_returns_and_skips_the_queue() {
+        let (worker, entries, release) = held_worker();
+        entries.recv_timeout(STUCK).unwrap();
+        within_stuck(move || drop(worker));
+        release.send(()).unwrap();
+        // La coda si salta: il motore esce di scena senza una seconda lettura.
+        assert_eq!(entries.recv_timeout(STUCK), Err(RecvTimeoutError::Disconnected));
     }
 }

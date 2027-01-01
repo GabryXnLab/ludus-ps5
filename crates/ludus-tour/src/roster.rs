@@ -39,10 +39,7 @@ impl Files {
         let (console, shot) = live(screens.size);
         let mut console = console.tapping(screens.tap_ms);
         let end = (|| {
-            let (menu, rest) = screens.enter.split_at(1.min(screens.enter.len()));
-            screens.cursor.follow(screens.size, &mut console, menu)?;
-            let player = crate::tour::text(&console.look(&[screens.player])?.remove(0));
-            screens.cursor.follow(screens.size, &mut console, rest)?;
+            let player = screens.open(&mut console)?;
             console.wait(Duration::from_millis(700));
             let _ = std::fs::remove_dir_all(&dir);
             let write = |e: std::io::Error| format!("{}: {e}", dir.display());
@@ -156,7 +153,9 @@ impl Files {
         let catalog: Catalog = json(&self.data.join("catalog.json"))?;
         let screens = self.shelf()?;
         let mut prints = BTreeMap::new();
-        let unknown = join(&mut inventory, &sheets, |sheet| {
+        let wide = screens.pages.iter().filter_map(|p| p.wearers.as_ref()?.icon).next();
+        let faces = wide.map(|wide| crate::Faces::load(&self.data, &catalog, wide));
+        let mut unknown = join(&mut inventory, &sheets, |sheet| {
             // Dove il gioco scrive il nome basta quello; il protagonista porta il nome del giocatore, e resta fra gli ignoti.
             if let Some(Item::Gear { owner: Some(owner), .. }) = &sheet.item {
                 return catalog.roles.iter().find(|r| ludus_gear::read::same(&r.name, owner)).map(|r| (r.id.clone(), r.name.clone()));
@@ -164,12 +163,26 @@ impl Files {
             let page = screens.pages.iter().find(|p| p.id == sheet.page)?;
             let wearers = page.wearers.as_ref()?;
             let photo = image::open(self.data.join("shelf").join(&sheet.page).join(format!("{:04}.png", sheet.n))).ok()?.into_rgb8();
+            if let (Some(faces), Some(face)) = (&faces, page.panel.portrait(&photo)) {
+                prints.insert(format!("{}#{}", sheet.page, sheet.n), "(ritratto non riconosciuto)".to_owned());
+                let role = faces.who(&face).and_then(|id| catalog.roles.iter().find(|r| r.id == id));
+                return role.map(|r| (r.id.clone(), r.name.clone()));
+            }
             let ([ox, oy], [x, y, w, h]) = (page.panel.origin(), wearers.zone);
             let print = crate::shelf::print_of(&crop(&photo, [x - ox, y - oy, w, h]));
             let role = wearers.who(&print).and_then(|n| catalog.roles.iter().find(|r| r.name == n));
             prints.insert(format!("{}#{}", sheet.page, sheet.n), print);
             role.map(|r| (r.id.clone(), r.name.clone()))
         });
+        // Dove le armi non hanno il ritratto chi le impugna l'ha già detto il giro dei personaggi; altrove un ritratto ignoto si segnala.
+        unknown.retain(|id| prints.contains_key(id) || inventory.weapons.iter().all(|w| &w.id != id));
+        inventory.roles_complete &= unknown.is_empty();
+        // Dove le schede non hanno liste, i posti pieni sono i pezzi indossati, se si sono letti tutti.
+        if faces.is_some() && unknown.is_empty() && sheets.iter().all(|s| s.item.is_some()) {
+            for role in &mut inventory.roles {
+                role.filled = Some(inventory.gear.iter().filter(|g| g.equipped_by.as_deref() == Some(role.id.as_str())).count());
+            }
+        }
         store::save(&path, &inventory)?;
         // L'impronta è ciò che si scrive in `wearers.known` dopo aver guardato la foto.
         let unknown = unknown.into_iter().map(|id| format!("{id} {}", prints.get(&id).map_or("", String::as_str))).collect();
@@ -180,9 +193,14 @@ impl Files {
 /// `Gear::equipped_by` di un pezzo che qualcuno indossa senza che si sappia chi: non è libero e non è di nessuno dei letti.
 pub const SOMEONE: &str = "?";
 
+/// Lo stesso pezzo, o una sua copia: tutto ciò che lo descrive, rarità compresa, e non le etichette.
+pub(crate) fn alike(a: &Gear, b: &Gear) -> bool {
+    (&a.name, &a.slot, &a.set, a.rarity, a.level, &a.main, &a.subs) == (&b.name, &b.slot, &b.set, b.rarity, b.level, &b.main, &b.subs)
+}
+
 /// L'inventario letto dalle foto sostituisce quello delle foto di prima. Un pezzo indossato è quello che il giro dei personaggi
 /// ha già letto addosso a qualcuno: tiene il suo posto e il suo nome. Gli altri li riconosce `who` (id e nome), e chi non era fra i
-/// personaggi ci entra senza livelli, cioè non letti. Rende gli indossati che non tornano con nessuno.
+/// personaggi ci entra senza livelli, cioè non letti. Rende gli indossati che non tornano con nessuno, le armi per ultime.
 pub fn join(inventory: &mut Inventory, sheets: &[Sheet], mut who: impl FnMut(&Sheet) -> Option<(String, String)>) -> Vec<String> {
     let pages: std::collections::BTreeSet<&str> = sheets.iter().map(|s| s.page.as_str()).collect();
     let shelved = |id: &str| id.split_once('#').is_some_and(|(page, _)| pages.contains(page));
@@ -190,12 +208,12 @@ pub fn join(inventory: &mut Inventory, sheets: &[Sheet], mut who: impl FnMut(&Sh
     inventory.weapons.retain(|w| !shelved(&w.id));
     // I liberi letti prima dalle liste del gioco sono gli stessi delle foto. Se una foto non si è letta, quello di prima può essere
     // l'unica traccia di quel pezzo: si toglie solo ciò che si è riletto.
-    let alike = |a: &Gear, b: &Gear| (&a.name, &a.slot, &a.set, a.level, &a.main, &a.subs) == (&b.name, &b.slot, &b.set, b.level, &b.main, &b.subs);
     let shot: Vec<&Gear> = sheets.iter().filter_map(|s| if let Some(Item::Gear { gear, .. }) = &s.item { Some(gear) } else { None }).collect();
     let whole = !shot.is_empty() && sheets.iter().all(|s| s.item.is_some());
     inventory.gear.retain(|g| g.equipped_by.is_some() || !(whole || shot.iter().any(|s| alike(g, s))));
     let mut worn: Vec<&mut Gear> = inventory.gear.iter_mut().filter(|g| g.equipped_by.is_some()).collect();
-    let (mut free, mut weapons, mut unknown, mut new) = (Vec::new(), Vec::new(), Vec::new(), Vec::<Role>::new());
+    let mut armed: Vec<(String, String, String, Option<u32>)> = Vec::new();
+    let (mut free, mut weapons, mut unknown, mut unarmed, mut new) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::<Role>::new());
     // La stessa foto di prima non è un altro pezzo: per le armi, che hanno copie, sì.
     let copy = |n: usize, gear: &Gear| sheets[n].same && n > 0 && matches!(&sheets[n - 1].item, Some(Item::Gear { gear: before, .. }) if alike(before, gear));
     for (n, sheet) in sheets.iter().enumerate() {
@@ -217,15 +235,33 @@ pub fn join(inventory: &mut Inventory, sheets: &[Sheet], mut who: impl FnMut(&Sh
                     free.push(Gear { equipped_by: Some(SOMEONE.into()), ..gear.clone() });
                 }
             }
-            Some(Item::Weapon(weapon)) => weapons.push(weapon.clone()),
+            Some(Item::Weapon(weapon)) => {
+                // Chi la impugna lo dice l'inventario solo dove c'è il ritratto; altrove lo ha già letto il giro dei personaggi.
+                match (weapon.worn == Some(true)).then(|| who(sheet)) {
+                    Some(Some((id, name))) => armed.push((id, name, weapon.weapon.clone(), weapon.level)),
+                    Some(None) => unarmed.push(weapon.id.clone()),
+                    None => {}
+                }
+                weapons.push(weapon.clone());
+            }
             _ => {}
         }
     }
     // Chi indossa quei pezzi non è fra i personaggi letti: finché non si trova, l'elenco non è completo.
     inventory.roles_complete &= unknown.is_empty();
     inventory.roles.extend(new);
+    for (id, name, weapon, level) in armed {
+        if inventory.roles.iter().all(|r| r.id != id) {
+            inventory.roles.push(Role { id: id.clone(), name, tracks: Default::default(), weapon: None, filled: None });
+        }
+        for role in inventory.roles.iter_mut().filter(|r| r.id == id) {
+            role.weapon = Some(weapon.clone());
+            role.tracks.extend(level.map(|l| ("weapon".to_owned(), l)));
+        }
+    }
     inventory.gear.extend(free);
     inventory.weapons.extend(weapons);
+    unknown.extend(unarmed);
     unknown
 }
 
@@ -342,25 +378,27 @@ impl Shots<'_> {
         };
         let mut role = Role { id, name, tracks: Default::default(), weapon: None, filled: None };
         let (mut doubts, mut slots) = (Vec::new(), Vec::new());
+        let places = self.screens.gear.as_ref().map_or(0, |g| g.marks.len());
         for photo in photos {
             if photo.view == BARE {
-                slots = vec![Slot::Empty; self.screens.gear.marks.len()];
-            } else if let Some(n) = (0..self.screens.gear.marks.len()).find(|n| slot_view(*n) == photo.view) {
+                slots = vec![Slot::Empty; places];
+            } else if let Some(n) = (0..places).find(|n| slot_view(*n) == photo.view) {
                 slots.push(self.slot(ocr, &open(photo)?, &role.id, n, &mut doubts)?);
             } else {
                 self.levels(ocr, &open(photo)?, &photo.view, &mut role, &mut doubts)?;
             }
         }
-        if slots.len() != self.screens.gear.marks.len() {
-            doubts.push(format!("{} posti fotografati su {}", slots.len(), self.screens.gear.marks.len()));
-            slots.resize(self.screens.gear.marks.len(), Slot::Unread);
+        if slots.len() != places {
+            doubts.push(format!("{} posti fotografati su {places}", slots.len()));
+            slots.resize(places, Slot::Unread);
         }
-        role.filled = Some(slots.iter().filter(|s| **s != Slot::Empty).count());
+        // Senza liste i pezzi indossati li conta l'inventario.
+        role.filled = (places > 0).then(|| slots.iter().filter(|s| **s != Slot::Empty).count());
         Ok(Ok(RoleReport { role, slots, doubts }))
     }
 
     fn slot(&self, ocr: &mut ProcessOcr, image: &RgbImage, role: &str, n: usize, doubts: &mut Vec<String>) -> Result<Slot, String> {
-        let panel = &self.screens.gear.panel;
+        let panel = &self.screens.gear.as_ref().ok_or("nessuna lista dei pezzi in album.json")?.panel;
         let shot = crop(image, panel.bounds());
         let (item, found) = self::panel(ocr, Kind::Gear, panel, (self.profile, self.catalog), format!("{role}/{}", n + 1), &shot)?;
         let place = self.profile.slots.get(n).map_or("?", |s| s.id.as_str());
@@ -385,12 +423,12 @@ impl Shots<'_> {
         let Some(tree) = self.screens.read.trees.iter().find(fits) else { return Ok(()) };
         let all = lines(ocr, &apart(&[tree.zone], [0, 0], image)[0])?;
         for column in &tree.columns {
-            let mut found = levels(&all, tree.zone[0], column, &max);
+            let mut found = levels(&all, tree.zone[0], tree, column, &max);
             if found.is_err() {
                 // Da sola la colonna è più piccola, e l'OCR la vede più grande.
                 let zone = [column.x[0].max(tree.zone[0]), tree.zone[1], column.x[1].min(tree.zone[0] + tree.zone[2]) - column.x[0].max(tree.zone[0]), tree.zone[3]];
                 let alone = lines(ocr, &apart(&[zone], [0, 0], image)[0])?;
-                found = levels(&alone, zone[0], column, &max).or(found);
+                found = levels(&alone, zone[0], tree, column, &max).or(found);
             }
             match found {
                 Ok(found) => role.tracks.extend(found),
@@ -404,10 +442,17 @@ impl Shots<'_> {
     fn levels(&self, ocr: &mut ProcessOcr, image: &RgbImage, tab: &str, role: &mut Role, doubts: &mut Vec<String>) -> Result<(), String> {
         let r = &self.screens.read;
         let tracks: Vec<(&str, &At)> = r.tracks.iter().filter(|t| t.1.tab == tab).map(|t| (t.0.as_str(), t.1)).collect();
-        let armed = r.weapon.tab == tab;
+        let armed = r.weapon.as_ref().filter(|w| w.tab == tab);
         let mut zones: Vec<Zone> = tracks.iter().map(|t| t.1.zone).collect();
-        zones.extend(armed.then_some(r.weapon.zone));
+        zones.extend(armed.map(|w| w.zone));
+        let armed = armed.is_some();
         self.tree(ocr, image, tab, role, doubts)?;
+        for lamps in r.lamps.iter().filter(|l| l.tab == tab) {
+            match lamps.count(image) {
+                Ok(n) => drop(role.tracks.insert(lamps.track.clone(), n)),
+                Err(why) => doubts.push(format!("{tab}: {why}")),
+            }
+        }
         if zones.is_empty() {
             return Ok(());
         }
@@ -435,31 +480,32 @@ fn named_line(name: &str) -> Vec<Line> {
     vec![Line { text: name.to_owned(), rect: [0.0, 0.0, 100.0, 20.0] }]
 }
 
-/// Quanto il gioco può alzare il massimo a schermo: i livelli in più non sono pagati, e il livello vero è quello senza.
-const EXTRA: u32 = 2;
-
 /// I livelli di una colonna. Con una riga di più o di meno non si sa quale sia quale.
-fn levels(lines: &[Line], left: u32, column: &Column, max: &BTreeMap<String, u32>) -> Result<Vec<(String, u32)>, String> {
+fn levels(lines: &[Line], left: u32, tree: &Tree, column: &Column, max: &BTreeMap<String, u32>) -> Result<Vec<(String, u32)>, String> {
     let middle = |l: &&Line| (f64::from(column.x[0])..f64::from(column.x[1])).contains(&(f64::from(left) + l.rect[0] + l.rect[2] / 2.0));
     let tops: Vec<u32> = column.tracks.iter().filter_map(|t| max.get(t).copied()).collect();
-    let mut rows: Vec<(f64, u32, u32)> = lines.iter().filter(middle).filter_map(|l| fraction(&l.text, &tops).map(|(n, of)| (l.rect[1], n, of))).collect();
+    let mut rows: Vec<(f64, u32, u32)> = lines.iter().filter(middle).filter_map(|l| fraction(&l.text, &tops, tree).map(|(n, of)| (l.rect[1], n, of))).collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     if rows.len() != column.tracks.len() {
         let seen: Vec<&str> = lines.iter().filter(middle).map(|l| l.text.as_str()).collect();
         return Err(format!("{}: {} livelli invece di {}, si legge {seen:?}", column.tracks.join(" e "), rows.len(), column.tracks.len()));
     }
     let real = |(track, (_, n, of)): (&String, &(f64, u32, u32))| {
-        let extra = of.checked_sub(*max.get(track)?).filter(|e| *e <= EXTRA)?;
+        let extra = of.checked_sub(*max.get(track)?).filter(|e| *e <= tree.extra)?;
         n.checked_sub(extra).filter(|n| *n > 0).map(|n| (track.clone(), n))
     };
     column.tracks.iter().zip(&rows).map(real).collect::<Option<_>>().ok_or_else(|| format!("{}: massimi diversi da quelli del catalogo", column.tracks.join(" e ")))
 }
 
 /// «8/12» con un massimo possibile per la colonna. L'OCR legge a volte la barra come 1 («616») o aggiunge un punto («8/10.»).
-fn fraction(text: &str, tops: &[u32]) -> Option<(u32, u32)> {
+fn fraction(text: &str, tops: &[u32], tree: &Tree) -> Option<(u32, u32)> {
     let text = text.trim_matches(|c: char| !c.is_ascii_digit());
-    let possible = |of: &u32| tops.iter().any(|t| (*t..=t + EXTRA).contains(of));
+    let possible = |of: &u32| tops.iter().any(|t| (*t..=t + tree.extra).contains(of));
     let split = |at: usize| Some((text.get(..at)?.parse().ok()?, text.get(at + 1..)?.parse().ok()?)).filter(|(n, of): &(u32, u32)| *n > 0 && n <= of && possible(of));
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    if tree.padded {
+        return (digits.len() == 4).then(|| Some((digits[..2].parse().ok()?, digits[2..].parse().ok()?)))?.filter(|(n, of)| *n > 0 && n <= of && possible(of));
+    }
     match text.find('/') {
         Some(at) => split(at),
         None => text.char_indices().filter(|c| matches!(c.1, '1' | 'l' | 'I' | '|')).find_map(|c| split(c.0)),
@@ -517,7 +563,8 @@ mod tests {
         let max: BTreeMap<String, u32> = [("basic", 6), ("talent", 10), ("ultimate", 10)].map(|(k, v)| (k.to_owned(), v)).into();
         let column = |x: [u32; 2], tracks: &[&str]| Column { x, tracks: tracks.iter().map(|t| (*t).to_owned()).collect() };
         let (left, middle) = (column([600, 720], &["basic"]), column([720, 810], &["talent", "ultimate"]));
-        let read = |lines: &[Line], c: &Column| levels(lines, 600, c, &max).map(|l| l.into_iter().map(|l| l.1).collect::<Vec<_>>());
+        let tree = |padded| Tree { tab: "t".into(), zone: [600, 0, 300, 400], columns: vec![], extra: if padded { 4 } else { 2 }, padded };
+        let read = |lines: &[Line], c: &Column| levels(lines, 600, &tree(false), c, &max).map(|l| l.into_iter().map(|l| l.1).collect::<Vec<_>>());
         // La riga 1/1 sotto non è un livello, un'icona letta come testo nemmeno; 8/12 è un 6 con due livelli regalati.
         let rows = [at("8/12", 167.0, 90.0), at("ag", 167.0, 30.0), at("7/10.", 167.0, 180.0), at("1/1", 167.0, 300.0), at("616", 74.0, 150.0)];
         assert_eq!(read(&rows, &middle), Ok(vec![6, 7]));
@@ -526,6 +573,10 @@ mod tests {
         assert!(read(&rows[..2], &middle).is_err(), "manca una riga");
         assert!(read(&[at("2/7", 74.0, 90.0), at("8/12", 74.0, 150.0)], &column([600, 720], &["talent", "basic"])).is_err(), "ordine diverso da quello del catalogo");
         assert!(read(&[at("1/7", 74.0, 90.0)], &left).is_err(), "sotto il livello regalato");
+        // Zenless: due cifre sempre, e la barra che si perde; 14/16 è un 10 con quattro livelli regalati.
+        let max = [("basic".to_owned(), 12)].into();
+        let padded = |text: &str| levels(&[at(text, 74.0, 90.0)], 600, &tree(true), &left, &max).ok().map(|l| l[0].1);
+        assert_eq!(["01/12", "1112", "14 16", "112", "13/12"].map(padded), [Some(1), Some(11), Some(10), None, None]);
     }
 
     fn gear(id: &str, spd: f64, by: Option<&str>) -> Gear {
@@ -557,6 +608,20 @@ mod tests {
         };
         assert_eq!(ids(&[read(0, 5.0)]), ["1/1", "echoes#0"]);
         assert_eq!(ids(&[read(0, 5.0), sheet(1, None)]), ["cost1|b", "1/1", "echoes#0"], "una foto non letta può essere quel pezzo");
+    }
+
+    /// Zenless (31/12): il ritratto di Miyabi su un W-Engine non era riconosciuto, e nessuno lo diceva.
+    #[test]
+    fn a_weapon_worn_by_nobody_known_is_told() {
+        let weapon = |n: usize, worn| {
+            let weapon = ludus_gear::Weapon { id: format!("weapons#{n}"), weapon: "w".into(), name: "W".into(), rarity: Some(4), level: Some(60), rank: Some(1), locked: None, worn };
+            Sheet { page: "weapons".into(), n, item: Some(Item::Weapon(weapon)), doubts: vec![], same: false }
+        };
+        let sheets = [weapon(0, Some(true)), weapon(1, Some(false)), weapon(2, Some(true))];
+        let who = |s: &Sheet| (s.n == 2).then(|| ("8".to_owned(), "Ann".to_owned()));
+        let mut inventory = Inventory::default();
+        assert_eq!(join(&mut inventory, &sheets, who), ["weapons#0"]);
+        assert_eq!(inventory.roles.iter().map(|r| (r.id.as_str(), r.weapon.as_deref())).collect::<Vec<_>>(), [("8", Some("w"))]);
     }
 
     #[test]

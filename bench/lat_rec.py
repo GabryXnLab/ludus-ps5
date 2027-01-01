@@ -3,37 +3,30 @@
 Registra con `ludus rec` (input e frame sullo stesso orologio di ludusd, frame 320×180 a 10 fps) mentre preme
 D-pad destra/sinistra alternati sulla fila dei giochi della home: la posizione finale è quella iniziale. La
 latenza di una pressione è il primo frame registrato dopo di essa che differisce dall'ultimo frame prima
-(> 0,5 % dei punti con |Δ| > 30): risoluzione 100 ms, per eccesso. Solo stdlib.
+(> 0,5 % dei punti con |Δ| > 30): risoluzione 100 ms, per eccesso. Solo stdlib; la lettura della sessione è quella di
+av_skew.py, che va tenuto accanto.
 
   LUDUS_COLLAUDO=1 python3 lat_rec.py [-n 20] [--dir /tmp/lat-rec]
 """
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
 import time
 from pathlib import Path
 
+from av_skew import changed, chiusura, jsonl, leggi_frame
+
 LUDUS = os.path.expanduser("~/.local/bin/ludus")
-W, H = 320, 180
 
 
 def ludus(*args):
     subprocess.run([LUDUS, *args], check=True, stdout=subprocess.DEVNULL)
 
 
-def jsonl(p):
-    return [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
-
-
-def changed(a, b):
-    diff = sum(1 for i in range(0, len(a), 3) if abs(a[i + 1] - b[i + 1]) > 30)
-    return diff * 200 > W * H
-
-
 def analizza(d):
+    chiusura(d)
     frames = jsonl(d / "frames.jsonl")
     presses = []
     prev = 0
@@ -47,8 +40,8 @@ def analizza(d):
         after = [f for f in frames if f["t_ms"] > t]
         if not before or not after:
             continue
-        base = (d / before[-1]["file"]).read_bytes()
-        lat = next((f["t_ms"] - t for f in after[:30] if changed(base, (d / f["file"]).read_bytes())), None)
+        base = leggi_frame(d / before[-1]["file"])
+        lat = next((f["t_ms"] - t for f in after[:30] if changed(base, leggi_frame(d / f["file"]))), None)
         out.append(lat)
     return out
 

@@ -21,6 +21,10 @@ _SRC = Path(__file__).resolve().parent.parent
 _RO_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/nix", "/etc/alternatives", "/run/current-system")
 
 
+# Avvio di bwrap e Python: 0,3-0,4 s a macchina carica, a volte più del `timeout_s` di chi chiama.
+START_TIMEOUT_S = 30.0
+
+
 @dataclass
 class RunResult:
     stdout: str = ""
@@ -43,6 +47,7 @@ class Sandbox:
         self.timeout_s = timeout_s
         self._proc: subprocess.Popen | None = None
         self._buf = b""
+        self._ready = False
         self._errf = None
 
     def _argv(self) -> list[str]:
@@ -82,6 +87,7 @@ class Sandbox:
             return
         self.workdir.mkdir(parents=True, exist_ok=True)
         self._buf = b""
+        self._ready = False
         self._errf = tempfile.TemporaryFile()  # noqa: SIM115 - vive quanto il processo
         self._proc = subprocess.Popen(
             self._argv(),
@@ -128,6 +134,12 @@ class Sandbox:
         self.start()
         assert self._proc and self._proc.stdin
         try:
+            # `timeout_s` conta solo il codice: l'avvio del worker ha una scadenza sua.
+            if not self._ready:
+                if self._readline(time.monotonic() + START_TIMEOUT_S) is None:
+                    self._kill()
+                    return RunResult(error=f"il worker non è partito in {START_TIMEOUT_S} s: codice non eseguito", timed_out=True)
+                self._ready = True
             self._proc.stdin.write((json.dumps({"code": code}) + "\n").encode())
             self._proc.stdin.flush()
             line = self._readline(time.monotonic() + self.timeout_s)

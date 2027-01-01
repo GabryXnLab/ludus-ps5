@@ -73,15 +73,24 @@ fn run(mut rtc: Rtc, socket: UdpSocket, video: Arc<dyn FrameSource>, make_encode
     let mut connected = false;
     let mut h264_failed = false;
     let mut next_frame = Instant::now();
+    let mut send_failed = false;
     let mut buf = vec![0u8; 2000];
     loop {
         let deadline = match rtc.poll_output()? {
             Output::Timeout(t) => t,
             Output::Transmit(t) => {
-                socket.send_to(&t.contents, t.destination)?;
+                // Un candidato del telefono può essere irraggiungibile da qui (altra rete, altra famiglia): è una
+                // coppia ICE che non va, non la fine della sessione. Se la rete cade davvero lo dice ICE.
+                if let Err(e) = socket.send_to(&t.contents, t.destination) {
+                    if !std::mem::replace(&mut send_failed, true) {
+                        eprintln!("ludus-gateway: invio a {} fallito: {e}", t.destination);
+                    }
+                }
                 continue;
             }
             Output::Event(Event::IceConnectionStateChange(IceConnectionState::Disconnected)) => return Ok(()),
+            // Il telefono ha chiuso: senza uscire qui `rtc` resta inerte e il thread (con l'encoder) gira per sempre.
+            Output::Event(Event::Closed) => return Ok(()),
             Output::Event(Event::ChannelOpen(id, _)) => {
                 channel = Some(id);
                 next_frame = Instant::now();
@@ -202,5 +211,40 @@ mod tests {
         let mut buf = vec![0u8; 2000];
         let result = wait_and_handle(&mut rtc, &socket, local, &mut buf, Instant::now() + Duration::from_secs(1));
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// Un'offerta che non si connette mai non lascia il thread vivo: `run` esce perché `str0m` dichiara ICE caduta
+    /// (candidati irraggiungibili) o fallisce il DTLS (nessun candidato). Se un aggiornamento di `str0m` smette di
+    /// farlo serve una scadenza in `run`. Il tempo è simulato: niente attese.
+    #[test]
+    fn a_never_connected_offer_ends_the_session() {
+        // ermetico: orologio solo come origine del tempo simulato
+        let start = Instant::now();
+        for candidate in [Some("203.0.113.1:9"), None] {
+            let mut client = Rtc::new(start);
+            if let Some(addr) = candidate {
+                client.add_local_candidate(Candidate::host(addr.parse().unwrap(), "udp").unwrap());
+            }
+            let mut api = client.sdp_api();
+            api.add_channel("video".into());
+            let (offer, _pending) = api.apply().unwrap();
+            let mut rtc = Rtc::new(start);
+            rtc.add_local_candidate(Candidate::host("127.0.0.1:9".parse().unwrap(), "udp").unwrap());
+            rtc.sdp_api().accept_offer(offer).unwrap();
+            let mut now = start;
+            loop {
+                match rtc.poll_output() {
+                    Err(_) | Ok(Output::Event(Event::IceConnectionStateChange(IceConnectionState::Disconnected))) => break,
+                    Ok(Output::Timeout(t)) => {
+                        now = t.max(now + Duration::from_millis(1));
+                        assert!(now - start < Duration::from_secs(120), "sessione ancora viva (candidato {candidate:?})");
+                        if rtc.handle_input(Input::Timeout(now)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                }
+            }
+        }
     }
 }

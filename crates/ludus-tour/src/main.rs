@@ -6,14 +6,18 @@
 //! `ludus-tour <gioco> --classifica`: il verdetto sui pezzi liberi mai potenziati, senza toccare il gioco.
 //! `ludus-tour <gioco> --etichetta <nome> (<set> <slot> | tutti) [--applica] [--al-massimo N]`: blocco o scarto ai pezzi mai potenziati di
 //! un set; con `tutti` al posto di set e slot, in ogni lista dove l'inventario dice che c'è da cambiare. Senza `--applica` legge e dice cosa farebbe; `N` conta i pezzi, e una pila vale quanti ne contiene.
-//! `ludus-tour <gioco> --riordina <pagina> [--applica] [--al-massimo N]`: le stesse etichette dall'inventario, in un giro solo, sui pezzi già fotografati e letti.
+//! `ludus-tour <gioco> --riordina <pagina> [--togli-dubbi | --solo-tenuti] [--applica] [--al-massimo N]`: le stesse etichette dall'inventario, in un giro solo, sui pezzi già fotografati e letti;
+//! `--togli-dubbi` toglie anche lo scarto a quelli che non è sicuro non servano. I pezzi di `kept.json` restano senza etichetta; `--solo-tenuti` toglie lo scarto a quelli e non tocca altro.
 //! `ludus-tour <gioco> --piani`: i piani automatici del gioco da impostare, e cosa resta a Ludus. Solo un calcolo.
-//! `ludus-tour <gioco> --piani-del-gioco`: i piani già impostati, letti dal gioco.
+//! `ludus-tour <gioco> --compila-piano <set>`: apre l'editor del gioco e segna il piano calcolato, senza salvare. `--salva-piani [set…]`: compila,
+//! attiva e salva quelli non ancora attivi.
+//! `ludus-tour <gioco> --piani-del-gioco`: i set di Echo Management, quanti pezzi se ne hanno e lo scarto automatico, letti dal gioco.
 //! `ludus-tour <gioco> --inventario [pagina…] [--rifai]`: fotografa ogni pezzo dell'inventario; una pagina finita non si rifà.
 //! `ludus-tour <gioco> --leggi-foto [lettori] [--rifai]`: legge quelle foto (le nuove e le dubbie) senza toccare il gioco e scrive `shelf.json`.
 //! `ludus-tour <gioco> --unisci-inventario`: porta `shelf.json` in `inventory.json`.
 //! `ludus-tour <gioco> --personaggi [quanti]`: fotografa le schede di tutti i personaggi (o dei primi, per prova, in `album-prova/`). `--leggi-personaggi [lettori]`: legge quelle foto.
 //! `ludus-tour <gioco> --proposte`: l'equipaggiamento migliore per ogni personaggio coi pezzi salvati. Non tocca il gioco né i file.
+//! `ludus-tour <gioco> --divari`: le secondarie che per una fonte sono fra le prime e per l'altra non contano. Da guardare a ogni catalogo nuovo.
 //! `ludus-tour <gioco> --farm`: dove cercare i pezzi che mancano e con quale squadra. Anche questo è solo un calcolo.
 //! `ludus-tour <gioco> --squadre`: le squadre migliori coi posseduti, una per debolezza, da `teams.json` (`ludus.gear_teams`).
 //! `ludus-tour <gioco> --battaglia <dominio> [quante]`: combatte quel dominio in automatico, entro l'energia di un giorno. Spende energia
@@ -93,11 +97,13 @@ fn main() -> ExitCode {
         );
     }
     if let ["--riordina", page, rest @ ..] = words.as_slice() {
-        let Some((apply, most)) = options(rest).filter(|_| !page.starts_with('-')) else {
-            eprintln!("uso: ludus-tour <gioco> --riordina <pagina> [--applica] [--al-massimo N]");
+        let (undoubt, rest) = rest.strip_prefix(&["--togli-dubbi"]).map_or((false, rest), |rest| (true, rest));
+        let (only, rest) = rest.strip_prefix(&["--solo-tenuti"]).map_or((false, rest), |rest| (true, rest));
+        let Some(limits) = options(rest).filter(|_| !page.starts_with('-')) else {
+            eprintln!("uso: ludus-tour <gioco> --riordina <pagina> [--togli-dubbi | --solo-tenuti] [--applica] [--al-massimo N]");
             return ExitCode::from(2);
         };
-        let end = files.relabel_live(page, apply, most, &mut |v| match &v.tagged {
+        let end = files.relabel_live(page, limits, (undoubt, only), &mut |v| match &v.tagged {
             Some(t) => println!("{}\t{:?}\t{}★ +{}\t{}\t{}\t{}\t{}\t{:?}", v.n + 1, t.label, t.gear.rarity, t.gear.level, t.gear.slot, t.gear.set, t.gear.main, t.gear.name, t.outcome),
             None => println!("{}\tnon riconosciuto", v.n + 1),
         });
@@ -147,13 +153,25 @@ fn main() -> ExitCode {
             format!("{} personaggi in {:.1} s, {} dubbi, sconosciuti {:?}, errore {:?}", r.roles.len(), r.seconds, r.doubts(), r.skipped, r.error)
         })),
         ["--piani-del-gioco"] => Some(files.survey_live().map(|s| {
-            s.sets.iter().for_each(|l| println!("{}\t{:?}\t{:?}", l.set, l.plans, l.kept));
+            s.sets.iter().for_each(|l| println!("{}\tposseduti {:?}\tper slot {:?}", l.set, l.owned, l.by_slot));
             format!("{} set; scarto automatico sotto la rarità massima: {:?}", s.sets.len(), s.junk)
         })),
+        ["--compila-piano", set] => Some(files.fill_live(set).map(|cells| {
+            cells.iter().for_each(|c| println!("{}\t{}\t{:?} → {:?}", c.slot, c.main, c.was, c.now));
+            format!("«{set}»: {} principali; l'editor è aperto e non salvato", cells.len())
+        })),
+        ["--salva-piani", only @ ..] => {
+            let start = std::time::Instant::now();
+            let end = files.fill_all_live(only, &mut |set, cells| {
+                let marks: Vec<String> = cells.iter().map(|c| format!("{} {} {}", c.slot, c.main, ["-", "blocco", "scarto"][usize::from(c.now[1]) + 2 * usize::from(c.now[0])])).collect();
+                println!("{set}\t{}", marks.join("; "));
+            });
+            Some(end.map(|left| format!("fatto in {:.0} s; set che il gioco non elenca: {left:?}", start.elapsed().as_secs_f64())))
+        }
         ["--piani"] => Some(files.plans().map(|(plans, rest)| {
             for p in &plans {
                 let keep: Vec<String> = p.keep.iter().map(|(slot, mains)| format!("{slot}: {}", mains.iter().map(String::as_str).collect::<Vec<_>>().join(" "))).collect();
-                let out: Vec<String> = p.out.iter().map(|(slot, why)| format!("{slot} fuori: {why}")).collect();
+                let out: Vec<String> = p.out.iter().map(|(slot, why)| format!("{slot} fuori: {why}")).chain(p.leave.iter().map(|(slot, mains)| format!("{slot} senza segni: {}", mains.iter().map(String::as_str).collect::<Vec<_>>().join(" ")))).collect();
                 let c = &p.count;
                 println!("{}\t{}\t{}\tgiusti {}, troppo buoni {}, sbagliati {}, a Ludus {}, potenziati a rischio {}", p.set, keep.join("; "), out.join("; "), c.agreed, c.too_kind, c.wrong, c.left, p.grown.len());
             }
@@ -162,6 +180,10 @@ fn main() -> ExitCode {
         ["--proposte"] => Some(files.proposals().map(|all| {
             all.iter().for_each(|line| println!("{line}"));
             format!("{} personaggi", all.len())
+        })),
+        ["--divari"] => Some(files.gaps().map(|all| {
+            all.iter().for_each(|line| println!("{line}"));
+            format!("{} statistiche su cui le due fonti si contraddicono", all.len())
         })),
         ["--farm"] => Some(files.farm().map(|all| {
             all.iter().for_each(|line| println!("{line}"));

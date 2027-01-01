@@ -292,4 +292,10 @@ mod tests {
         let mut e = engine(&[r#"{"id":"t","owner":"agent","scope":"shared","when":{"event":"x"},"do":"O","ttl_s":18446744073709551615,"max_fires":5}"#]);
         assert_eq!(fired(&e.on_event(1000, "x")).len(), 1);
     }
+
+    #[test]
+    fn frame_with_huge_declared_size_does_not_overflow() {
+        let mut e = engine(&[r#"{"id":"c","owner":"system","scope":"ps5","when":{"color":[200,30,30],"roi":[40,660,120,20],"tolerance":25},"do":"O"}"#]);
+        assert!(fired(&e.on_frame(0, u32::MAX, u32::MAX, &[0; 16])).is_empty());
+    }
 }

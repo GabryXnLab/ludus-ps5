@@ -70,11 +70,12 @@ impl Console {
         let Ok(mut cmd) = self.command() else { return ConsoleState::Absent };
         cmd.args(["discover", "-h", &self.cfg.host]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         let Ok(mut child) = cmd.spawn() else { return ConsoleState::Absent };
-        let mut out = child.stdout.take().expect("stdout piped");
+        let out = child.stdout.take().expect("stdout piped");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let mut s = Vec::new();
-            let _ = out.read_to_end(&mut s);
+            // Con un tetto: `discover` stampa poche righe, un comando guasto non deve riempire la memoria.
+            let _ = out.take(1 << 20).read_to_end(&mut s);
             let _ = tx.send(String::from_utf8_lossy(&s).into_owned());
         });
         match rx.recv_timeout(self.cfg.discover_timeout) {

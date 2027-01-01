@@ -1,5 +1,5 @@
 use kosmos::prelude::*;
-use kosmos_shell::Form;
+use ludus_panel::place::Form;
 use ludus_panel::{Command, Daemon};
 use ludus_proto::{ConsoleState, StreamState};
 
@@ -73,7 +73,7 @@ fn header(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .items(Items::Center)
                 .justify(Justify::Between)
                 .child(Frame::new().grow().no_min_w().child(Text::caption(daemon(&shell.panel.daemon)).ink(Ink::Fg3)))
-                .child(Button::new("studio", "Vista grande").ghost().size(ButtonSize::Sm).icon(IconName::Maximize2).on_click(cx.listener(|s, _, _, cx| s.open_studio(cx))))
+                .child(Button::new("studio", "Vista grande").ghost().size(ButtonSize::Sm).icon(IconName::Maximize2).on_click(cx.listener(|s, _, window, cx| s.open_studio(window, cx))))
                 .when_some(reload, |r, command| {
                     r.child(Button::new("read", "Leggi dal gioco").ghost().size(ButtonSize::Sm).on_click(cx.listener(move |s, _, _, cx| s.send(command.clone(), cx))))
                 }),

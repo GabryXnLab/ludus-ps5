@@ -8,6 +8,7 @@ Prezzi e fasce di picco: docs/ricerca/04 §1 (pagina ufficiale riletta il 2026-1
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -97,7 +98,8 @@ def _http(url: str, body: dict, headers: dict, timeout: float) -> dict:
             return json.load(resp)
     except urllib.error.HTTPError as e:
         raise LlmError(f"HTTP {e.code}: {e.read()[:300].decode(errors='replace')}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    # `HTTPException`: corpo troncato (non è un OSError). `ValueError`: JSON tagliato quando manca Content-Length.
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
         raise LlmError(f"rete: {e}") from None
 
 
@@ -155,13 +157,13 @@ class DeepSeek:
         try:
             choice = data["choices"][0]
             u = data.get("usage", {})
-        except (KeyError, IndexError, TypeError):
+            msg = dict(choice["message"])
+        except (KeyError, IndexError, TypeError, ValueError):
             raise LlmError(f"risposta inattesa: {str(data)[:300]}") from None
         hit = u.get("prompt_cache_hit_tokens", 0)
         miss = u.get("prompt_cache_miss_tokens", u.get("prompt_tokens", 0) - hit)
         out = u.get("completion_tokens", 0)
         usage = Usage(hit, miss, out, latency, cost_usd(hit, miss, out, is_peak(self.clock())))
-        msg = dict(choice["message"])
         # Senza thinking reasoning_content non va rimandato; col thinking l'API lo pretende nella cronologia dopo
         # una chiamata di tool (HTTP 400 «must be passed back», 2026-11-03).
         if not self.thinking:

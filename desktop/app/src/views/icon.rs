@@ -1,5 +1,6 @@
 use kosmos::prelude::*;
-use kosmos_shell::{Expanding, Form, IconEvent};
+use kosmos_shell::{Expanding, IconEvent};
+use ludus_panel::place::Form;
 use ludus_panel::state::Alert;
 
 use super::tone;

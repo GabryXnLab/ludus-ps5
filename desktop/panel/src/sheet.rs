@@ -50,6 +50,24 @@ pub struct Choice {
     pub on: bool,
     /// Quanti se ne possiedono; assente = non letto.
     pub owned: Option<usize>,
+    /// Di un set, quanti pezzi ne servono; assente = la guida non lo dice.
+    pub pieces: Option<usize>,
+}
+
+/// I set di un'altra fonte che non concorda con la guida.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OtherSets {
+    pub source: String,
+    /// «4 Polar Metal», nell'ordine della fonte.
+    pub names: Vec<String>,
+    /// Gli id da scegliere per seguirla.
+    pub ids: Vec<String>,
+}
+
+impl OtherSets {
+    pub fn text(&self) -> String {
+        format!("Un'altra fonte vuole {} ({}). Finché non scegli vale la guida, e di questi set non si scarta niente.", self.names.join(" e "), self.source)
+    }
 }
 
 impl Wants {
@@ -153,6 +171,8 @@ pub struct Sheet {
     /// Assente = in questo gioco i pezzi di un posto si equivalgono.
     pub lead: Option<LeadRow>,
     pub sets: Wants,
+    /// Assente = le fonti concordano, o l'utente ha già scelto i set.
+    pub other_sets: Option<OtherSets>,
     /// (posto, nome, principali).
     pub mains: Vec<(String, String, Wants)>,
     pub weights: Vec<WeightRow>,
@@ -295,6 +315,8 @@ impl Panel {
         // Per il valore calcolato, non per quello scelto: una riga non si sposta mentre la si regola.
         weights.sort_by(|a, b| b.was.total_cmp(&a.was));
         let (floors, floors_note) = self.floors(game, &now, was, &origin);
+        let mut sets = options(&now.sets, game.sets().into_keys(), str::to_owned, |s| game.owned_of_set(s));
+        sets.iter_mut().for_each(|c| c.pieces = now.pieces.get(&c.id).copied());
         Some(Sheet {
             name: game.role_name(&role),
             touched: !edits.untouched(),
@@ -302,9 +324,14 @@ impl Panel {
             lead,
             sets: Wants {
                 origin: origin(Field::Sets, was.sets.is_empty(), Origin::Guide),
-                options: options(&now.sets, game.sets().into_keys(), str::to_owned, |s| game.owned_of_set(s)),
+                options: sets,
                 was: edits.touched(&Field::Sets).then(|| was.sets.clone()),
             },
+            other_sets: now.dissent.as_ref().map(|d| OtherSets {
+                source: d.source.clone(),
+                names: d.sets.iter().map(|(set, n)| format!("{n} {set}")).collect(),
+                ids: d.sets.iter().map(|s| s.0.clone()).collect(),
+            }),
             mains: mains.collect(),
             weights,
             weapons: Wants {
@@ -391,7 +418,7 @@ impl Panel {
 /// Prima quelli voluti nel loro ordine, poi gli altri.
 fn options(on: &[String], all: impl Iterator<Item = String>, name: impl Fn(&str) -> String, owned: impl Fn(&str) -> Option<usize>) -> Vec<Choice> {
     let rest = all.filter(|id| !on.contains(id)).map(|id| (id, false)).collect::<Vec<_>>();
-    let make = |(id, on): (String, bool)| Choice { name: name(&id), owned: owned(&id), id, on };
+    let make = |(id, on): (String, bool)| Choice { name: name(&id), owned: owned(&id), pieces: None, id, on };
     on.iter().map(|id| (id.clone(), true)).chain(rest).map(make).collect()
 }
 

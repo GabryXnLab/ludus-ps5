@@ -2,7 +2,7 @@
  "size": [1280, 720],
  "tap_ms": 60,
  "enter": [
-  {"button": "OPT", "expect": "si apre il Terminal", "shows": {"zone": [92, 26, 100, 28], "text": "Terminal"}},
+  {"button": "OPT", "expect": "si apre il Terminal", "needs": {"zone": [54, 666, 60, 28], "text": "Map"}, "shows": {"zone": [92, 26, 100, 28], "text": "Terminal"}},
   {"button": "DN", "expect": "il cursore va su Resonators", "arrow": [574, 324, 24, 28]},
   {"button": "RT", "expect": "il cursore va su Team", "arrow": [732, 327, 36, 36]},
   {"button": "RT", "expect": "il cursore va su Data Bank", "arrow": [892, 327, 36, 36]},
@@ -22,5 +22,22 @@
  "set": {"zone": [656, 88, 560, 30], "text": "Management Plan"},
  "list": [180, 140, 386, 466],
  "kept": {"cost4": [1206, 131, 20, 24], "cost3": [1206, 361, 20, 24]},
- "junk": {"zone": [512, 98, 34, 14], "on": [130, 255], "off": [0, 60]}
+ "junk": {"zone": [512, 98, 34, 14], "on": [130, 255], "off": [0, 60]},
+ "editor": {
+  "open": "T",
+  "title": {"zone": [1064, 32, 116, 30], "text": "Plan on Save"},
+  "set": [647, 88, 480, 30],
+  "notice": {"zone": [424, 128, 178, 30], "text": "automatically discarded"},
+  "rows": [
+   ["cost4", ["crit_rate", "crit_dmg"]], ["cost4", ["atk_pct", "hp_pct"]], ["cost4", ["def_pct", "heal"]],
+   ["cost3", ["glacio", "fusion"]], ["cost3", ["electro", "aero"]], ["cost3", ["spectro", "havoc"]], ["cost3", ["atk_pct", "hp_pct"]], ["cost3", ["def_pct", "energy"]],
+   ["cost1", ["atk_pct", "hp_pct"]], ["cost1", ["def_pct"]]
+  ],
+  "arrows": [[575, 130, 32, 484], [890, 130, 32, 484]],
+  "name": [73, -14, 171, 28],
+  "discard": {"button": "L2", "zone": [246, -10, 22, 14], "on": 40, "off": 12},
+  "lock": {"button": "L3", "zone": [287, -10, 22, 14], "on": 40, "off": 12},
+  "enable": ["R3", {"zone": [965, 36, 30, 14], "on": [130, 255], "off": [0, 60]}],
+  "enabled": "Enabled"
+ }
 }

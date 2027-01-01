@@ -1,7 +1,7 @@
 //! Modalità demo (traccia D, DA.2; formato in handoff/traccia-d/FASE-A.md §Demo): ogni fronte del proprietario
 //! diventa una pseudo-azione `o<N>` che passa dallo stesso `EffectTracker` delle azioni dell'agente; ogni passo
 //! è una riga di `steps.jsonl` con la LAN ricostruita, l'effetto, i keyframe prima/dopo e la sosta.
-//! Puro rispetto al demone: `server.rs` gli passa campioni, frame ed effetti.
+//! Puro rispetto al demone: `server/` gli passa campioni, frame ed effetti.
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};

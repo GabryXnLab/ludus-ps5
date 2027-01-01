@@ -39,7 +39,7 @@ remoto (traccia C). `bench/`, `bridge/`, `fixtures/` nascono in fase 0 (F0.3-F0.
 ## Comandi
 
 ```bash
-scripts/agent/verify.sh            # verifica sul diff; --full: tutte le suite
+scripts/agent/verify.sh            # verifica sul diff, in background; --full: tutte le suite. Esce 3 = NON FINITO, non rosso
 scripts/agent/session-brief.sh     # stato del repo (lo lancia già l'hook SessionStart)
 tachys prova · cargo check --workspace · uv run --directory harness pytest   # proto/ validato da harness/tests/test_proto.py
 scripts/agent/remoto.sh -- <cmd>   # su ludus-pc (x86) nel devShell di flake.nix; 01-08 o ludus-pc giù → in locale
@@ -54,7 +54,7 @@ scripts/agent/app-gradle.sh <task>     # Gradle dell'app Android (app/); app-sto
 | architettura | componenti, contratti (LAN, eventi, regole, artefatti), budget | `docs/ARCHITETTURA.md` (§ della parte toccata) |
 | piano | fasi 0-6, microfasi, cancelli, domande aperte | `docs/ROADMAP.md` (§ della fase) + `handoff/<fase>/` |
 | stato | cosa è fatto, non provato, decisioni del proprietario | `docs/STATUS.md` |
-| Windows | cosa compila, cosa resta solo Linux (mai provato su Windows vero, 23/12: `ludusd` è solo Linux; CLI offline e gateway compilano) | `docs/WINDOWS.md` |
+| Windows | cosa è provato, cosa resta solo Linux (23/12: test del workspace verdi su `windows-latest`; `ludusd` è solo Linux; CLI offline e gateway girano) | `docs/WINDOWS.md` |
 | misure | numeri reali su `ludus-pc` (sostituiscono le *[stima]*) | `docs/MISURE.md` (nasce in F0.3) |
 | personaggi ed equipaggiamento | punteggi, potenziamenti, materiali, etichette per qualsiasi gioco (`crates/ludus-gear`, `games/<gioco>/`), finestra in `desktop/` | `handoff/equipaggiamento/README.md` |
 | ricerca | fonti e ragioni delle scelte: R1 agenti che giocano, R2 percezione, R3 controllo/PS5, R4 harness/contesto, R5 micromodelli/dataset, R6 analisi di Hyper-Agent, R7 Honkai: Star Rail (build dei personaggi), R8 memoria dell'agente (cammini, schermate) | `docs/ricerca/0N-*.md` |
@@ -66,7 +66,7 @@ Documenti grandi (~30 KB l'uno, pesano sul contesto a ogni turno): `docs/ROADMAP
 
 ## Strumenti per gli agenti
 
-Workflow degli agenti: ricetta `ottimizza-claude` rev. 2026-11-26.1 (`~/.claude/skills/ottimizza-claude/RICETTA.md`;
+Workflow degli agenti: ricetta `ottimizza-claude` rev. 2026-12-22.1 (`~/.claude/skills/ottimizza-claude/RICETTA.md`;
 applicazione a Ludus in `docs/WORKFLOW-AGENTI.md`).
 
 | Cosa | Dove |

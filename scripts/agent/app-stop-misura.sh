@@ -59,7 +59,7 @@ oh true 2>/dev/null || { log "ludus-pc non risponde"; exit 3; }
 "$APPTOOL" emu >&2 || { log "emulatore non partito"; exit 3; }
 if [ "${LUDUS_SALTA_BUILD:-0}" != 1 ]; then
   log "compilo ludus-gateway su ludus-pc"
-  LUDUS_REMOTO_MIN_GB=2 timeout 1700 scripts/agent/remoto.sh -- cargo build --release -q -p ludus-gateway >&2 \
+  LUDUS_REMOTO_SOLO=1 timeout 1700 scripts/agent/remoto.sh -- cargo build --release -q -p ludus-gateway >&2 \
     || { log "build del gateway fallita"; exit 3; }
 fi
 GW='$HOME/.cache/ludus-remoto/target/release/ludus-gateway'

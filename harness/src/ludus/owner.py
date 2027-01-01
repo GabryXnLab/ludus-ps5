@@ -3,6 +3,7 @@ telefono risponde sul WebSocket (`owner_answer`) o scade il timeout."""
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import urllib.parse
@@ -39,7 +40,7 @@ def gateway_owner(base: str | None = None, token: str | None = None, timeout_s: 
         try:
             with urllib.request.urlopen(req, timeout=timeout_s + 10) as r:
                 answer = json.load(r).get("answer")
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             return None
         return format_answer(answer) if answer else None
 

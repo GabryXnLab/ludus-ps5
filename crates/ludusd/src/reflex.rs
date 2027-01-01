@@ -1,10 +1,11 @@
 //! Riflessi in ludusd (traccia D, DB.6; ARCHITETTURA §6): le regole di `assist on --rules …` si caricano una volta
 //! dal workspace, poi ogni blocco PCM passa dal motore (`ludus_reflex::Engine`) e uno scatto diventa un passo che
-//! `server.rs` manda al guardrail e al mixer. Qui niente I/O dopo il carico: il ciclo veloce non legge file.
+//! `server/assist.rs` manda al guardrail e al mixer. Qui niente I/O dopo il carico: il ciclo veloce non legge file.
 
 use std::path::{Path, PathBuf};
 
 use ludus_proto::command::ReflexInfo;
+use ludus_proto::event::SafetyReason;
 use ludus_proto::lan::Action;
 use ludus_proto::EventKind;
 use ludus_reflex::{Do, Engine, Outcome};
@@ -66,6 +67,21 @@ pub fn step(o: Outcome, shadow: bool, elapsed_ms: f64) -> Step {
     }
 }
 
+/// L'evento come lo confronta una condizione `event` (`tipo[:dettaglio]`). `None` per ciò che nasce da una pressione
+/// (`action.*`, `reflex.fired`, i rifiuti del guardrail): rientrando nel motore una regola si riarmerebbe da sé.
+pub fn event_key(kind: &EventKind) -> Option<String> {
+    if let EventKind::Safety { reason: SafetyReason::ForbiddenInput | SafetyReason::RateLimit, .. } = kind {
+        return None;
+    }
+    let v = serde_json::to_value(kind).ok()?;
+    let tag = v["type"].as_str()?;
+    if tag.starts_with("action.") || tag == "reflex.fired" {
+        return None;
+    }
+    let detail = ["reason", "state", "screen", "rule", "label"].iter().find_map(|k| v[*k].as_str());
+    Some(detail.map_or_else(|| tag.to_string(), |d| format!("{tag}:{d}")))
+}
+
 pub fn fired(rule: String, count: u32, lat_ms: f64, shadow: bool) -> EventKind {
     EventKind::ReflexFired { rule, count: Some(count), lat_ms: Some(lat_ms), shadow }
 }
@@ -91,5 +107,21 @@ pub fn control(armed: Option<&mut Armed>, enable: Option<(&str, bool)>) -> Resul
             true => Ok(None),
             false => Err(format!("regola «{id}» non caricata")),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ludus_proto::event::StreamState;
+
+    #[test]
+    fn event_keys_carry_the_detail_and_skip_what_the_reflexes_cause() {
+        let key = |k: EventKind| event_key(&k);
+        assert_eq!(key(EventKind::Stream { state: StreamState::Up }).as_deref(), Some("stream:up"));
+        assert_eq!(key(EventKind::Notif { text: "x".into() }).as_deref(), Some("notif"));
+        assert_eq!(key(EventKind::Safety { reason: SafetyReason::Stop, detail: None }).as_deref(), Some("safety:stop"));
+        assert_eq!(key(EventKind::Safety { reason: SafetyReason::ForbiddenInput, detail: None }), None);
+        assert_eq!(key(fired("r".into(), 1, 0.0, true)), None);
     }
 }

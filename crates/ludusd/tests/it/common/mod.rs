@@ -97,3 +97,11 @@ pub fn frame_session(name: &str, secs: usize, red: &[(u64, u64)]) -> PathBuf {
     rec.finish().unwrap();
     dir
 }
+
+/// Dopo aver riscritto a mano i jsonl di una sessione chiusa: aggiorna `end.json` alle righe vere, così il test
+/// prova il tempo ostile e non il controllo di completezza (quello ha i suoi test in `ludus-rec`).
+pub fn redeclare_lines(dir: &std::path::Path) {
+    let n = |f: &str| std::fs::read_to_string(dir.join(f)).map(|t| t.lines().count()).unwrap_or(0);
+    let end = serde_json::json!({"inputs": n("inputs.jsonl"), "owner": n("owner.jsonl"), "events": n("events.jsonl"), "frames": n("frames.jsonl"), "audio": n("audio.jsonl")});
+    std::fs::write(dir.join("end.json"), end.to_string()).unwrap();
+}

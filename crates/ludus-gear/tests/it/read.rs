@@ -228,3 +228,14 @@ fn a_truncating_game_reads_real_pieces_without_doubts() {
     assert_eq!(hands(&["DEF 19", "ATK 3.7%", "CRIT Rate 11.9%", "Break Effect 17.4%"]), [Doubt::NotARoll { stat: "atk_pct".into(), value: 3.7 }]);
     assert_eq!(hands(&["DEF 19", "ATK 3.4%", "CRIT Rate 11.9%"]), [Doubt::SubCount { read: 3, expected: 4 }]);
 }
+
+/// Zenless (31/12): «Starlight Engine Replica» va a capo, e la prima riga è un'altra arma.
+#[test]
+fn a_name_on_two_lines_wins_over_the_shorter_one_it_begins_with() {
+    let mut c = catalog();
+    c.roles = [("one", "Starlight Engine"), ("two", "Starlight Engine Replica")].map(|(id, name)| CatalogRole { id: id.into(), name: name.into(), tracks: BTreeMap::new() }).into();
+    let id = |texts: &[&str]| role(&c, &column(texts), &[]).id;
+    assert_eq!(id(&["Starlight Engine", "Replica"]).as_deref(), Some("two"));
+    assert_eq!(id(&["Starlight Engine"]).as_deref(), Some("one"));
+    assert_eq!(id(&["Starlight Engine", "Lv. 50/50"]).as_deref(), Some("one"));
+}

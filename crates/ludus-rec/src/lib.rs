@@ -5,13 +5,16 @@
 //! (il DualSense del proprietario, stesso formato) ed `events.jsonl` (eventi del demone, JSON
 //! libero in `event`; le sessioni di versione 1 non li hanno), `frames/` (raw RGB
 //! ridotti, indice `frames.jsonl`), `audio.wav` (PCM s16) con indice `audio.jsonl`.
+//! `finish` scrive per ultimo `end.json`, il marcatore di chiusura con il numero di righe di ogni
+//! jsonl: `meta.json` lo annuncia con `declares_end`, e senza quel campo (sessioni precedenti) non si
+//! controlla. Il lettore non segue collegamenti che portano fuori dalla cartella della sessione.
 //! I frame sono raw e non PNG: il ridimensionamento sta a monte e il raw si legge senza decoder.
 
 use ludus_pad::PadState;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
@@ -30,6 +33,7 @@ const VERSION: u32 = 2;
 #[derive(Serialize)]
 struct MetaOut<'a> {
     version: u32,
+    declares_end: bool,
     #[serde(flatten)]
     cfg: &'a Config,
 }
@@ -38,8 +42,20 @@ struct MetaOut<'a> {
 struct MetaIn {
     #[serde(default = "v1")]
     version: u32,
+    #[serde(default)]
+    declares_end: bool,
     #[serde(flatten)]
     cfg: Config,
+}
+
+/// `end.json`: righe scritte in ogni jsonl alla chiusura.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Lines {
+    inputs: u64,
+    owner: u64,
+    events: u64,
+    frames: u64,
+    audio: u64,
 }
 
 fn v1() -> u32 {
@@ -95,6 +111,15 @@ fn bad(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
 
+/// `File::create` e `fs::write` seguono i collegamenti: in una cartella riusata sovrascriverebbero file altrui.
+fn not_a_link(p: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(p) {
+        Ok(m) if m.file_type().is_symlink() => Err(bad(format!("{}: collegamento simbolico nella sessione", p.display()))),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 pub struct Recorder {
     dir: PathBuf,
     cfg: Config,
@@ -110,6 +135,7 @@ pub struct Recorder {
     last_frame_t: Option<u64>,
     n_frames: u64,
     audio_samples: u64,
+    lines: Lines,
     max_bytes: Option<u64>,
 }
 
@@ -118,8 +144,16 @@ impl Recorder {
         if cfg.fps == 0 || cfg.channels == 0 || cfg.sample_rate == 0 {
             return Err(bad("fps, channels e sample_rate devono essere > 0"));
         }
+        for name in ["meta.json", "inputs.jsonl", "owner.jsonl", "events.jsonl", "frames", "frames.jsonl", "audio.wav", "audio.jsonl", "end.json"] {
+            not_a_link(&dir.join(name))?;
+        }
         fs::create_dir_all(dir.join("frames"))?;
-        fs::write(dir.join("meta.json"), serde_json::to_vec_pretty(&MetaOut { version: VERSION, cfg: &cfg }).map_err(io::Error::other)?)?;
+        // Il marcatore di una registrazione precedente nella stessa cartella non deve valere per questa.
+        match fs::remove_file(dir.join("end.json")) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        fs::write(dir.join("meta.json"), serde_json::to_vec_pretty(&MetaOut { version: VERSION, declares_end: true, cfg: &cfg }).map_err(io::Error::other)?)?;
         let mut audio = BufWriter::new(File::create(dir.join("audio.wav"))?);
         audio.write_all(&wav_header(&cfg, 0))?;
         Ok(Self {
@@ -137,6 +171,7 @@ impl Recorder {
             last_frame_t: None,
             n_frames: 0,
             audio_samples: 0,
+            lines: Lines::default(),
             max_bytes: None,
         })
     }
@@ -168,6 +203,7 @@ impl Recorder {
             }
         }
         line(&mut self.inputs, &InputRec::new(t_ms, s))?;
+        self.lines.inputs += 1;
         self.last_input = Some((t_ms, *s));
         Ok(())
     }
@@ -183,6 +219,7 @@ impl Recorder {
             }
         }
         line(&mut self.owner, &InputRec::new(t_ms, s))?;
+        self.lines.owner += 1;
         self.last_owner = Some((t_ms, *s));
         Ok(())
     }
@@ -194,6 +231,7 @@ impl Recorder {
             return Err(bad("evento con tempo decrescente"));
         }
         line(&mut self.events, &EventRec { t_ms, event: ev.clone() })?;
+        self.lines.events += 1;
         self.last_event_t = Some(t_ms);
         Ok(())
     }
@@ -213,8 +251,10 @@ impl Recorder {
         }
         self.check_room(rgb.len() as u64)?;
         let file = format!("frames/{:06}.rgb", self.n_frames);
+        not_a_link(&self.dir.join(&file))?;
         fs::write(self.dir.join(&file), rgb)?;
         line(&mut self.frames, &FrameRec { t_ms, file })?;
+        self.lines.frames += 1;
         self.n_frames += 1;
         self.last_frame_t = Some(t_ms);
         Ok(true)
@@ -226,6 +266,7 @@ impl Recorder {
             self.audio.write_all(&s.to_le_bytes())?;
         }
         line(&mut self.audio_idx, &AudioRec { t_ms, offset: self.audio_samples, len: pcm.len() as u64 })?;
+        self.lines.audio += 1;
         self.audio_samples += pcm.len() as u64;
         Ok(())
     }
@@ -240,7 +281,11 @@ impl Recorder {
         let f = self.audio.get_mut();
         f.seek(SeekFrom::Start(0))?;
         f.write_all(&wav_header(&self.cfg, self.audio_samples * 2))?;
-        f.sync_all()
+        f.sync_all()?;
+        // Per ultimo: c'è solo se tutto il resto è arrivato su disco.
+        let mut end = File::create(self.dir.join("end.json"))?;
+        line(&mut end, &self.lines)?;
+        end.sync_all()
     }
 }
 
@@ -324,7 +369,7 @@ fn wav_header(cfg: &Config, data_bytes: u64) -> [u8; 44] {
     h[20..22].copy_from_slice(&1u16.to_le_bytes());
     h[22..24].copy_from_slice(&cfg.channels.to_le_bytes());
     h[24..28].copy_from_slice(&cfg.sample_rate.to_le_bytes());
-    h[28..32].copy_from_slice(&(cfg.sample_rate * block).to_le_bytes());
+    h[28..32].copy_from_slice(&cfg.sample_rate.saturating_mul(block).to_le_bytes());
     h[32..34].copy_from_slice(&(block as u16).to_le_bytes());
     h[34..36].copy_from_slice(&16u16.to_le_bytes());
     h[36..40].copy_from_slice(b"data");
@@ -375,50 +420,105 @@ pub struct Replay {
     pcm: Vec<i16>,
 }
 
-fn read_jsonl<T: for<'de> Deserialize<'de>>(p: &Path) -> io::Result<Vec<T>> {
+/// Il percorso vero di `rel` nella sessione `root` (già canonica). Un collegamento o un `..` che porta fuori,
+/// o un bersaglio che non è un file regolare (una pipe bloccherebbe la lettura), è un errore.
+fn inside(root: &Path, rel: &str) -> io::Result<PathBuf> {
+    let p = fs::canonicalize(root.join(rel))?;
+    if !p.starts_with(root) || !fs::metadata(&p)?.is_file() {
+        return Err(bad(format!("{rel}: non è un file della sessione")));
+    }
+    Ok(p)
+}
+
+/// I tempi dei pad (`inputs`, `owner`) devono essere non decrescenti, come li scrive `Recorder`: `state_at` ci fa una
+/// ricerca binaria. Frame, eventi e audio no: `events()` li ordina per tempo e nessuno li cerca per bisezione, quindi
+/// un tempo fuori posto lì non rompe nulla e non è un motivo per rifiutare la sessione.
+fn ordered<T>(name: &str, v: Vec<T>, t: impl Fn(&T) -> u64) -> io::Result<Vec<T>> {
+    if !v.is_sorted_by_key(t) {
+        return Err(bad(format!("{name}: tempi decrescenti")));
+    }
+    Ok(v)
+}
+
+fn read_jsonl<T: for<'de> Deserialize<'de>>(root: &Path, name: &str) -> io::Result<Vec<T>> {
     let mut out = Vec::new();
-    for l in BufReader::new(File::open(p)?).lines() {
+    for l in BufReader::new(File::open(inside(root, name)?)?).lines() {
         let l = l?;
         if !l.trim().is_empty() {
-            out.push(serde_json::from_str(&l).map_err(|e| bad(format!("{}: {e}", p.display())))?);
+            out.push(serde_json::from_str(&l).map_err(|e| bad(format!("{name}: {e}")))?);
         }
     }
     Ok(out)
 }
 
 /// Come `read_jsonl`, ma un file assente è vuoto (sessioni di versione 1); ogni altro errore resta.
-fn read_jsonl_opt<T: for<'de> Deserialize<'de>>(p: &Path) -> io::Result<Vec<T>> {
-    match fs::metadata(p) {
+/// Un collegamento pendente non è un file assente.
+fn read_jsonl_opt<T: for<'de> Deserialize<'de>>(root: &Path, name: &str) -> io::Result<Vec<T>> {
+    match fs::symlink_metadata(root.join(name)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        _ => read_jsonl(p),
+        _ => read_jsonl(root, name),
     }
 }
 
 impl Replay {
     pub fn open(dir: &Path) -> io::Result<Self> {
-        let MetaIn { version, cfg: meta } = serde_json::from_slice(&fs::read(dir.join("meta.json"))?)
+        let root = fs::canonicalize(dir)?;
+        let MetaIn { version, declares_end, cfg: meta } = serde_json::from_slice(&fs::read(inside(&root, "meta.json")?)?)
             .map_err(|e| bad(format!("meta.json: {e}")))?;
+        if meta.fps == 0 || meta.channels == 0 || meta.sample_rate == 0 {
+            return Err(bad("meta.json: fps, channels e sample_rate devono essere > 0"));
+        }
         let mut wav = Vec::new();
-        File::open(dir.join("audio.wav"))?.read_to_end(&mut wav)?;
-        if wav.len() < 44 || &wav[0..4] != b"RIFF" {
+        File::open(inside(&root, "audio.wav")?)?.read_to_end(&mut wav)?;
+        if wav.len() < 44 {
             return Err(bad("audio.wav non valido"));
         }
         let declared = u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize;
         let data = &wav[44..];
-        if declared != data.len() {
+        if declared != data.len() || data.len() % 2 != 0 {
             return Err(bad("audio.wav troncato: sessione non chiusa con finish()"));
         }
-        let pcm = data.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+        // Tutto il resto dell'header (formato, canali, frequenza) deve essere quello che `finish` scrive per `meta`.
+        if wav[..44] != wav_header(&meta, declared as u64) {
+            return Err(bad("audio.wav: header non valido o diverso da meta.json"));
+        }
+        let pcm: Vec<i16> = data.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+        let inputs = read_jsonl(&root, "inputs.jsonl")?;
+        let owner = read_jsonl_opt(&root, "owner.jsonl")?;
+        let daemon = read_jsonl_opt(&root, "events.jsonl")?;
+        let frames: Vec<FrameRec> = read_jsonl(&root, "frames.jsonl")?;
+        let audio_idx = read_jsonl(&root, "audio.jsonl")?;
+        // Un percorso assoluto o con `..` farebbe leggere come frame un file qualsiasi fuori dalla sessione.
+        if let Some(f) = frames.iter().find(|f| !Path::new(&f.file).components().all(|c| matches!(c, Component::Normal(_)))) {
+            return Err(bad(format!("frames.jsonl: «{}» esce dalla sessione", f.file)));
+        }
+        if declares_end {
+            let end = inside(&root, "end.json").and_then(fs::read).map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => bad("end.json assente: sessione non chiusa con finish()"),
+                _ => e,
+            })?;
+            let want: Lines = serde_json::from_slice(&end).map_err(|e| bad(format!("end.json: {e}")))?;
+            let got = Lines {
+                inputs: inputs.len() as u64,
+                owner: owner.len() as u64,
+                events: daemon.len() as u64,
+                frames: frames.len() as u64,
+                audio: audio_idx.len() as u64,
+            };
+            if got != want {
+                return Err(bad(format!("sessione incompleta o modificata: righe {got:?}, dichiarate {want:?}")));
+            }
+        }
         Ok(Self {
             version,
-            inputs: read_jsonl(&dir.join("inputs.jsonl"))?,
-            owner: read_jsonl_opt(&dir.join("owner.jsonl"))?,
-            daemon: read_jsonl_opt(&dir.join("events.jsonl"))?,
-            frames: read_jsonl(&dir.join("frames.jsonl"))?,
-            audio_idx: read_jsonl(&dir.join("audio.jsonl"))?,
+            inputs: ordered("inputs.jsonl", inputs, |r: &InputRec| r.t_ms)?,
+            owner: ordered("owner.jsonl", owner, |r: &InputRec| r.t_ms)?,
+            daemon,
+            frames,
+            audio_idx,
             pcm,
             meta,
-            dir: dir.to_path_buf(),
+            dir: root,
         })
     }
 
@@ -437,7 +537,7 @@ impl Replay {
     /// Indice del campione audio (per canale) corrispondente a `t_ms`, rispetto al primo blocco.
     pub fn audio_sample_at(&self, t_ms: u64) -> Option<u64> {
         let t0 = self.audio_idx.first()?.t_ms;
-        Some(t_ms.saturating_sub(t0) * self.meta.sample_rate as u64 / 1000)
+        Some(t_ms.saturating_sub(t0).saturating_mul(self.meta.sample_rate as u64) / 1000)
     }
 
     /// Istante (ms della sessione) del primo campione audio; `None` senza audio.
@@ -448,8 +548,8 @@ impl Replay {
     /// I campioni audio (tutti i canali interleaved) da `offset` per `len` frame audio.
     pub fn audio_slice(&self, sample: u64, len: u64) -> &[i16] {
         let c = self.meta.channels as u64;
-        let a = ((sample * c) as usize).min(self.pcm.len());
-        let b = (((sample + len) * c) as usize).min(self.pcm.len());
+        let at = |frame: u64| usize::try_from(frame.saturating_mul(c)).map_or(self.pcm.len(), |i| i.min(self.pcm.len()));
+        let (a, b) = (at(sample), at(sample.saturating_add(len)));
         &self.pcm[a..b]
     }
 
@@ -471,12 +571,21 @@ impl Replay {
             2 => Event::Daemon { t_ms: self.daemon[i].t_ms, event: self.daemon[i].event.clone() },
             3 => {
                 let f = &self.frames[i];
-                let rgb = fs::read(self.dir.join(&f.file))?;
+                let rgb = fs::read(inside(&self.dir, &f.file)?)?;
+                // Chi legge il frame lo indicizza con `width` e `height`: un file di altra misura è un errore qui.
+                let want = (self.meta.width as u64 * self.meta.height as u64).checked_mul(3);
+                if want != Some(rgb.len() as u64) {
+                    return Err(bad(format!("{}: {} byte, non un frame {}x{} RGB", f.file, rgb.len(), self.meta.width, self.meta.height)));
+                }
                 Event::Frame { t_ms: f.t_ms, width: self.meta.width, height: self.meta.height, rgb }
             }
             _ => {
                 let a = &self.audio_idx[i];
-                let samples = self.pcm[a.offset as usize..(a.offset + a.len) as usize].to_vec();
+                let samples = a.offset.checked_add(a.len).and_then(|end| self.pcm.get(a.offset.try_into().ok()?..end.try_into().ok()?));
+                let samples = samples.ok_or_else(|| {
+                    bad(format!("audio.jsonl: blocco {i} (offset {}, len {}) oltre i {} campioni di audio.wav", a.offset, a.len, self.pcm.len()))
+                })?;
+                let samples = samples.to_vec();
                 Event::Audio { t_ms: a.t_ms, offset: a.offset, samples }
             }
         };
@@ -720,6 +829,21 @@ mod tests {
     }
 
     #[test]
+    fn indice_audio_oltre_il_wav_e_un_errore() {
+        let dir = tmp().with_extension("indice");
+        let mut r = Recorder::start(&dir, cfg2()).unwrap();
+        r.push_audio(0, &[1, 2, 3]).unwrap();
+        r.finish().unwrap();
+        for (offset, len) in [(0, 4), (4, 0), (u64::MAX, 1)] {
+            fs::write(dir.join("audio.jsonl"), format!("{{\"t_ms\":0,\"offset\":{offset},\"len\":{len}}}\n")).unwrap();
+            let rp = Replay::open(&dir).unwrap();
+            let e = rp.events().next().unwrap().unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn sessione_non_chiusa_e_rifiutata() {
         let dir = tmp().with_extension("aperta");
         let cfg = Config { clock: "x".into(), start_ms: 0, width: 2, height: 2, fps: 10, sample_rate: RATE, channels: 1 };
@@ -727,6 +851,271 @@ mod tests {
         r.push_audio(0, &[1, 2, 3]).unwrap();
         drop(r);
         assert!(Replay::open(&dir).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Una sessione chiusa bene, poi guastata da `rompi`.
+    fn guasta(tag: &str, rompi: impl FnOnce(&Path)) -> (PathBuf, io::Result<Replay>) {
+        let dir = tmp().with_extension(tag);
+        let _ = fs::remove_dir_all(&dir);
+        let mut r = Recorder::start(&dir, cfg2()).unwrap();
+        r.push_input(0, &pad(1)).unwrap();
+        r.push_frame(0, 2, 2, &[0; 12]).unwrap();
+        r.push_audio(0, &[1, 2, 3, 4]).unwrap();
+        r.finish().unwrap();
+        rompi(&dir);
+        let rp = Replay::open(&dir);
+        (dir, rp)
+    }
+
+    fn errore_di_dati(tag: &str, rompi: impl FnOnce(&Path)) {
+        let (dir, rp) = guasta(tag, rompi);
+        assert_eq!(rp.err().map(|e| e.kind()), Some(io::ErrorKind::InvalidData), "{tag}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn jsonl_troncato_e_un_errore() {
+        for name in ["inputs.jsonl", "owner.jsonl", "events.jsonl", "frames.jsonl", "audio.jsonl"] {
+            errore_di_dati(name, |d| fs::write(d.join(name), b"{\"t_ms\":0,\"off").unwrap());
+        }
+    }
+
+    #[test]
+    fn header_wav_falso_e_un_errore() {
+        // RIFF, WAVE, formato, canali, frequenza, bit, "data", lunghezza
+        for at in [0, 8, 20, 22, 24, 34, 36, 40] {
+            errore_di_dati(&format!("wav{at}"), |d| {
+                let mut b = fs::read(d.join("audio.wav")).unwrap();
+                b[at] ^= 0xff;
+                fs::write(d.join("audio.wav"), b).unwrap();
+            });
+        }
+        errore_di_dati("wavcorto", |d| fs::write(d.join("audio.wav"), b"RIFF").unwrap());
+    }
+
+    #[test]
+    fn meta_senza_canali_o_frequenza_e_un_errore() {
+        // l'ultimo: una frequenza che fa traboccare il calcolo dei byte al secondo
+        for caso in 0..4 {
+            errore_di_dati(&format!("meta{caso}"), |d| {
+                let mut c = cfg2();
+                match caso {
+                    0 => c.channels = 0,
+                    1 => c.sample_rate = 0,
+                    2 => c.fps = 0,
+                    _ => c.sample_rate = u32::MAX,
+                }
+                fs::write(d.join("meta.json"), serde_json::to_vec(&c).unwrap()).unwrap();
+            });
+        }
+    }
+
+    #[test]
+    fn frame_di_altra_misura_e_un_errore() {
+        let corto: fn(&Path) = |d| fs::write(d.join("frames/000000.rgb"), [0u8; 11]).unwrap();
+        let meta_enorme: fn(&Path) = |d| {
+            let c = Config { width: u32::MAX, height: u32::MAX, ..cfg2() };
+            fs::write(d.join("meta.json"), serde_json::to_vec(&c).unwrap()).unwrap();
+        };
+        for (tag, rompi) in [("framecorto", corto), ("metaenorme", meta_enorme)] {
+            let (dir, rp) = guasta(tag, rompi);
+            let err = rp.unwrap().events().find_map(Result::err).map(|e| e.kind());
+            assert_eq!(err, Some(io::ErrorKind::InvalidData), "{tag}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn frame_fuori_dalla_sessione_e_un_errore() {
+        // Un file della misura giusta fuori dalla sessione: senza controllo si leggeva come un frame.
+        let fuori = tmp().with_extension("fuori.rgb");
+        fs::write(&fuori, [7u8; 12]).unwrap();
+        let assoluto = fuori.to_str().unwrap().to_owned();
+        let relativo = format!("../{}", fuori.file_name().unwrap().to_str().unwrap());
+        for (tag, file) in [("assoluto", assoluto), ("punti", relativo), ("punti_dentro", "frames/../frames/000000.rgb".into())] {
+            errore_di_dati(tag, |d| fs::write(d.join("frames.jsonl"), format!("{}\n", serde_json::json!({"t_ms": 0, "file": file}))).unwrap());
+        }
+        let _ = fs::remove_file(&fuori);
+    }
+
+    #[test]
+    fn tempi_e_posizioni_enormi_non_vanno_in_panico() {
+        let (dir, rp) = guasta("enormi", |_| {});
+        let rp = rp.unwrap();
+        assert!(rp.audio_sample_at(u64::MAX).is_some());
+        assert!(rp.audio_slice(u64::MAX, u64::MAX).is_empty());
+        assert_eq!(rp.audio_slice(1, u64::MAX), [2, 3, 4]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn jsonl_accorciato_a_fine_riga_e_un_errore() {
+        for name in ["inputs.jsonl", "owner.jsonl", "events.jsonl", "frames.jsonl", "audio.jsonl"] {
+            let dir = tmp().with_extension(format!("righe-{name}"));
+            let _ = fs::remove_dir_all(&dir);
+            let mut r = Recorder::start(&dir, cfg2()).unwrap();
+            for t in [0, 100] {
+                r.push_input(t, &pad(t as u16)).unwrap();
+                r.push_owner(t, &pad(t as u16)).unwrap();
+                r.push_event(t, &serde_json::json!({})).unwrap();
+                r.push_frame(t, 2, 2, &[0; 12]).unwrap();
+                r.push_audio(t, &[1, 2]).unwrap();
+            }
+            r.finish().unwrap();
+            assert!(Replay::open(&dir).is_ok());
+            let text = fs::read_to_string(dir.join(name)).unwrap();
+            fs::write(dir.join(name), format!("{}\n", text.lines().next().unwrap())).unwrap();
+            assert_eq!(Replay::open(&dir).err().map(|e| e.kind()), Some(io::ErrorKind::InvalidData), "{name}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn senza_marcatore_di_chiusura_e_un_errore_ma_le_sessioni_vecchie_si_aprono() {
+        for (tag, rompi) in [("senzaend", None), ("endtronco", Some(b"{\"inputs\":1".as_slice()))] {
+            errore_di_dati(tag, |d| match rompi {
+                None => fs::remove_file(d.join("end.json")).unwrap(),
+                Some(b) => fs::write(d.join("end.json"), b).unwrap(),
+            });
+        }
+        let (dir, rp) = guasta("vecchia", |d| {
+            fs::remove_file(d.join("end.json")).unwrap();
+            fs::write(d.join("meta.json"), serde_json::to_vec(&cfg2()).unwrap()).unwrap();
+        });
+        assert_eq!(rp.unwrap().events().count(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn una_nuova_registrazione_toglie_il_marcatore_della_precedente() {
+        let (dir, rp) = guasta("riuso", |_| {});
+        rp.unwrap();
+        drop(Recorder::start(&dir, cfg2()).unwrap());
+        assert!(!dir.join("end.json").exists());
+        assert!(Replay::open(&dir).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Sposta `name` fuori dalla sessione e lascia al suo posto un collegamento.
+    #[cfg(unix)]
+    fn porta_fuori(dir: &Path, name: &str) -> PathBuf {
+        let fuori = dir.with_extension("fuori");
+        let _ = fs::remove_dir_all(&fuori);
+        let _ = fs::remove_file(&fuori);
+        fs::rename(dir.join(name), &fuori).unwrap();
+        std::os::unix::fs::symlink(&fuori, dir.join(name)).unwrap();
+        fuori
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn un_file_fisso_che_porta_fuori_dalla_sessione_e_un_errore() {
+        for name in ["meta.json", "audio.wav", "inputs.jsonl", "owner.jsonl", "events.jsonl", "frames.jsonl", "audio.jsonl", "end.json"] {
+            let mut fuori = PathBuf::new();
+            let (dir, rp) = guasta(&format!("link-{name}"), |d| fuori = porta_fuori(d, name));
+            assert_eq!(rp.err().map(|e| e.kind()), Some(io::ErrorKind::InvalidData), "{name}");
+            let _ = fs::remove_file(&fuori);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn un_frame_che_porta_fuori_dalla_sessione_e_un_errore() {
+        // il file, la cartella `frames`, e i percorsi scritti in `frames.jsonl`
+        for caso in ["file", "cartella", "puntini", "assoluto"] {
+            let mut fuori = PathBuf::new();
+            let (dir, rp) = guasta(&format!("frame-{caso}"), |d| match caso {
+                "file" => fuori = porta_fuori(d, "frames/000000.rgb"),
+                "cartella" => fuori = porta_fuori(d, "frames"),
+                _ => {
+                    fuori = d.with_extension("fuori");
+                    fs::write(&fuori, [0u8; 12]).unwrap();
+                    let file = if caso == "assoluto" { fuori.clone() } else { Path::new("..").join(fuori.file_name().unwrap()) };
+                    fs::write(d.join("frames.jsonl"), format!("{}\n", serde_json::json!({"t_ms": 0, "file": file}))).unwrap();
+                }
+            });
+            // un percorso che esce dalla sessione è rifiutato già all'apertura, un collegamento alla lettura del frame
+            let err = match rp {
+                Err(e) => Some(e.kind()),
+                Ok(r) => r.events().find_map(Result::err).map(|e| e.kind()),
+            };
+            assert_eq!(err, Some(io::ErrorKind::InvalidData), "{caso}");
+            let _ = fs::remove_file(&fuori);
+            let _ = fs::remove_dir_all(&fuori);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn la_sessione_aperta_tramite_un_collegamento_resta_leggibile() {
+        let (dir, rp) = guasta("vera", |_| {});
+        rp.unwrap();
+        let link = dir.with_extension("scorciatoia");
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        let rp = Replay::open(&link).unwrap();
+        assert_eq!(rp.events().collect::<Result<Vec<_>, _>>().unwrap().len(), 3);
+        let _ = fs::remove_file(&link);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tempi_decrescenti_sono_un_errore() {
+        for name in ["inputs.jsonl", "owner.jsonl"] {
+            errore_di_dati(&format!("ordine-{name}"), |d| {
+                let riga = |t: u64| format!("{{\"t_ms\":{t},\"buttons\":0,\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0,\"l2\":0,\"r2\":0}}\n");
+                fs::write(d.join(name), riga(9) + &riga(1)).unwrap();
+                fs::write(d.join("meta.json"), serde_json::to_vec(&cfg2()).unwrap()).unwrap();
+            });
+        }
+    }
+
+    #[test]
+    fn frame_ed_eventi_fuori_ordine_si_leggono_in_ordine_di_tempo() {
+        // Nessuno li cerca per bisezione: `events()` li ordina, quindi un tempo fuori posto non è un errore.
+        let dir = tmp().with_extension("fuori-ordine");
+        let mut r = Recorder::start(&dir, cfg2()).unwrap();
+        r.push_frame(0, 2, 2, &[0; 12]).unwrap();
+        r.finish().unwrap();
+        let frame = |t: u64| format!("{{\"t_ms\":{t},\"file\":\"frames/000000.rgb\"}}\n");
+        let evento = |t: u64| format!("{{\"t_ms\":{t},\"event\":\"x\"}}\n");
+        fs::write(dir.join("frames.jsonl"), frame(u64::MAX) + &frame(1)).unwrap();
+        fs::write(dir.join("events.jsonl"), evento(9) + &evento(1)).unwrap();
+        fs::write(dir.join("end.json"), br#"{"inputs":0,"owner":0,"events":2,"frames":2,"audio":0}"#).unwrap();
+        let rp = Replay::open(&dir).unwrap();
+        let tempi: Vec<u64> = rp.events().map(|e| e.unwrap().t_ms()).collect();
+        assert_eq!(tempi, [1, 1, 9, u64::MAX]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn la_registrazione_non_scrive_attraverso_un_collegamento() {
+        for name in ["meta.json", "inputs.jsonl", "owner.jsonl", "events.jsonl", "frames", "frames.jsonl", "audio.wav", "audio.jsonl", "end.json"] {
+            let dir = tmp().with_extension(format!("scrive-{name}"));
+            let fuori = dir.with_extension("altrui");
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(&fuori, b"altrui").unwrap();
+            std::os::unix::fs::symlink(&fuori, dir.join(name)).unwrap();
+            assert!(Recorder::start(&dir, cfg2()).is_err(), "{name}");
+            assert_eq!(fs::read(&fuori).unwrap(), b"altrui", "{name}");
+            let _ = fs::remove_file(&fuori);
+            let _ = fs::remove_dir_all(&dir);
+        }
+        // il file di un frame, che nasce dopo l'avvio
+        let dir = tmp().with_extension("scrive-frame");
+        let fuori = dir.with_extension("altrui");
+        let _ = fs::remove_dir_all(&dir);
+        let mut r = Recorder::start(&dir, cfg2()).unwrap();
+        fs::write(&fuori, b"altrui").unwrap();
+        std::os::unix::fs::symlink(&fuori, dir.join("frames/000000.rgb")).unwrap();
+        assert!(r.push_frame(0, 2, 2, &[0; 12]).is_err());
+        assert_eq!(fs::read(&fuori).unwrap(), b"altrui");
+        let _ = fs::remove_file(&fuori);
         let _ = fs::remove_dir_all(&dir);
     }
 }

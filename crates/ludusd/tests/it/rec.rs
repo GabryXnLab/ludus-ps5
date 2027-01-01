@@ -1,10 +1,11 @@
 //! `rec`/`rec_stop`: una sessione registrata da `ludusd` si riapre in un replay sincronizzato.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ludus_pad::{PadSink, PadState};
 use ludus_proto::lan::Button;
 use ludus_proto::{Command, EventKind, ServerLine};
 use ludus_rec::{Event, Replay};
@@ -12,8 +13,25 @@ use ludus_sense::source::SourceConfig;
 use ludusd::client::Client;
 use ludusd::server::{bind, run, Daemon, RecLimits};
 
-// Il test di replay misura durate a ±8 ms: non deve girare accanto all'altro.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Quante volte di fila, all'ultimo giro, il mixer ha scritto ✕ premuto (`true`) o no.
+#[derive(Clone, Default)]
+struct Pad(Arc<Mutex<(bool, usize)>>);
+
+impl PadSink for Pad {
+    fn write(&mut self, s: &PadState) -> std::io::Result<()> {
+        let mut last = self.0.lock().unwrap();
+        let on = s.pressed(Button::X);
+        *last = (on, if last.0 == on { last.1 + 1 } else { 1 });
+        Ok(())
+    }
+}
+
+impl Pad {
+    fn runs(&self, on: bool) -> usize {
+        let last = self.0.lock().unwrap();
+        if last.0 == on { last.1 } else { 0 }
+    }
+}
 
 fn tmp(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("ludus-test-{}-{name}", std::process::id()))
@@ -30,8 +48,8 @@ fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
 
 #[test]
 fn recorded_session_replays_inputs_and_frames_on_one_clock() {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let daemon = Daemon::new();
+    let pad = Pad::default();
+    let daemon = Daemon::with_pad(Box::new(pad.clone()));
     // 4x2 BGRx con B=1 G=2 R=3, un frame ogni 20 ms.
     let px = r"\001\002\003\000".repeat(8);
     let script = format!("while :; do printf '{px}' || exit; sleep 0.02; done");
@@ -62,15 +80,29 @@ fn recorded_session_replays_inputs_and_frames_on_one_clock() {
     assert!(client.call(Command::Subscribe).unwrap().ok);
     // Senza percezione la schermata è sconosciuta e ✕ resta bloccato dal guardrail finché il proprietario non approva.
     assert!(client.call(Command::Approve { ttl_ms: 60_000 }).unwrap().ok);
-    assert!(client.call(Command::Act { lan: "X:200".into(), look: None, expect: None }).unwrap().ok);
-    while !matches!(client.read().unwrap(), ServerLine::Event(e) if matches!(e.kind, EventKind::ActionDone(_))) {}
+    // Tenuto finché non è arrivato un frame: con una durata fissa, a macchina carica, poteva finire prima.
+    assert!(client.call(Command::Act { lan: "X:60000".into(), look: None, expect: None }).unwrap().ok);
+    let started = loop {
+        match client.read().unwrap() {
+            ServerLine::Event(e) if matches!(e.kind, EventKind::ActionStarted(_)) => break (e.t * 1000.0) as u64,
+            _ => {}
+        }
+    };
+    // Al secondo giro con lo stesso stato il primo è già nella registrazione.
+    wait_until("✕ mai premuto", || pad.runs(true) >= 2);
+    let held = frames_on_disk();
+    wait_until("nessun frame durante la pressione", || frames_on_disk() >= held + 2);
+    assert!(client.call(Command::Stop).unwrap().ok);
+    wait_until("✕ mai rilasciato", || pad.runs(false) >= 2);
     wait_until("meno di 20 blocchi audio", || blocks_on_disk() >= 20);
     // Per ultimi due frame nuovi: la sessione finisce con un frame dopo il rilascio e accanto all'ultimo audio.
     let seen = frames_on_disk();
     wait_until("meno di 5 frame, o nessuno dopo il rilascio", || frames_on_disk() >= 5.max(seen + 2));
     let reply = client.call(Command::RecStop).unwrap();
     assert!(reply.ok, "{reply:?}");
-    assert_eq!(client.call(Command::Status).unwrap().status.unwrap().rec, None);
+    let status = client.call(Command::Status).unwrap().status.unwrap();
+    assert_eq!(status.rec, None);
+    let stopped = (status.uptime_s * 1000.0) as u64;
     // La stessa cartella non si riusa: sovrascriverebbe la sessione.
     assert!(!client.call(Command::Rec { path: dir_s.clone() }).unwrap().ok);
 
@@ -86,8 +118,8 @@ fn recorded_session_replays_inputs_and_frames_on_one_clock() {
         .collect();
     let down = presses.iter().find(|p| p.1).expect("pressione di X registrata").0;
     let up = presses.iter().find(|p| p.0 > down && !p.1).expect("rilascio di X registrato").0;
-    // Il mixer va a 8 ms: la durata registrata è quella chiesta, a meno di un tick per lato.
-    assert!((200..=216).contains(&(up - down)), "X tenuto {} ms", up - down);
+    // Lo stesso orologio degli eventi e dello stato. Quanto dura una pressione lo prova `server.rs`, con i giri del mixer dati a mano.
+    assert!((started..=stopped).contains(&down) && up <= stopped, "X da {down} a {up} ms, fra {started} e {stopped}");
 
     let frames: Vec<u64> = events
         .iter()
@@ -116,11 +148,12 @@ fn recorded_session_replays_inputs_and_frames_on_one_clock() {
             _ => None,
         })
         .collect();
-    // Blocchi da 960 campioni dentro lo stesso intervallo dei frame.
+    // Blocchi da 960 campioni dentro la sessione, sullo stesso orologio dei frame.
     assert!(audio.len() >= 20, "solo {} blocchi audio", audio.len());
     assert!(audio.iter().all(|&(_, n)| n == 960));
-    assert!(audio.first().unwrap().0 + 20 >= replay.meta.start_ms && audio.last().unwrap().0 <= *frames.last().unwrap() + 200);
-    assert_eq!(replay.state_at(down + 100).map(|s| s.pressed(Button::X)), Some(true));
+    assert!(audio.first().unwrap().0 + 20 >= replay.meta.start_ms && audio.last().unwrap().0 <= stopped);
+    assert!(*frames.last().unwrap() <= stopped);
+    assert_eq!(replay.state_at((down + up) / 2).map(|s| s.pressed(Button::X)), Some(true));
 
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_file(&sock);
@@ -128,7 +161,6 @@ fn recorded_session_replays_inputs_and_frames_on_one_clock() {
 
 #[test]
 fn recording_stops_at_session_cap_and_start_rotates_old_sessions() {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let daemon = Daemon::new();
     let px = r"\001\002\003\000".repeat(8);
     let script = format!("while :; do printf '{px}' || exit; sleep 0.02; done");
@@ -162,8 +194,7 @@ fn recording_stops_at_session_cap_and_start_rotates_old_sessions() {
     assert!(!old.exists(), "la sessione vecchia va ruotata via");
     assert!(altro.join("dati.bin").exists(), "una cartella senza meta.json non si tocca");
 
-    thread::sleep(Duration::from_millis(800));
-    assert_eq!(client.call(Command::Status).unwrap().status.unwrap().rec, None, "la registrazione si ferma al tetto");
+    wait_until("la registrazione si ferma al tetto", || client.call(Command::Status).unwrap().status.unwrap().rec.is_none());
     assert!(!client.call(Command::RecStop).unwrap().ok);
     let replay = Replay::open(&dir).unwrap();
     let frames = replay.events().filter(|e| matches!(e, Ok(Event::Frame { .. }))).count();

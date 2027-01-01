@@ -5,7 +5,7 @@
 set -euo pipefail
 . "$(dirname "$0")/local.sh"
 cd "$(dirname "$0")/../.."
-LUDUS_REMOTO_MIN_GB=${LUDUS_REMOTO_MIN_GB:-4} scripts/agent/remoto.sh -- true
+LUDUS_REMOTO_SOLO=1 scripts/agent/remoto.sh -- true
 ssh "$LUDUS_REMOTO_HOST" "bash -l -s ${1:-}" <<'REMOTO'
 set -euo pipefail
 [ "${1:-}" = --solo-installa ] || bash ~/ludus-remoto/build-desktop.sh 2>&1 | grep -vE '^ *(Compiling|Downloaded|Downloading) ' | tail -40

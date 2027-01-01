@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::Catalog;
 use crate::model::{Gear, Inventory, Role, RoleGuide, Weapon};
+use crate::goal::Held;
 use crate::floors::{Check, Needs};
 use crate::profile::{GameProfile, Growth, Rarity, SubDef};
 use crate::score::{self, WRONG_SET};
@@ -156,7 +157,7 @@ struct Solver<'a> {
     /// Pezzo → punti in più per ciò che dà verso le soglie. Vuoto = si guarda solo il punteggio.
     help: BTreeMap<&'a str, f64>,
     /// L'aiuto di ogni pezzo con un'arma: costa molto più di tutto il resto, e chi viene ricalcolato lo ritrova.
-    known: Option<(Option<String>, BTreeMap<&'a str, f64>)>,
+    known: Option<(Option<(String, u32)>, BTreeMap<&'a str, f64>)>,
     weapons: &'a [Weapon],
 }
 
@@ -167,9 +168,43 @@ struct Taken<'a> {
     arms: BTreeMap<&'a str, &'a str>,
 }
 
+type Scored<'a> = (f64, &'a Gear);
+
+/// I pezzi liberi di uno slot, il migliore per primo: tutti, poi quelli di ogni set della guida.
+struct Shelf<'a> {
+    all: Vec<Vec<Scored<'a>>>,
+    /// Come `all`, solo quelli giusti per il posto principale.
+    leads: Vec<Vec<Scored<'a>>>,
+}
+
+/// I set (indici in [`RoleGuide::sets`]) che un piano tiene attivi insieme.
+struct Active {
+    sets: Vec<usize>,
+    worth: f64,
+    /// Il massimo che danno i posti da questo in poi.
+    rest: Vec<f64>,
+}
+
+struct Search<'s, 'a> {
+    group: &'s Group,
+    slots: &'s [&'a str],
+    shelves: &'s BTreeMap<&'a str, Shelf<'a>>,
+    bound: Vec<Active>,
+}
+
+/// Le scelte di `take` numeri sotto `n`; tutti, se sono meno.
+fn subsets(n: usize, take: usize) -> Vec<Vec<usize>> {
+    let mut out = vec![Vec::new()];
+    for _ in 0..take.min(n) {
+        out = out.iter().flat_map(|s: &Vec<usize>| (s.last().map_or(0, |l| l + 1)..n).map(move |x| [s.as_slice(), &[x]].concat())).collect();
+    }
+    out
+}
+
 type Found<'a> = (f64, Vec<(&'a str, Option<(f64, &'a Gear)>)>);
 
 /// Il valore di ogni set portato con `counts` pezzi: il piano migliore che i conteggi riempiono, anche a metà («2» di «2+2»).
+/// `counts` non supera [`RoleGuide::pieces`].
 fn worth(group: &Group, counts: &BTreeMap<&str, usize>) -> BTreeMap<String, f64> {
     let mut best: BTreeMap<String, f64> = BTreeMap::new();
     let mut best_total = -1.0;
@@ -238,8 +273,14 @@ impl<'a> Solver<'a> {
         })
     }
 
+    /// Il grado della copia proposta, o di quella impugnata. Di più copie impugnate non si sa quale sia la sua: vale la meno cresciuta.
+    fn rank(&self, weapon: &str, copy: Option<&str>) -> u32 {
+        let own = |w: &&Weapon| copy.map_or(w.weapon == weapon && w.worn != Some(false), |id| w.id == id);
+        self.weapons.iter().filter(own).map(|w| w.rank.unwrap_or(1)).min().unwrap_or(1)
+    }
+
     /// La proposta migliore fra quelle che raggiungono le soglie; se nessuna ci arriva, la migliore senza guardarle.
-    fn reach(&mut self, taken: &Taken, arm: Option<&str>) -> (Found<'a>, Vec<Check>) {
+    fn reach(&mut self, taken: &Taken, arm: Option<Held>) -> (Found<'a>, Vec<Check>) {
         let check = |own: &Self, found: &Found<'a>| own.needs.check(&own.role.id, arm, &found.1.iter().filter_map(|p| p.1).map(|p| p.1).collect::<Vec<_>>());
         let plain = self.best(taken);
         let checks = check(self, &plain);
@@ -248,7 +289,7 @@ impl<'a> Solver<'a> {
             return (plain, checks);
         }
         let ranked = self.ranked.clone();
-        let alone = match self.known.take().filter(|k| k.0.as_deref() == arm) {
+        let alone = match self.known.take().filter(|k| k.0.as_ref().map(|k| (k.0.as_str(), k.1)) == arm) {
             Some((_, alone)) => alone,
             None => ranked.values().flatten().map(|r| (r.1.id.as_str(), self.needs.help(&self.role.id, arm, r.1))).collect(),
         };
@@ -268,7 +309,7 @@ impl<'a> Solver<'a> {
             }
         }
         self.ranked = ranked;
-        self.known = Some((arm.map(str::to_owned), alone));
+        self.known = Some((arm.map(|(w, rank)| (w.to_owned(), rank)), alone));
         out
     }
 
@@ -303,27 +344,43 @@ impl<'a> Solver<'a> {
     fn value(&self, group: &Group, picks: &[(f64, &Gear)]) -> f64 {
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
         let mut names: BTreeSet<&str> = BTreeSet::new();
-        for (_, g) in picks {
+        // Oltre quanti ne servono un pezzo vale come di un altro set: contano i migliori.
+        let mut spare: BTreeSet<&str> = BTreeSet::new();
+        let mut order: Vec<&(f64, &Gear)> = picks.iter().collect();
+        if !self.guide.pieces.is_empty() {
+            order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        }
+        for (_, g) in order {
             // Due pezzi con lo stesso nome contano una volta sola per il set.
             if self.guide.sets.contains(&g.set) && names.insert(&g.name) {
-                *counts.entry(&g.set).or_default() += 1;
+                let count = counts.entry(&g.set).or_default();
+                if self.guide.pieces.get(&g.set).is_some_and(|most| *count >= *most) {
+                    spare.insert(&g.id);
+                } else {
+                    *count += 1;
+                }
             }
         }
         let worth = worth(group, &counts);
         let help = |g: &Gear| self.help.get(g.id.as_str()).copied().unwrap_or(0.0);
-        let own = |(score, g): &(f64, &Gear)| score * worth.get(&g.set).copied().unwrap_or(WRONG_SET);
+        let own = |(score, g): &(f64, &Gear)| {
+            let set = if spare.contains(g.id.as_str()) { None } else { worth.get(&g.set) };
+            score * set.copied().unwrap_or(WRONG_SET)
+        };
         let lost = score::lead_loss(self.needs.profile, self.guide, picks.iter().map(|p| (own(p), p.1)));
         picks.iter().map(|p| own(p) + help(p.1)).fold(0.0, |sum, x| sum + x) - lost
     }
 
     fn best(&self, taken: &Taken) -> Found<'a> {
+        let shelves: BTreeMap<&str, Shelf> = self.ranked.iter().map(|(slot, ranked)| (*slot, self.shelf(ranked, taken))).collect();
         let mut best: Found = (-1.0, Vec::new());
         for frame in &self.builds.frames {
             let (mut total, mut picks) = (0.0, Vec::new());
             for group in &self.builds.groups {
                 let slots: Vec<&'a str> = frame.iter().filter(|s| group.slots.contains(s)).map(String::as_str).collect();
                 let mut found = (-1.0, Vec::new());
-                self.fill(group, &slots, taken, &mut Vec::new(), &mut found);
+                let search = Search { group, slots: &slots, shelves: &shelves, bound: self.bound(group, &slots, &shelves) };
+                self.fill(&search, &mut Vec::new(), &mut found);
                 total += found.0;
                 picks.extend(slots.into_iter().zip(found.1));
             }
@@ -334,30 +391,81 @@ impl<'a> Solver<'a> {
         best
     }
 
+    fn helped(&self, gear: &Gear) -> f64 {
+        self.help.get(gear.id.as_str()).copied().unwrap_or(0.0)
+    }
+
+    fn shelf(&self, ranked: &[Scored<'a>], taken: &Taken) -> Shelf<'a> {
+        let free: Vec<Scored> = ranked.iter().filter(|r| !self.lost(&taken.gear, &r.1.id)).copied().collect();
+        let of = |lead: bool| {
+            let fits = |r: &&Scored| !lead || score::leads(self.needs.profile, self.guide, r.1) == Some(true);
+            let set = |s: &String| free.iter().filter(|r| r.1.set == *s).filter(fits).copied().collect();
+            [free.iter().filter(fits).copied().collect()].into_iter().chain(self.guide.sets.iter().map(set)).collect()
+        };
+        Shelf { all: of(false), leads: of(true) }
+    }
+
+    /// Il massimo che ogni posto può dare, per ogni scelta dei set che un piano lascia attivi insieme.
+    fn bound(&self, group: &Group, slots: &[&str], shelves: &BTreeMap<&str, Shelf>) -> Vec<Active> {
+        let top = |shelf: &Shelf, list: usize, worth: f64| shelf.all[list].iter().map(|r| r.0 * worth + self.helped(r.1)).fold(0.0, f64::max);
+        let mut out = Vec::new();
+        for plan in &group.plans {
+            for sets in subsets(self.guide.sets.len(), plan.pieces.len()) {
+                let most = |slot: &&str| shelves.get(slot).map_or(0.0, |shelf| sets.iter().map(|s| top(shelf, s + 1, plan.worth)).fold(top(shelf, 0, WRONG_SET), f64::max));
+                let mut rest = vec![0.0; slots.len() + 1];
+                for (at, slot) in slots.iter().enumerate().rev() {
+                    rest[at] = rest[at + 1] + most(slot);
+                }
+                out.push(Active { sets, worth: plan.worth, rest });
+            }
+        }
+        out
+    }
+
+    /// Nessun modo di riempire i posti rimasti supera questo valore.
+    fn most(&self, bound: &[Active], picks: &[Option<Scored<'a>>]) -> f64 {
+        let base = picks.iter().flatten().map(|p| p.0 * WRONG_SET + self.helped(p.1)).sum::<f64>();
+        let own = |set: &String| {
+            let mut scores: Vec<f64> = picks.iter().flatten().filter(|p| p.1.set == *set).map(|p| p.0).collect();
+            scores.sort_by(|a, b| b.total_cmp(a));
+            scores.iter().take(self.guide.pieces.get(set).copied().unwrap_or(usize::MAX)).sum::<f64>()
+        };
+        let gains: Vec<f64> = self.guide.sets.iter().map(own).collect();
+        let of = |a: &Active| base + (a.worth - WRONG_SET) * a.sets.iter().map(|s| gains[*s]).sum::<f64>() + a.rest[picks.len()];
+        bound.iter().map(of).fold(f64::MIN, f64::max)
+    }
+
     /// Prova per ogni posto il miglior pezzo di ogni set della guida e il migliore di tutti; dove può stare il principale, anche
     /// il migliore fra quelli giusti.
-    fn fill(&self, group: &Group, slots: &[&'a str], taken: &Taken, picks: &mut Vec<Option<(f64, &'a Gear)>>, best: &mut (f64, Vec<Option<(f64, &'a Gear)>>)) {
-        let Some(slot) = slots.get(picks.len()) else {
-            let value = self.value(group, &picks.iter().flatten().copied().collect::<Vec<_>>());
+    fn fill(&self, search: &Search<'_, 'a>, picks: &mut Vec<Option<Scored<'a>>>, best: &mut (f64, Vec<Option<Scored<'a>>>)) {
+        let Some(slot) = search.slots.get(picks.len()) else {
+            let value = self.value(search.group, &picks.iter().flatten().copied().collect::<Vec<_>>());
             if value > best.0 {
                 *best = (value, picks.clone());
             }
             return;
         };
-        let free = |g: &Gear| !self.lost(&taken.gear, &g.id) && picks.iter().flatten().all(|p| p.1.id != g.id && p.1.name != g.name);
-        let ranked = self.ranked.get(slot).map_or(&[][..], Vec::as_slice);
         let leads = |g: &Gear| score::leads(self.needs.profile, self.guide, g) == Some(true);
-        let first = |set: Option<&String>, lead: bool| ranked.iter().find(|r| set.is_none_or(|s| r.1.set == *s) && (!lead || leads(r.1)) && free(r.1)).copied();
-        let mut tries: Vec<Option<(f64, &'a Gear)>> = vec![first(None, false)];
-        tries.extend(self.guide.sets.iter().filter_map(|s| first(Some(s), false)).map(Some));
-        // Uno solo è il principale: trovato quello, gli altri posti dello slot sono liberi.
-        if self.guide.lead(self.needs.profile) == Some(*slot) && !picks.iter().flatten().any(|p| leads(p.1)) {
-            let named = [None].into_iter().chain(self.guide.sets.iter().map(Some)).filter_map(|s| first(s, true));
-            tries.extend(named.map(Some));
+        let mut tries: Vec<Option<Scored<'a>>> = Vec::new();
+        if let Some(shelf) = search.shelves.get(slot) {
+            let first = |list: &Vec<Scored<'a>>| list.iter().find(|r| picks.iter().flatten().all(|p| p.1.id != r.1.id && p.1.name != r.1.name)).copied();
+            tries.extend(shelf.all.iter().filter_map(first).map(Some));
+            // Uno solo è il principale: trovato quello, gli altri posti dello slot sono liberi.
+            if self.guide.lead(self.needs.profile) == Some(*slot) && !picks.iter().flatten().any(|p| leads(p.1)) {
+                tries.extend(shelf.leads.iter().filter_map(first).map(Some));
+            }
         }
+        if tries.is_empty() {
+            tries.push(None);
+        }
+        // Il migliore di tutti è anche il migliore del suo set.
+        let mut seen: BTreeSet<Option<&str>> = BTreeSet::new();
+        tries.retain(|t| seen.insert(t.map(|t| t.1.id.as_str())));
         for pick in tries {
             picks.push(pick);
-            self.fill(group, slots, taken, picks, best);
+            if self.most(&search.bound, picks) + 1e-6 >= best.0 {
+                self.fill(search, picks, best);
+            }
             picks.pop();
         }
     }
@@ -366,9 +474,11 @@ impl<'a> Solver<'a> {
         let now = self.now();
         let arm = self.arm(taken);
         let held = arm.as_ref().map(|a| a.weapon.clone()).or_else(|| self.role.weapon.clone());
-        let ((mut total, mut picks), mut floors) = self.reach(taken, held.as_deref());
+        let copy = arm.as_ref().and_then(|a| a.copy.as_deref());
+        let held = held.as_deref().map(|w| (w, self.rank(w, copy)));
+        let ((mut total, mut picks), mut floors) = self.reach(taken, held);
         // Una combinazione che `frames` non prevede può valere di più: non si propone mai di peggiorare.
-        let own = self.needs.check(&self.role.id, held.as_deref(), &self.worn);
+        let own = self.needs.check(&self.role.id, held, &self.worn);
         let worse = own.iter().any(Check::short) && !floors.iter().any(Check::short);
         if total < now && !worse {
             floors = own;

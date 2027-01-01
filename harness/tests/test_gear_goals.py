@@ -125,3 +125,28 @@ def test_a_main_echo_the_wiki_does_not_name_comes_from_another_source():
     # Ciò che la wiki dice vince, e chi non è in elenco resta com'è.
     assert gg.named_elsewhere(guide | {"leads": ["Sea"]})["leads"] == ["Sea"]
     assert gg.named_elsewhere(guide | {"role": "1"}) == guide | {"role": "1"}
+
+
+def test_alternatives_of_other_guides_follow_the_wiki_ones(tmp_path):
+    slots = ["cost4", "cost3", "cost3", "cost1", "cost1"]
+    silent = {"role": "1", "source": "wiki", "slots": slots, "mains": {"cost3": [["aero", "aero"]]}, "floors": {}, "missing": ["costi", "soglia di energia"]}
+    told = silent | {"role": "2", "floors": {"energy": 110.0}, "missing": []}
+    path = tmp_path / "alternatives.json"
+    assert gg.with_alternatives([silent, told], path) == [silent, told]
+
+    extra = {"source": "altra", "mains": {"cost3": [["aero", "energy"]]}, "floors": {"energy": 125.0}}
+    path.write_text(json.dumps([{"role": role, **extra} for role in ("1", "2")]))
+    one, two = gg.with_alternatives([silent, told], path)
+    assert one["mains"]["cost3"] == two["mains"]["cost3"] == [["aero", "aero"], ["aero", "energy"]]
+    assert one["floors"] == {"energy": 125.0} and one["missing"] == ["costi"] and one["source"] == "wiki; alternative: altra"
+    assert two["floors"] == {"energy": 110.0}
+    assert silent["mains"]["cost3"] == [["aero", "aero"]]
+
+    path.write_text(json.dumps([{"role": "9", "source": "altra", "floors": {"energy": 120.0}}]))
+    new = gg.with_alternatives([silent], path)[1]
+    assert (new["role"], new["floors"], new["mains"], new["missing"]) == ("9", {"energy": 120.0}, {}, [gg.NO_GUIDE])
+
+    for wrong in ({"role": "9"}, {"mains": {"cost3": [["energy"]]}}, {"mains": {"cost3": [["aero", "inventata"]]}}):
+        path.write_text(json.dumps([{"role": "1", **extra, **wrong}]))
+        with pytest.raises(gg.ImportFailed):
+            gg.with_alternatives([silent], path)

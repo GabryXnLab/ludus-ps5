@@ -689,3 +689,19 @@ def test_isolate_workspace_ripetuto_non_svuota_la_copia(tmp_path, monkeypatch):
     # Ora LUDUS_WORKSPACE è la copia stessa: sorgente e destinazione coincidono.
     assert trial.isolate_workspace(tmp_path / "out") == copia
     assert (copia / "registry.jsonl").read_text() == prima
+
+
+def test_report_troncato_non_fa_cadere_gli_sbagli_ripetuti(tmp_path):
+    """`report.json` di `--da` troncato: i compiti falliti in entrambe si perdono, il resto resta."""
+    import json
+
+    from ludus.trial import repeated_errors
+
+    up = {"kind": "tool", "name": "act", "args": {"lan": "UP"}, "out": "t=2 scr=ps5.home(1) | last: nessun effetto visibile"}
+    for name, report in [("a", '{"rows": [{"id": "c01", "ok": fa'), ("b", json.dumps({"rows": [{"id": "c01", "ok": False}]}))]:
+        d = tmp_path / name / "c01"
+        d.mkdir(parents=True)
+        (d / "agent.jsonl").write_text(json.dumps(up) + "\n")
+        (tmp_path / name / "report.json").write_text(report)
+    r = repeated_errors(tmp_path / "a", tmp_path / "b")
+    assert r["errors"] == 1 and r["failed_in_both"] == []

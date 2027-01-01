@@ -3,6 +3,7 @@
 
 use ludus_gear::build::Proposal;
 use ludus_gear::choices::{Choices, Field, Value, BASE};
+use ludus_gear::goal::GoalGuide;
 use ludus_gear::labels::{review, Label, Roster, Wanted};
 use ludus_gear::{advice, floors, score, GameProfile, Gear, Inventory, RoleGuide};
 
@@ -147,6 +148,17 @@ fn the_name_is_a_choice_like_the_others_and_comes_from_the_other_source() {
     assert!(mine.set("a", BASE, Value::Leads(vec![]), Some(&calculated[0])).is_err());
     mine.set("a", BASE, Value::Leads(strings(&["giusto"])), Some(&calculated[0])).unwrap();
     assert_eq!(mine, Choices::default(), "uguale al calcolato non è una scelta");
+}
+
+#[test]
+fn the_weapons_come_from_the_other_source_only_where_the_guide_is_silent() {
+    let told = |role: &str, weapons: &[&str]| GoalGuide { role: role.into(), source: "wiki".into(), weapons: strings(weapons), ..Default::default() }.wants();
+    let mut calculated = [costs("a", &[]), RoleGuide { weapons: strings(&["sua"]), ..costs("b", &[]) }, costs("c", &[])];
+    let before = calculated.clone();
+    floors::lend(&mut calculated, &[told("a", &["prima", "seconda"]), told("b", &["altra"]), told("c", &[])]);
+    assert_eq!(calculated[0].weapons, ["prima", "seconda"]);
+    assert!(calculated[0].source.ends_with("; armi: wiki"), "{}", calculated[0].source);
+    assert_eq!(calculated[1..], before[1..]);
 }
 
 #[test]

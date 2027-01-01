@@ -3,7 +3,7 @@
 use kosmos::prelude::*;
 use ludus_gear::choices::{BASE, Field as GearField, Scope, Value};
 use ludus_panel::farm::FarmView;
-use ludus_panel::sheet::{Choice, Chosen, FloorRow, ModeTab, Origin, Sheet, Wants, WeightRow};
+use ludus_panel::sheet::{Choice, Chosen, FloorRow, ModeTab, Origin, OtherSets, Sheet, Wants, WeightRow};
 use ludus_panel::state::{Game, RoleDetail, points};
 use ludus_panel::verdicts::Verdicts;
 
@@ -56,7 +56,7 @@ pub fn view(studio: &Studio, _window: &mut Window, cx: &mut Context<Studio>) -> 
         .when_some(sheet.lead.as_ref(), |s, lead_row| {
             s.child(Frame::new().fixed().child(lead::view(studio, game, lead_row, shell_ent.clone(), this.clone())))
         })
-        .child(Frame::new().fixed().child(sets_section(studio, game, &sheet.sets, shell_ent.clone(), this.clone())))
+        .child(Frame::new().fixed().child(sets_section(studio, game, &sheet.sets, sheet.other_sets.as_ref(), shell_ent.clone(), this.clone())))
         .child(Frame::new().fixed().child(mains_section(game, &sheet.mains, shell_ent.clone())))
         .child(Frame::new().fixed().child(weights_section(studio, game, &sheet.weights, shell_ent.clone(), this.clone())))
         .child(Frame::new().fixed().child(weapons_section(studio, game, &sheet.weapons, shell_ent.clone(), this.clone())))
@@ -479,7 +479,7 @@ fn chosen_note(chosen: &Chosen, shell: Entity<Shell>) -> impl IntoElement {
 }
 
 /// Sezione A: Set voluti — elenco compatto ordinato per priorità (#1 conta di più) + selettore espandibile.
-fn sets_section(studio: &Studio, game: &Game, wants: &Wants, shell: Entity<Shell>, this: Entity<Studio>) -> impl IntoElement {
+fn sets_section(studio: &Studio, game: &Game, wants: &Wants, other: Option<&OtherSets>, shell: Entity<Shell>, this: Entity<Studio>) -> impl IntoElement {
     let wanted: Vec<&Choice> = wants.wanted().collect();
     let others: Vec<&Choice> = wants.options.iter().filter(|c| !c.on).collect();
     let wanted_len = wanted.len();
@@ -511,6 +511,7 @@ fn sets_section(studio: &Studio, game: &Game, wants: &Wants, shell: Entity<Shell
             .child(Pill::new(format!("{}°", i + 1)).tone(if i == 0 { Tone::Accent } else { Tone::Neutral }).mono(true))
             .child(thumb(SharedString::from(format!("set-on-{}", c.id)), game.icon(|ic| &ic.sets, &c.id), &c.name, TileSize::Xs))
             .child(Frame::new().grow().no_min_w().child(Text::body(c.name.clone()).when(i == 0, |t| t.weight(Weight::Semibold)).lines(1)))
+            .when_some(c.pieces, |r, n| r.child(Pill::new(format!("{n} pezzi")).tone(Tone::Neutral).mono(true)))
             .child(Pill::new(owned_text).tone(owned_tone).mono(true))
             .child(
                 IconButton::new(SharedString::from(format!("set-up-{i}")), IconName::ArrowUp, "Aumenta priorità")
@@ -579,6 +580,14 @@ fn sets_section(studio: &Studio, game: &Game, wants: &Wants, shell: Entity<Shell
         Collapsible::new("sets-picker-box", picker_open).child(toggle).content(Inset::new().pad_top(Spacing::S2).child(choices))
     });
 
+    let dissent = other.map(|other| {
+        let (ids, shell) = (other.ids.clone(), shell.clone());
+        let follow = Button::new("sets-follow-other", "Usa questi set").size(ButtonSize::Sm).icon(IconName::Check).on_click(move |_, _, cx| {
+            shell.update(cx, |s, cx| s.edit(|p| p.set(Value::Sets(ids.clone())), cx));
+        });
+        Stack::new().gap(Spacing::S1).child(Callout::warning(other.text()).title("Set in disaccordo")).child(Row::new().child(follow))
+    });
+
     Card::new().level(Level::Surface).child(
         Stack::new()
             .gap(Spacing::S2)
@@ -587,6 +596,7 @@ fn sets_section(studio: &Studio, game: &Game, wants: &Wants, shell: Entity<Shell
                 let text = if was.is_empty() { "nessuno".to_owned() } else { was.join(", ") };
                 s.child(was_note(text))
             })
+            .when_some(dissent, |s, d| s.child(d))
             .when(wanted_len == 0, |s| s.child(Text::caption("Nessun set scelto.").ink(Ink::Fg3)))
             .when(wanted_len > 0, |s| {
                 s.child(Card::new().level(Level::Raised).child(Stack::new().gap(Spacing::S1).children(active_rows)))

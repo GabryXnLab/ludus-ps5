@@ -5,7 +5,7 @@ use std::process::Command;
 
 use crate::common;
 
-use common::{frame_session, session, tmp, FRAME_MS, START_MS};
+use common::{frame_session, redeclare_lines, session, tmp, FRAME_MS, START_MS};
 use ludusd::reflex_cli::{format, test};
 use ludusd::sound_cli::cut;
 
@@ -97,4 +97,35 @@ fn color_rule_on_a_synthetic_clip() {
     // un lampo più corto di hold_frames non scatta: nessun falso
     let short = frame_session("reflex-color-short", 3, &[(1000, 1040)]);
     assert!(test(&path, &short, &[]).unwrap().fires.is_empty());
+}
+
+/// Guardia: tempi enormi o decrescenti nei jsonl non fanno traboccare i calcoli di `reflex test`; un tempo negativo o
+/// un frame fuori dalla sessione sono errori.
+#[test]
+fn hostile_times_in_the_session_do_not_panic() {
+    let dir = frame_session("reflex-times", 2, &[(0, 500)]);
+    let ws = tmp("reflex-times-ws");
+    let rule = serde_json::json!({"id": "low_hp", "owner": "system", "scope": "ps5", "do": "O",
+        "cooldown_ms": u64::MAX, "ttl_s": u64::MAX, "rate_limit": {"count": 1, "per_ms": u64::MAX},
+        "when": {"color": [200, 30, 30], "roi": [40, 660, 120, 20], "tolerance": 25, "stable_ms": 1}});
+    let path = ws.join("low_hp.json");
+    std::fs::write(&path, rule.to_string()).unwrap();
+    let frames = |times: &[&str]| {
+        let text: String = times.iter().map(|t| format!("{{\"t_ms\":{t},\"file\":\"frames/000000.rgb\"}}\n")).collect();
+        std::fs::write(dir.join("frames.jsonl"), text).unwrap();
+        redeclare_lines(&dir);
+    };
+    let max = u64::MAX.to_string();
+    frames(&[&max, "10020", "0", &max]);
+    for t0 in [0, START_MS, u64::MAX] {
+        std::fs::write(dir.join("audio.jsonl"), format!("{{\"t_ms\":{t0},\"offset\":0,\"len\":960}}\n")).unwrap();
+        redeclare_lines(&dir);
+        let r = test(&path, &dir, &[f64::MAX, -1.0, f64::NAN]).unwrap();
+        assert!(format(&r).contains("scatti"), "{t0}");
+    }
+    frames(&["-1"]);
+    assert!(test(&path, &dir, &[]).err().unwrap().contains("frames.jsonl"));
+    std::fs::write(dir.join("frames.jsonl"), "{\"t_ms\":0,\"file\":\"/dev/null\"}\n").unwrap();
+    redeclare_lines(&dir);
+    assert!(test(&path, &dir, &[]).err().unwrap().contains("esce dalla sessione"));
 }

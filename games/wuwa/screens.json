@@ -2,7 +2,7 @@
  "size": [1280, 720],
  "title": [44, 30, 170, 34],
  "enter": [
-  {"button": "OPT", "expect": "si apre il menu del gioco", "until": "Terminal"},
+  {"button": "OPT", "expect": "si apre il menu del gioco", "needs": {"zone": [54, 666, 60, 28], "text": "Map"}, "until": "Terminal"},
   {"button": "DN", "expect": "il fuoco va su Resonators", "cursor": [574, 324, 24, 28]},
   {"button": "X", "expect": "si apre Resonators sulla scheda Overview", "until": "Overview"}
  ],

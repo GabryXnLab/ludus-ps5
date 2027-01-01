@@ -1,6 +1,6 @@
 use kosmos::prelude::*;
 
-use kosmos_shell::Form;
+use ludus_panel::place::Form;
 
 use super::{controls, quit, shrink, tone};
 use crate::shell::Shell;

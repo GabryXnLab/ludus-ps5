@@ -189,11 +189,15 @@ impl Engine {
     }
 
     /// Abilita o disabilita una regola caricata (non tocca contatori né sospensione); `false` se l'id non c'è.
+    /// Riabilitata, riparte da zero con isteresi e fronte: ciò che aveva visto prima di spegnersi non vale più (la
+    /// schermata, che il motore segue anche a regola spenta, sì).
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> bool {
         match self.slots.iter_mut().find(|s| s.rule.id == id) {
             Some(s) => {
+                if enabled && !s.enabled {
+                    rearm(s);
+                }
                 s.enabled = enabled;
-                s.pending = false;
                 true
             }
             None => false,
@@ -242,15 +246,23 @@ impl Engine {
 
     /// Schermata corrente (`None` = sconosciuta).
     pub fn on_screen(&mut self, t_ms: u64, screen: Option<&str>) -> Vec<Outcome> {
-        self.screen = screen.map(String::from);
-        let cur = self.screen.clone();
-        self.run(t_ms, SCREEN, |slot| {
+        match screen {
+            Some(new) => {
+                let cur = self.screen.get_or_insert_default();
+                cur.clear();
+                cur.push_str(new);
+            }
+            None => self.screen = None,
+        }
+        // anche le regole spente: al riarmo devono sapere dove si è
+        for slot in &mut self.slots {
             for (l, v) in slot.leaves.iter().zip(slot.values.iter_mut()) {
                 if matches!(l, LeafRt::Screen { .. }) {
-                    *v = screen_value(l, cur.as_deref());
+                    *v = screen_value(l, screen);
                 }
             }
-        })
+        }
+        self.run(t_ms, SCREEN, |_| {})
     }
 
     /// Un evento del demone come `tipo[:dettaglio]` (es. `goal.failed:stuck`). Una condizione senza dettaglio vale
@@ -299,25 +311,44 @@ impl Engine {
             if pulse && !evaluate(s, t_ms) {
                 s.pending = false;
             }
+            // il ritardo del suono vale solo per gli scatti di questo blocco, non per quelli di un frame successivo
+            s.signal_ago = None;
         }
         out
     }
 }
 
+/// Dimentica isteresi, fronte, colori e audio visti: la regola torna come appena caricata (contatori e sospensione restano).
+fn rearm(s: &mut Slot) {
+    s.pending = false;
+    for (_, f) in &mut s.nodes {
+        *f = Filter { hyst: f.hyst, ..Filter::default() };
+    }
+    for (l, v) in s.leaves.iter_mut().zip(s.values.iter_mut()) {
+        match l {
+            LeafRt::Color { .. } => *v = false,
+            LeafRt::Audio(m) => m.reset(),
+            _ => {}
+        }
+    }
+}
+
 /// Valuta l'albero; ritorna il valore filtrato della radice e tiene `pending` sul fronte di salita.
 fn evaluate(s: &mut Slot, t_ms: u64) -> bool {
-    let mut vals = vec![false; s.nodes.len()];
     let was_on = s.nodes.last().is_some_and(|(_, f)| f.on);
+    // i figli vengono prima dei genitori: il valore filtrato di un nodo è il suo `Filter::on`, senza allocare
+    let mut on = false;
     for i in 0..s.nodes.len() {
-        let raw = match &s.nodes[i].0 {
+        let (done, rest) = s.nodes.split_at_mut(i);
+        let (node, filter) = &mut rest[0];
+        let raw = match node {
             Node::Leaf(l) => s.values[*l],
-            Node::All(c) => c.iter().all(|&j| vals[j]),
-            Node::Any(c) => c.iter().any(|&j| vals[j]),
-            Node::Not(j) => !vals[*j],
+            Node::All(c) => c.iter().all(|&j| done[j].1.on),
+            Node::Any(c) => c.iter().any(|&j| done[j].1.on),
+            Node::Not(j) => !done[*j].1.on,
         };
-        vals[i] = s.nodes[i].1.step(raw, t_ms);
+        on = filter.step(raw, t_ms);
     }
-    let on = *vals.last().unwrap();
     if on && !was_on {
         s.pending = true;
     }
@@ -345,7 +376,9 @@ fn attempt(s: &mut Slot, t_ms: u64, out: &mut Vec<Outcome>) {
     }
     s.fires += 1;
     s.last_fire = Some(t_ms);
-    s.recent.push_back(t_ms);
+    if s.rule.rate_limit.is_some() {
+        s.recent.push_back(t_ms);
+    }
     s.pending = false;
     out.push(Outcome::Fired(Fire {
         rule: s.rule.id.clone(),
@@ -387,6 +420,10 @@ fn build(c: &Condition, nodes: &mut Vec<(Node, Filter)>, leaves: &mut Vec<LeafRt
                     let (pcm, mut params) = sounds(sample).map_err(|e| format!("campione «{sample}»: {e}"))?;
                     if let Some(t) = threshold {
                         params.threshold = *t as f32;
+                    }
+                    // come `sound.schema.json`: una soglia NaN o negativa scatterebbe su qualunque suono
+                    if !(0.0..=1.0).contains(&params.threshold) {
+                        return Err(format!("campione «{sample}»: soglia {} fuori da [0, 1]", params.threshold));
                     }
                     let m = Matcher::new(&pcm, params).map_err(|e| format!("campione «{sample}»: {e}"))?;
                     (LeafRt::Audio(Box::new(m)), AUDIO)
@@ -433,7 +470,7 @@ fn glob(pattern: &str, s: &str) -> bool {
 
 /// Almeno metà dei pixel (campionati) della roi entro `tol` per canale da `rgb`.
 fn color_match(width: u32, height: u32, bgrx: &[u8], roi: Roi, rgb: [u8; 3], tol: u8) -> bool {
-    if width == 0 || height == 0 || bgrx.len() < (width * height * 4) as usize {
+    if width == 0 || height == 0 || (bgrx.len() as u64 / 4) < width as u64 * height as u64 {
         return false;
     }
     let sx = |x: u32| (x as u64 * width as u64 / 1280) as u32;
@@ -448,7 +485,7 @@ fn color_match(width: u32, height: u32, bgrx: &[u8], roi: Roi, rgb: [u8; 3], tol
     let (mut hits, mut total) = (0u32, 0u32);
     for y in (y0..y1).step_by(step as usize) {
         for x in (x0..x1).step_by(step as usize) {
-            let i = ((y * width + x) * 4) as usize;
+            let i = (y as usize * width as usize + x as usize) * 4;
             let px = [bgrx[i + 2], bgrx[i + 1], bgrx[i]];
             total += 1;
             if px.iter().zip(rgb).all(|(&a, b)| a.abs_diff(b) <= tol) {
@@ -507,5 +544,17 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(glob(&format!("{}b", "a*".repeat(20)), &"a".repeat(64))));
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)), Ok(false), "tempo esponenziale nel numero di `*`");
+    }
+
+    #[test]
+    fn fires_history_is_kept_only_for_the_rate_limit() {
+        let mut none = |_: &str| Err(String::new());
+        let mut e = Engine::new();
+        let rule = r#"{"id":"r","owner":"system","scope":"ps5","when":{"event":"x"},"do":{"emit":"y"}}"#;
+        e.add(Rule::parse(rule).unwrap(), 0, &mut none).unwrap();
+        for t in 0..1000 {
+            assert_eq!(e.on_event(t, "x").len(), 1);
+        }
+        assert_eq!(e.slots[0].recent.len(), 0, "senza rate_limit la storia degli scatti cresce per sempre");
     }
 }

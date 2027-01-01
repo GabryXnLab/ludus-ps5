@@ -130,7 +130,8 @@ pub struct StreamConfig {
 impl StreamConfig {
     pub fn new(nick: impl Into<String>, host: impl Into<String>) -> Self {
         Self {
-            base_cmd: vec!["flatpak".into(), "run".into(), "io.github.streetpea.Chiaki4deck".into()],
+            // `--die-with-parent`: la sandbox non è nel gruppo di processi, va giù solo con `flatpak run`.
+            base_cmd: ["flatpak", "run", "--die-with-parent", "io.github.streetpea.Chiaki4deck"].map(String::from).to_vec(),
             nick: nick.into(),
             host: host.into(),
             fullscreen: true,
@@ -324,6 +325,7 @@ impl<C: Clock, P: FrameProbe> Supervisor<C, P> {
 
     fn start(&mut self, now: Duration) -> Option<StreamState> {
         let spawned = self.cfg.command().and_then(|mut c| {
+            die_with_parent(&mut c);
             c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).spawn().ok()
         });
         let first = self.restarts == 0;
@@ -429,6 +431,31 @@ impl<C: Clock, P: FrameProbe> Drop for Supervisor<C, P> {
         self.stop();
     }
 }
+
+/// Se `ludusd` muore senza passare da `stop` (SIGKILL, OOM, abort), chiaki sta in un gruppo suo e fuori da systemd
+/// resterebbe orfano: il kernel gli manda SIGTERM. Non SIGKILL, perché il lanciatore (`bench/chiaki_ludus.sh`) su
+/// SIGTERM chiude anche il chiaki nel Flatpak. Il segnale scatta quando muore il *thread* che ha avviato il figlio:
+/// il supervisore va fatto girare dal thread che lo possiede.
+#[cfg(target_os = "linux")]
+fn die_with_parent(cmd: &mut Command) {
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: fra fork ed exec si chiamano solo prctl e getppid, senza allocare.
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // Padre morto fra fork e prctl: il segnale non arriverebbe più.
+            if libc::getppid() != parent {
+                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn die_with_parent(_cmd: &mut Command) {}
 
 /// SIGTERM al gruppo, SIGKILL dopo `grace` (chiaki-ng ignora SIGTERM durante lo stream). Il
 /// termine è misurato con l'orologio di sistema: non dipende da quello iniettato.

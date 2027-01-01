@@ -66,8 +66,9 @@ impl Console for Recorded {
         if self.left {
             return self.at.map(|_| vec![self.frames[0].zones.values().next().cloned().unwrap_or_default(); zones.len()]).ok_or_else(String::new);
         }
-        // Prima del primo tasto si è nel mondo, dove le zone non dicono nulla.
-        let Some(frame) = self.at.map(|n| &self.frames[n]) else { return Ok(vec![Vec::new(); zones.len()]) };
+        // Prima del primo tasto si è nel mondo, dove si legge solo la scritta della mappa.
+        let map = |z: &Zone| if *z == [54, 666, 60, 28] { vec![Line { text: "Map".into(), rect: [0.0; 4] }] } else { Vec::new() };
+        let Some(frame) = self.at.map(|n| &self.frames[n]) else { return Ok(zones.iter().map(map).collect()) };
         Ok(zones.iter().map(|[x, y, w, h]| frame.zones.get(&format!("{x},{y},{w},{h}")).cloned().unwrap_or_default()).collect())
     }
 

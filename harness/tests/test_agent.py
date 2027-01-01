@@ -1223,3 +1223,11 @@ def test_act_scrive_nel_log_l_evento_grezzo_del_fuoco(env):
     acts = [r for r in map(json.loads, agent.log_path.read_text().splitlines()) if r.get("name") == "act"]
     assert acts[0]["effect"]["from"] == [100, 100, 200, 40] and acts[0]["effect"]["to"] == [100, 160, 200, 40]
     assert "effect" not in acts[1]
+
+
+@pytest.mark.parametrize("choice", [{}, {"message": None}, {"message": "testo"}, None])
+def test_risposta_senza_messaggio_e_un_llmerror(choice):
+    """`choices[0]` senza `message` (o non un oggetto) era un KeyError/TypeError che chiudeva la corsa."""
+    data = {"choices": [choice], "usage": {}}
+    with pytest.raises(LlmError, match="risposta inattesa"):
+        DeepSeek("k", transport=lambda *x: data, clock=lambda: OFFPEAK).chat([{"role": "user", "content": "x"}])

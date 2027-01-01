@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, Styled as _, div};
 use kosmos::prelude::*;
-use kosmos_shell::{Expanding, Form};
-use ludus_panel::place::{self, Place};
+use kosmos_shell::Expanding;
+use ludus_panel::place::{self, Form, Place, Stance};
 use ludus_panel::{Command, Executor, Panel, Paths, Update, demo};
 
 use crate::studio::Studio;
@@ -25,14 +25,16 @@ pub struct Shell {
     demo: bool,
     /// Assente nella finestra normale, che non cambia misura.
     pub shape: Option<Expanding>,
-    form: Form,
+    stance: Stance,
     /// La vista grande, se è aperta.
     studio: Option<AnyWindowHandle>,
+    /// La finestra della colonna, finché la vista grande è aperta.
+    column: Option<AnyWindowHandle>,
 }
 
 impl Shell {
     pub fn new(paths: Paths, executor: Arc<dyn Executor>, demo: bool, shape: Option<Expanding>, form: Form, cx: &mut Context<Self>) -> Self {
-        let mut shell = Self { panel: Panel::default(), tab: 0, studio_tab: 0, paths, executor, demo, shape, form, studio: None };
+        let mut shell = Self { panel: Panel::default(), tab: 0, studio_tab: 0, paths, executor, demo, shape, stance: Stance::new(form), studio: None, column: None };
         match shell.paths.list() {
             Ok(games) => shell.panel.games = games,
             Err(error) => shell.panel.notice = Some(error),
@@ -103,23 +105,47 @@ impl Shell {
     }
 
     /// Apre la vista grande, o porta davanti quella che c'è già.
-    pub fn open_studio(&mut self, cx: &mut Context<Self>) {
+    pub fn open_studio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let raised = self.studio.is_some_and(|w| w.update(cx, |_, window, _| window.activate_window()).is_ok());
         if raised {
+            self.stance.studio_opened();
+            self.reshape(window, cx);
             return;
         }
-        let opened = Studio::open(cx.entity(), cx);
+        let (opened, column) = (Studio::open(cx.entity(), cx), window.window_handle());
         cx.spawn(async move |this, cx| {
             let opened = opened.await;
             let _ = this.update(cx, |shell, cx| {
                 match opened {
-                    Ok(window) => shell.studio = Some(window),
+                    Ok(window) => {
+                        shell.studio = Some(window);
+                        shell.stance.studio_opened();
+                        Self::reshape_later(column, cx);
+                        shell.column = Some(column);
+                    }
                     Err(error) => shell.panel.notice = Some(format!("Vista grande non aperta: {error:#}")),
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// La vista grande si è chiusa: la colonna torna com'era.
+    pub fn studio_closed(&mut self, cx: &mut Context<Self>) {
+        self.studio = None;
+        self.stance.studio_closed();
+        if let Some(column) = self.column.take() {
+            Self::reshape_later(column, cx);
+        }
+    }
+
+    /// Da fuori dalla finestra della colonna, a stato libero: la sua finestra serve per cambiarle misura.
+    fn reshape_later(column: AnyWindowHandle, cx: &mut Context<Self>) {
+        let shell = cx.entity();
+        cx.defer(move |cx| {
+            let _ = column.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.reshape(window, cx)));
+        });
     }
 
     /// Legge e calcola fuori dal filo della finestra: con migliaia di pezzi ci vogliono decimi di secondo.
@@ -212,11 +238,15 @@ impl Shell {
     }
 
     pub fn set_form(&mut self, form: Form, window: &mut Window, cx: &mut Context<Self>) {
-        self.form = form;
-        if let Some(shape) = &mut self.shape {
-            shape.set_form(form, window, cx);
-        }
+        self.stance.choose(form);
+        self.reshape(window, cx);
         self.save_place(cx);
+    }
+
+    fn reshape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(shape) = &mut self.shape {
+            shape.set_form(surface_form(self.stance.form()), window, cx);
+        }
         cx.notify();
     }
 
@@ -224,12 +254,7 @@ impl Shell {
     pub fn save_place(&mut self, cx: &mut Context<Self>) {
         let Some(shape) = self.shape.as_ref().filter(|_| !self.demo) else { return };
         let at = shape.position();
-        let form = match self.form {
-            Form::Icon => place::Form::Icon,
-            Form::Compact => place::Form::Compact,
-            Form::Expanded => place::Form::Expanded,
-        };
-        if let Err(error) = self.paths.save_place(&Place { form, icon: Some((at.x.as_f32(), at.y.as_f32())) }) {
+        if let Err(error) = self.paths.save_place(&Place { form: self.stance.chosen(), icon: Some((at.x.as_f32(), at.y.as_f32())) }) {
             self.panel.notice = Some(format!("Posizione non salvata: {error}"));
             cx.notify();
         }
@@ -253,6 +278,15 @@ impl Shell {
     }
 }
 
+/// La stessa forma, per la superficie di Kosmos.
+pub fn surface_form(form: place::Form) -> kosmos_shell::Form {
+    match form {
+        place::Form::Icon => kosmos_shell::Form::Icon,
+        place::Form::Compact => kosmos_shell::Form::Compact,
+        place::Form::Expanded => kosmos_shell::Form::Expanded,
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let k = *Kosmos::get(cx);
@@ -260,14 +294,16 @@ impl Render for Shell {
         if let Some(shape) = &mut self.shape {
             shape.settle(window, cx);
         }
-        let content = match self.form {
+        // La finestra normale non cambia misura: a icona non si riduce.
+        let form = if self.shape.is_some() { self.stance.form() } else { self.stance.chosen() };
+        let content = match form {
             Form::Icon => views::icon::view(self, cx),
             Form::Compact => views::compact::view(self, cx),
             Form::Expanded => views::expanded::view(self, cx),
         };
         // Sotto non c'è una finestra: il fondo e i caratteri sono suoi.
         let body = div().size_full().overflow_hidden();
-        let body = match self.form {
+        let body = match form {
             Form::Icon => body.rounded_full().border_2().border_color(views::icon::look(self).1.color(&p)),
             _ => body.rounded(k.theme.shape.r_xl).border_1().border_color(p.line_strong),
         };

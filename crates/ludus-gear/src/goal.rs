@@ -58,6 +58,15 @@ pub struct Base {
     /// Ciò che la fonte dà ma non si è saputo leggere.
     #[serde(default)]
     pub unknown: Vec<String>,
+    /// Solo per un'arma: lo stesso coi gradi dal 2 in su. Vuoto = la fonte dà solo il grado 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranks: Vec<Base>,
+}
+
+impl Base {
+    pub(crate) fn at(&self, rank: u32) -> &Self {
+        (rank as usize).checked_sub(2).and_then(|n| self.ranks.get(n)).unwrap_or(self)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -99,10 +108,13 @@ pub struct GoalGuide {
     /// Il loro slot.
     #[serde(default)]
     pub lead_slot: String,
+    /// Id nel catalogo delle armi consigliate, la migliore per prima.
+    #[serde(default)]
+    pub weapons: Vec<String>,
 }
 
 impl GoalGuide {
-    /// Set e principali come li vuole [`crate::labels::Wanted`]; i pesi restano vuoti perché qui c'è solo un ordine.
+    /// Set e principali come li vuole [`crate::labels::Wanted`]; i pesi vengono dall'ordine ([`crate::weigh`]).
     pub fn wants(&self) -> crate::RoleGuide {
         let mains = self.mains.iter().map(|(slot, options)| {
             let mut all: Vec<String> = options.iter().flatten().cloned().collect();
@@ -114,8 +126,11 @@ impl GoalGuide {
             role: self.role.clone(),
             source: self.source.clone(),
             sets: self.sets.iter().map(|s| s.0.clone()).collect(),
+            pieces: self.sets.iter().cloned().collect(),
             mains: mains.collect(),
+            weights: crate::weigh::ranked(&self.priority),
             floors: self.floors.clone(),
+            weapons: self.weapons.clone(),
             leads: self.leads.clone(),
             lead_slot: self.lead_slot.clone(),
             lead_doubled: self.slots.iter().filter(|s| **s == self.lead_slot).count() > 1,
@@ -167,6 +182,9 @@ pub struct Goal {
     pub notes: Vec<String>,
 }
 
+/// Un'arma e il suo grado.
+pub(crate) type Held<'a> = (&'a str, u32);
+
 /// Le parti che compongono le statistiche, e ciò che manca per dire di conoscerle.
 #[derive(Default)]
 pub(crate) struct Sheet {
@@ -177,9 +195,9 @@ pub(crate) struct Sheet {
 }
 
 impl Sheet {
-    pub(crate) fn new(bases: &Bases, role: &str, weapon: &str) -> Self {
+    pub(crate) fn new(bases: &Bases, role: &str, (weapon, rank): Held) -> Self {
         let mut sheet = Self::default();
-        for (kind, id, found) in [("personaggio", role, bases.roles.get(role)), ("arma", weapon, bases.weapons.get(weapon))] {
+        for (kind, id, found) in [("personaggio", role, bases.roles.get(role)), ("arma", weapon, bases.weapons.get(weapon).map(|w| w.at(rank)))] {
             let Some(entry) = found else {
                 sheet.holes.push((None, format!("{kind} «{id}» senza basi nel catalogo")));
                 continue;
@@ -345,7 +363,7 @@ fn build(
     effort: Effort,
 ) -> (Goal, bool, f64) {
     let compose = |subs: &Stats| {
-        let mut sheet = Sheet::new(bases, &guide.role, weapon);
+        let mut sheet = Sheet::new(bases, &guide.role, (weapon, 1));
         sheet.sets(bases, &guide.sets);
         mains.iter().for_each(|(slot, main)| sheet.piece(bases, slot, main));
         let gained = subs.iter().filter_map(|(s, n)| Some((s.clone(), n * median(profile.sub(s)?)))).collect();
@@ -438,7 +456,7 @@ fn worth(bases: &Bases, guide: &GoalGuide, list: &[String], sheet: &Sheet) -> f6
 /// Le statistiche finali con i pezzi indossati davvero, da confrontare con lo schermo e con l'obiettivo. Vale se
 /// personaggio e arma sono al livello di `Bases::level`: chi chiama lo controlla.
 pub fn current(profile: &GameProfile, bases: &Bases, role: &str, weapon: &str, worn: &[&Gear], stats: &[String]) -> Vec<Target> {
-    let mut sheet = Sheet::new(bases, role, weapon);
+    let mut sheet = Sheet::new(bases, role, (weapon, 1));
     let mut sets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let full = profile.rarity(bases.rarity).map(Rarity::max_level);
     for g in worn {

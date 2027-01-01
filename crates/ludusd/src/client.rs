@@ -1,7 +1,7 @@
 //! Client del socket di `ludusd`, usato dalla CLI.
 
 use std::collections::VecDeque;
-use std::io::{self, BufRead, BufReader, Lines, Write};
+use std::io::{self, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream as Stream;
 use std::path::Path;
@@ -9,11 +9,11 @@ use std::path::Path;
 #[cfg(not(unix))]
 use std::net::TcpStream as Stream;
 
-use ludus_proto::{to_line, Command, Reply, Request, ServerLine};
+use ludus_proto::{read_line_max, to_line, Command, Reply, Request, ServerLine, MAX_DAEMON_LINE};
 
 pub struct Client {
     writer: Stream,
-    lines: Lines<BufReader<Stream>>,
+    reader: BufReader<Stream>,
     next_id: u64,
     pending: VecDeque<ServerLine>,
 }
@@ -21,7 +21,7 @@ pub struct Client {
 impl Client {
     pub fn connect(path: &Path) -> io::Result<Self> {
         let stream = open(path)?;
-        Ok(Client { writer: stream.try_clone()?, lines: BufReader::new(stream).lines(), next_id: 1, pending: VecDeque::new() })
+        Ok(Client { writer: stream.try_clone()?, reader: BufReader::new(stream), next_id: 1, pending: VecDeque::new() })
     }
 
     /// Manda un comando e aspetta la sua risposta. Le righe arrivate nel frattempo restano per `read`:
@@ -46,10 +46,8 @@ impl Client {
     }
 
     fn next_line(&mut self) -> io::Result<ServerLine> {
-        let line = self
-            .lines
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "ludusd ha chiuso il socket"))??;
+        let line = read_line_max(&mut self.reader, MAX_DAEMON_LINE)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "ludusd ha chiuso il socket"))?;
         serde_json::from_str(&line).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{e}: {line}")))
     }
 }

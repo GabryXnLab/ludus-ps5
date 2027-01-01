@@ -1,6 +1,6 @@
 """Importatore del catalogo di un gioco nella forma di `ludus_gear::catalog::Catalog`.
 
-Uso: `python -m ludus.gear_catalog wuwa`, o `hsr` (fonti in `gear_catalog_hsr.py`). Scrive
+Uso: `python -m ludus.gear_catalog wuwa`, `hsr` o `zzz` (fonti in `gear_catalog_hsr.py` e `_zzz.py`). Scrive
 `$XDG_DATA_HOME/ludus/games/<gioco>/catalog.json`: sono contenuti del gioco e non vanno in git. Le risposte stanno in cache per versione del client: una versione nuova riscarica
 tutto, gli elenchi si richiedono ogni volta.
 
@@ -463,16 +463,46 @@ def apply_override(catalog: dict, path: Path) -> None:
     catalog["guides"] = list(guides.values())
 
 
+def add_alternatives(catalog: dict, path: Path) -> None:
+    """Le principali che altre guide danno in più: lista scritta a mano di `{"role", "source", "mains": {slot: [stat]}}`. Si
+    aggiungono in coda a quelle della guida, che resta: servono a non scartare un pezzo che qualcuno consiglia."""
+    try:
+        found = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as err:
+        raise ImportFailed(f"{path}: {err}") from err
+    guides = {g["role"]: g for g in catalog["guides"]}
+    ids = {r["name"]: r["id"] for r in catalog["roles"]} | {r["id"]: r["id"] for r in catalog["roles"]}
+    known = {(slot, stat) for g in catalog["guides"] for slot, stats in g["mains"].items() for stat in stats}
+    for more in found:
+        guide = guides.get(ids.get(more["role"]))
+        if guide is None:
+            raise ImportFailed(f"{path}: {more['role']} non ha una guida a cui aggiungere")
+        for slot, stats in more["mains"].items():
+            # Nessuna guida la vuole in quel posto: quasi certamente è scritta male.
+            if wrong := [stat for stat in stats if (slot, stat) not in known]:
+                raise ImportFailed(f"{path}: {more['role']}, principale mai vista in {slot}: {wrong}")
+            guide["mains"][slot] = list(dict.fromkeys(guide["mains"].get(slot, []) + stats))
+        guide["source"] += f"; alternative: {more['source']}"
+
+
 def import_catalog(game: str, fetch: Fetch, data_home: Path, cache_home: Path) -> tuple[Path, dict, list[str]]:
     target = data_home / "ludus" / "games" / game / "catalog.json"
     if game == "hsr":
         from ludus import gear_catalog_hsr  # qui: quel modulo usa le funzioni di questo
 
         make = gear_catalog_hsr.build
+    elif game == "zzz":
+        from ludus import gear_catalog_zzz
+
+        make = gear_catalog_zzz.build
     else:
         make = build
     catalog, warnings = make(fetch, cache_home / "ludus" / "gear" / game, game)
     apply_override(catalog, target.with_name("guides.override.json"))
+    if game == "hsr":  # negli altri giochi le aggiunge `gear_goals`, che ha le combinazioni
+        add_alternatives(catalog, target.with_name("alternatives.json"))
     wanted = catalog["icons"]
     catalog["icons"] = download_icons(fetch, target.parent / "icons", wanted)
     for kind, found in catalog["icons"].items():
@@ -484,7 +514,7 @@ def import_catalog(game: str, fetch: Fetch, data_home: Path, cache_home: Path) -
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Genera il catalogo di un gioco, fuori da git.")
-    parser.add_argument("game", choices=["hsr", "wuwa"])
+    parser.add_argument("game", choices=["hsr", "wuwa", "zzz"])
     args = parser.parse_args(argv)
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")

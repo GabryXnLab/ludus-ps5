@@ -105,6 +105,7 @@ impl Mode {
     fn apply(&self, guide: &mut RoleGuide) {
         if let Some(sets) = &self.sets {
             guide.sets.clone_from(sets);
+            guide.dissent = None;
         }
         if let Some(weapons) = &self.weapons {
             guide.weapons.clone_from(weapons);

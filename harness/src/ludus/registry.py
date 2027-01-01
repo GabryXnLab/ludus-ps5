@@ -150,8 +150,12 @@ class Workspace:
         return latest
 
     def _append(self, rec: dict) -> dict:
+        with self.registry_path.open("a+b") as f:
+            # Una riga completa ma senza a capo (scrittura interrotta sull'ultimo byte) si fonderebbe con la
+            # successiva, rendendo illeggibile l'intero registro.
+            torn = f.seek(0, os.SEEK_END) > 0 and f.seek(-1, os.SEEK_END) >= 0 and f.read(1) != b"\n"
         with self.registry_path.open("a") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.write(("\n" if torn else "") + json.dumps(rec, ensure_ascii=False) + "\n")
         return rec
 
     def _record(self, id: str, version: int) -> dict:

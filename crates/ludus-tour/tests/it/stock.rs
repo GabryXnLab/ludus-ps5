@@ -94,7 +94,7 @@ impl Fake<'_> {
         let on = |zone: Zone, text: &str| (text.to_owned(), [zone[0] + 2, zone[1] + 6, 40, 16].map(f64::from));
         let tabs = &s.tabs;
         match self.at {
-            At::World => vec![],
+            At::World => s.enter[0].needs.iter().map(|n| on(n.zone, &n.text)).collect(),
             At::Menu(_) => vec![on(s.title, "Terminal"), on(s.protagonist.as_ref().unwrap().player, "Gabry")],
             At::Tab(0) => vec![on(s.title, &tabs[0]), on(s.role_name.zone, "Gabry"), on(s.protagonist.as_ref().unwrap().form, "Spectro")],
             At::Tab(n) => vec![on(s.title, &tabs[n])],
