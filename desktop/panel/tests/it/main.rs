@@ -1,4 +1,5 @@
 mod build;
+mod compositor;
 mod data;
 mod edit;
 mod ludusd;

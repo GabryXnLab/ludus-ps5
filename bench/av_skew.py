@@ -27,8 +27,56 @@ LUDUS = os.path.expanduser("~/.local/bin/ludus")
 W, H = 320, 180
 
 
+class SessioneCorrotta(ValueError):
+    """Un file della sessione corrotto, troncato o che esce dalla cartella: meglio fermarsi che misurare male."""
+
+
+CAMPI = {"frames.jsonl": ("t_ms", "file"), "inputs.jsonl": ("t_ms", "buttons"), "audio.jsonl": ("t_ms", "offset", "len")}
+
+
 def jsonl(p):
-    return [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+    """Righe di un indice della sessione, in ordine di tempo come le rilegge ludus-rec."""
+    out = []
+    for n, x in enumerate(p.read_bytes().splitlines(), 1):
+        if not x.strip():
+            continue
+        try:
+            r = json.loads(x)
+            for k in CAMPI[p.name]:
+                v = r[k]
+                ok = isinstance(v, str) if k == "file" else type(v) is int and v >= 0
+                if not ok:
+                    raise ValueError(f"campo {k} non valido: {v!r}")
+        except (ValueError, KeyError, TypeError) as e:
+            raise SessioneCorrotta(f"{p}:{n}: {type(e).__name__}: {e}") from e
+        if "file" in CAMPI[p.name] and (os.path.isabs(r["file"]) or ".." in Path(r["file"]).parts):
+            raise SessioneCorrotta(f"{p}:{n}: «{r['file']}» esce dalla sessione")
+        out.append(r)
+    return sorted(out, key=lambda r: r["t_ms"])
+
+
+def chiusura(d):
+    """`end.json`, come lo controlla ludus-rec: se `meta.json` lo dichiara deve esserci, con le righe di ogni indice."""
+    try:
+        meta = d / "meta.json"
+        if not meta.exists() or not json.loads(meta.read_bytes()).get("declares_end"):
+            return
+        want = json.loads((d / "end.json").read_bytes())
+        got = {}
+        for k in ("inputs", "owner", "events", "frames", "audio"):
+            p = d / f"{k}.jsonl"
+            got[k] = sum(1 for x in p.read_bytes().splitlines() if x.strip()) if p.exists() else 0
+    except (OSError, ValueError, AttributeError) as e:
+        raise SessioneCorrotta(f"{d}: sessione non chiusa o end.json illeggibile: {type(e).__name__}: {e}") from e
+    if got != want:
+        raise SessioneCorrotta(f"{d / 'end.json'}: sessione incompleta o modificata: righe {got}, dichiarate {want}")
+
+
+def leggi_frame(p):
+    b = p.read_bytes()
+    if len(b) != W * H * 3:
+        raise SessioneCorrotta(f"{p}: {len(b)} byte, non un frame {W}x{H} RGB")
+    return b
 
 
 def changed(a, b):
@@ -40,9 +88,19 @@ class Audio:
     def __init__(self, d):
         self.chunks = jsonl(d / "audio.jsonl")
         self.ts = [c["t_ms"] for c in self.chunks]
-        self.wav = wave.open(str(d / "audio.wav"))
+        try:
+            self.wav = wave.open(str(d / "audio.wav"))
+        except (wave.Error, EOFError) as e:
+            raise SessioneCorrotta(f"{d / 'audio.wav'}: {type(e).__name__}: {e}") from e
         self.ch = self.wav.getnchannels()
         self.cache = {}
+        # Un wav non chiuso (0 campioni in testa) o tagliato darebbe «nessun suono» in silenzio.
+        campioni = self.wav.getnframes() * self.ch
+        if (d / "audio.wav").stat().st_size != 44 + campioni * 2:
+            raise SessioneCorrotta(f"{d / 'audio.wav'}: troncato o non chiuso")
+        for c in self.chunks:
+            if c["offset"] + c["len"] > campioni:
+                raise SessioneCorrotta(f"{d / 'audio.jsonl'}: blocco oltre i {campioni} campioni di audio.wav")
 
     def rms(self, i):
         if i not in self.cache:
@@ -76,8 +134,8 @@ def video_lat(d, frames, ft, t):
     k = bisect.bisect_right(ft, t)
     if k == 0 or k >= len(frames) or not (d / frames[k - 1]["file"]).exists():
         return None  # le corse del cancello tengono i jsonl e cancellano i frame
-    base = (d / frames[k - 1]["file"]).read_bytes()
-    return next((f["t_ms"] - t for f in frames[k : k + 10] if (d / f["file"]).exists() and changed(base, (d / f["file"]).read_bytes())), None)
+    base = leggi_frame(d / frames[k - 1]["file"])
+    return next((f["t_ms"] - t for f in frames[k : k + 10] if (d / f["file"]).exists() and changed(base, leggi_frame(d / f["file"]))), None)
 
 
 def pct(xs, p):
@@ -85,6 +143,7 @@ def pct(xs, p):
 
 
 def analizza(d):
+    chiusura(d)
     frames = jsonl(d / "frames.jsonl")
     ft = [f["t_ms"] for f in frames]
     audio = Audio(d)

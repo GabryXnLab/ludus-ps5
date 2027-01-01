@@ -84,6 +84,9 @@ pub struct RoleGuide {
     pub mode: String,
     pub source: String,
     pub sets: Vec<String>,
+    /// Quanti pezzi al massimo servono di un set («4» o «2» di «4+2»). Un set assente non ha limite.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pieces: BTreeMap<String, usize>,
     /// Statistiche principali buone per slot, la migliore per prima.
     pub mains: BTreeMap<String, Vec<String>>,
     /// Quanto vale un tiro pieno di ogni secondaria (0-1). Assente = 0.
@@ -106,6 +109,19 @@ pub struct RoleGuide {
     /// La guida vuole più di un pezzo nello slot del principale: dal secondo in poi va bene un nome qualsiasi.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lead_doubled: bool,
+    /// L'altra fonte vuole un set principale che questa non nomina: vale questa, finché l'utente non sceglie i set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dissent: Option<Dissent>,
+}
+
+/// I set secondo un'altra fonte, dove le due non concordano su quello da più pezzi.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Dissent {
+    pub source: String,
+    /// (set, pezzi), come li dà la fonte.
+    pub sets: Vec<(String, usize)>,
+    /// I set, dell'una e dell'altra, su cui non concordano: non se ne scarta niente.
+    pub disputed: Vec<String>,
 }
 
 impl RoleGuide {

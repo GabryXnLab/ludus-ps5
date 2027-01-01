@@ -7,7 +7,9 @@ mod goal;
 mod labels;
 mod lead;
 mod read;
+mod six;
 mod teams;
+mod weigh;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

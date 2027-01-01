@@ -12,7 +12,7 @@ fn stats(list: &[(&str, f64)]) -> Stats {
 }
 
 fn base(base: &[(&str, f64)], bonus: &[(&str, f64)]) -> Base {
-    Base { base: stats(base), bonus: BTreeMap::from([("bonus".into(), stats(bonus))]), unknown: Vec::new() }
+    Base { base: stats(base), bonus: BTreeMap::from([("bonus".into(), stats(bonus))]), ..Default::default() }
 }
 
 /// I numeri di un personaggio vero al livello 90 con un'arma a 5 stelle (client 4.0.0).

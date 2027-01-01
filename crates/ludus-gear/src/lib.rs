@@ -19,6 +19,7 @@ pub mod score;
 pub mod store;
 pub mod teams;
 pub mod upgrade;
+pub mod weigh;
 
 pub use catalog::Catalog;
 pub use choices::{Book, Choices};

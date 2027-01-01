@@ -313,6 +313,39 @@ fn a_floor_moves_the_build_only_as_far_as_needed() {
     assert!(picked(&blind) == picked(&free) && blind.floors[0].value.is_err());
 }
 
+/// Un cono che dà vita: al grado 5 la soglia è già raggiunta, al grado 1 serve un pezzo in più. Di più copie impugnate non si sa
+/// quale sia la sua: conta la meno cresciuta.
+#[test]
+fn a_floor_counts_the_rank_of_the_owned_weapon() {
+    use ludus_gear::goal::{Base, Bases};
+    let was = guide("a", &["S"]);
+    let of = |n: f64| Base { base: [("hp".to_owned(), n)].into(), ..Default::default() };
+    let bases = Bases {
+        rarity: 5,
+        level: 80,
+        roles: [("a".to_owned(), of(1000.0))].into(),
+        weapons: [("w".to_owned(), Base { ranks: [200.0, 300.0, 400.0, 500.0].map(of).into(), ..of(100.0) })].into(),
+        sets: [("S".to_owned(), Default::default())].into(),
+        mains: [("body", "crit_rate"), ("feet", "spd")].map(|(s, m)| (s.to_owned(), [(m.to_owned(), 1.0)].into())).into(),
+        ..Default::default()
+    };
+    let copy = |id: &str, rank, worn| Weapon { id: id.into(), weapon: "w".into(), name: "W".into(), rarity: Some(5), level: Some(80), rank, locked: None, worn: Some(worn) };
+    let reached = |weapons: Vec<Weapon>, wants: bool| {
+        let mut i = inventory(&["a"], vec![body("b1", "S", 30.0, None), body("b2", "S", 30.0, None), feet("f1", "S", 30.0, None), feet("f2", "S", 30.0, None)]);
+        (i.roles[0].weapon, i.weapons) = ((!wants).then(|| "w".into()), weapons);
+        let mut c = Choices::default();
+        c.set("a", BASE, Value::Floor("hp".into(), Some(1.0)), Some(&was)).unwrap();
+        let guides = vec![RoleGuide { weapons: if wants { strings(&["w"]) } else { vec![] }, ..was.clone() }];
+        proposals(&boost(), &c.apply(Catalog { guides, bases: Some(bases.clone()), ..Default::default() }), &i).remove(0).floors[0].value.clone().unwrap()
+    };
+    let one = reached(vec![], false);
+    let more = |weapons, wants| (reached(weapons, wants) - one).round();
+    assert_eq!(more(vec![copy("1", Some(5), true)], false), 400.0);
+    assert_eq!(more(vec![copy("1", Some(5), true), copy("2", Some(3), true), copy("3", Some(1), false)], false), 200.0, "la libera non è la sua");
+    assert_eq!(more(vec![copy("1", None, true)], false), 0.0, "grado non letto: il più basso");
+    assert_eq!(more(vec![copy("1", Some(4), false), copy("2", Some(2), true)], true), 300.0, "la copia proposta, non quella di un altro");
+}
+
 /// Velocità 100 di partenza e 120 chieste: entrano gli stivali di velocità, anche se quelli di attacco hanno secondarie migliori.
 #[test]
 fn a_speed_floor_changes_the_boots() {

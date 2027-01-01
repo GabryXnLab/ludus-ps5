@@ -137,6 +137,30 @@ def test_override_wins(tmp_path):
         run(tmp_path)
 
 
+def test_alternatives_are_added_after_the_mains_of_the_guide(tmp_path):
+    def guide(role, feet):
+        return {"role": role, "source": "client", "mains": {"feet": feet, "body": ["hp_pct"]}}
+
+    def catalog():
+        roles = [{"id": "1", "name": "Clara"}, {"id": "2", "name": "Bailu"}, {"id": "3", "name": "Nuova"}]
+        return {"roles": roles, "guides": [guide("1", ["atk_pct"]), guide("2", ["spd"])]}
+
+    path = tmp_path / "alternatives.json"
+    before = catalog()
+    gc.add_alternatives(before, path)
+    assert before == catalog(), "senza il file non cambia niente"
+    more = {"role": "Clara", "source": "una guida", "mains": {"feet": ["spd", "atk_pct"]}}
+    path.write_text(json.dumps([more]))
+    after = catalog()
+    gc.add_alternatives(after, path)
+    changed = {"role": "1", "source": "client; alternative: una guida", "mains": {"feet": ["atk_pct", "spd"], "body": ["hp_pct"]}}
+    assert after["guides"] == [changed, guide("2", ["spd"])]
+    for wrong in (more | {"role": "Nuova"}, more | {"role": "Clar"}, more | {"mains": {"feet": ["velocità"]}}, more | {"mains": {"body": ["spd"]}}):
+        path.write_text(json.dumps([wrong]))
+        with pytest.raises(gc.ImportFailed):
+            gc.add_alternatives(catalog(), path)
+
+
 def test_who_can_wield_what(tmp_path):
     catalog = run(tmp_path)[1]
     [traits] = catalog["farm"]["traits"].values()

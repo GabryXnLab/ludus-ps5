@@ -11,7 +11,7 @@ mod weakest;
 use std::path::PathBuf;
 
 use kosmos::prelude::*;
-use kosmos_shell::Form;
+use ludus_panel::place::Form;
 use ludus_panel::Command;
 use ludus_panel::state::{Mood, points};
 

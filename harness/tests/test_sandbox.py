@@ -85,6 +85,14 @@ def test_timeout_e_riuso(sb):
     assert "NameError" in sb.run("z").error
 
 
+def test_un_avvio_lento_non_consuma_la_scadenza_del_codice(tmp_path, monkeypatch):
+    argv = Sandbox._argv
+    monkeypatch.setattr(Sandbox, "_argv", lambda self: ["sh", "-c", 'sleep 1.5; exec "$@"', "sh", *argv(self)])
+    with Sandbox(tmp_path / "work", timeout_s=1.0) as s:
+        r = s.run("1 + 1")
+        assert r.stdout.strip() == "2" and not r.timed_out, r
+
+
 def test_bwrap_assente(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
     with pytest.raises(SandboxError):

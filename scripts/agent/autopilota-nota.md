@@ -19,7 +19,7 @@ LIBERTÀ (decisa dal proprietario il 2026-10-30, «integrare e costruire tutto»
 LUDUS-PC SPENTO O FUORI RETE (01:00-08:00, o irraggiungibile): non aspettare. Lavora su ciò che si fa da dev-server (codice,
 test su fixtures, documenti) e annota in __PROSSIMO__ il residuo che richiede ludus-pc. Se non c'è niente da fare senza ludus-pc,
 chiudi subito la sessione senza commit: l'autopilota aspetta un'ora e riprova.
-Subagenti: fino a 2 in background su voci con file diversi, nello stesso checkout (niente worktree: non c'è lo script).
+Subagenti: lo sciame della nota generica, nello stesso checkout (niente worktree: non c'è lo script).
 Nucleo (contratti in proto/, tipi, arbitro) lo scrivi tu con un
 test; contorno meccanico > ~5 file al correttore (sonnet) con la mappa file:riga di un esploratore (haiku); brief comune in
 scripts/agent/brief-subagente.md (il prompt non lo ricopia).

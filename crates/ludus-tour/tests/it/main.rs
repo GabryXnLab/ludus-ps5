@@ -1,8 +1,10 @@
 mod album;
 mod battle;
+mod clock;
 mod stock;
 mod tour;
 mod databank;
+mod planfill;
 mod plans;
 mod relabel;
 mod shelf;

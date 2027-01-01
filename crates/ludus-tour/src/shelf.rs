@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::screens::{RarityColor, Sign, Zone};
 use crate::stock::arrow;
-use crate::tour::{rarity, text, Console};
+use crate::tour::{BEAT, rarity, text, Console};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +51,19 @@ pub struct LabelButtons {
 pub struct Frame {
     pub color: [u8; 3],
     pub near: u8,
+    /// L'altro estremo del battito. Con questo vale la tinta, non la luce: la stessa schermata di Zenless era 1,2 volte più chiara
+    /// l'1/1 che il giorno prima, e il cursore usciva dal colore in 10 fotogrammi su 24.
+    #[serde(default)]
+    pub to: Option<[u8; 3]>,
+}
+
+/// Sotto questa differenza fra i canali la tinta è rumore: il cursore ne ha almeno 110 anche sui bordi.
+const VIVID: u8 = 90;
+
+/// La tinta: il colore senza la parte grigia, a luce piena. Sui bordi il video ci mescola del chiaro.
+fn hue(p: [u8; 3]) -> Option<[i32; 3]> {
+    let (low, top) = (*p.iter().min()?, *p.iter().max()?);
+    (top - low >= VIVID).then(|| p.map(|c| i32::from(c - low) * 255 / i32::from(top - low)))
 }
 
 /// Un tasto e cosa si deve vedere dopo: il cursore (riquadro o freccia), un testo, o tutti e due.
@@ -66,6 +79,14 @@ pub struct Go {
     pub arrow: Option<Zone>,
     #[serde(default)]
     pub shows: Option<Sign>,
+    /// Cosa si deve leggere prima di premere, a ogni pressione. Obbligatorio per OPT ([`unguarded`]).
+    #[serde(default)]
+    pub needs: Option<Sign>,
+}
+
+/// OPT apre il menu solo dal mondo: con lo Storage di Zenless aperto smonta (01/01, dal vivo), nell'inventario di Star Rail blocca.
+pub(crate) fn unguarded(enter: &[Go]) -> Option<String> {
+    enter.iter().find(|g| g.button == "OPT" && g.needs.is_none()).map(|g| format!("OPT («{}») senza `needs`: in un'altra schermata non apre il menu", g.expect))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +111,17 @@ pub struct Page {
     pub least_rarity: u8,
     #[serde(default)]
     pub wearers: Option<Wearers>,
+    /// → in fondo a una riga torna alla sua prima casella, e ↓ dall'ultima riga alla prima: la fine non si vede, e ci si ferma al
+    /// numero che il gioco scrive in `count`.
+    #[serde(default)]
+    pub wraps: bool,
+    /// Il pannello compare in dissolvenza: quanto deve restare uguale per crederlo fermo.
+    #[serde(default = "quick")]
+    pub fade_ms: u64,
+}
+
+fn quick() -> u64 {
+    17
 }
 
 /// Chi indossa un pezzo quando il giro dei personaggi non lo può vedere: lo stesso personaggio in un'altra forma. Lo dice
@@ -99,7 +131,11 @@ pub struct Page {
 pub struct Wearers {
     pub zone: Zone,
     /// Nome nel catalogo → impronta (vedi [`print_of`]), presa da una foto guardata a occhio.
+    #[serde(default)]
     pub known: std::collections::BTreeMap<String, String>,
+    /// Il gioco mostra il ritratto del personaggio, lo stesso delle icone del catalogo: quanti pixel è largo a schermo.
+    #[serde(default)]
+    pub icon: Option<u32>,
 }
 
 /// Distanza media per canale fra due impronte dello stesso personaggio: misurata fino a 1,4; fra personaggi diversi da 4,0.
@@ -197,13 +233,28 @@ pub struct Panel {
     /// Dove il gioco dice che la casella non è un pezzo ma altro (un materiale), e le parole che lo dicono.
     #[serde(default)]
     pub other: Option<(Zone, String)>,
+    /// Il grado di un'arma in stelle: il centro di ognuna. Accese sono le chiare.
+    #[serde(default)]
+    pub stars: Vec<[u32; 2]>,
     /// Dove si legge che è indossato, e la parola che lo dice. Ciò che la segue, se c'è, è il nome di chi lo indossa.
-    pub worn: (Zone, String),
+    #[serde(default)]
+    pub worn: Option<(Zone, String)>,
+    /// Dove sta il ritratto di chi lo indossa, nei giochi che mostrano quello: i centri possibili, dal più basso.
+    #[serde(default)]
+    pub portraits: Vec<[u32; 2]>,
     pub rarity: RarityColor,
     #[serde(default)]
     pub locked: Option<crate::screens::Lamp>,
     #[serde(default)]
     pub discarded: Option<crate::screens::Lamp>,
+}
+
+/// Quanto del ritratto si guarda attorno al centro, dentro il suo bordo; e di una stella.
+const FACE: u32 = 8;
+const STAR: u32 = 1;
+
+fn around([x, y]: [u32; 2], half: u32) -> Zone {
+    [x - half, y - half, 2 * half + 1, 2 * half + 1]
 }
 
 /// Pagine da sfogliare in un verso prima di arrendersi.
@@ -226,7 +277,11 @@ impl Frame {
     }
 
     fn is(&self, p: &image::Rgb<u8>) -> bool {
-        p.0.iter().zip(self.color).all(|(a, b)| a.abs_diff(b) <= self.near)
+        let Some(to) = self.to else {
+            return p.0.iter().zip(self.color).all(|(a, b)| a.abs_diff(b) <= self.near);
+        };
+        let (Some(seen), Some(from), Some(to)) = (hue(p.0), hue(self.color), hue(to)) else { return false };
+        (0..=8).any(|t| (0..3).all(|i| (seen[i] - from[i] - (to[i] - from[i]) * t / 8).abs() <= i32::from(self.near)))
     }
 
     /// Segue un percorso confermando ogni tasto. Se un passo più avanti è già a schermo si riparte da lì.
@@ -243,12 +298,34 @@ impl Frame {
         for (n, go) in path.iter().enumerate().skip(from) {
             let mut done = false;
             for _ in 0..3 {
-                if go.button == "X" && !self.seen(size, console, &path[n - 1])? {
-                    return Err(format!("«{}»: il cursore non è dove serve, non premo ✕", go.expect));
+                // Il cursore che pulsa può uscire dal suo colore per qualche fotogramma (Zenless, 1/1): si aspetta di rivederlo.
+                let since = console.now();
+                while go.button == "X" && !self.seen(size, console, &path[n - 1])? {
+                    if console.since(since) > Duration::from_millis(2500) {
+                        return Err(format!("«{}»: il cursore non è dove serve, non premo ✕", go.expect));
+                    }
+                    console.wait(Duration::from_millis(60));
+                }
+                while let Some(sign) = &go.needs {
+                    if written(console, sign)? {
+                        break;
+                    }
+                    // Un menu lento ad aprirsi: il mondo non si vede più, e ripremere lo chiuderebbe.
+                    done = self.seen(size, console, go)?;
+                    if done {
+                        break;
+                    }
+                    if console.since(since) > Duration::from_millis(2500) {
+                        return Err(format!("«{}»: non leggo «{}», la schermata non è quella di partenza: non premo {}", go.expect, sign.text, go.button));
+                    }
+                    console.wait(Duration::from_millis(60));
+                }
+                if done {
+                    break;
                 }
                 console.press(&go.button, &go.expect)?;
-                let start = Instant::now();
-                while !done && start.elapsed() < Duration::from_millis(2500) {
+                let start = console.now();
+                while !done && console.since(start) < Duration::from_millis(2500) {
                     console.wait(Duration::from_millis(60));
                     done = self.seen(size, console, go)?;
                 }
@@ -306,9 +383,12 @@ impl ShelfScreens {
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
         let steps = || self.enter.iter().chain(&self.leave).chain(&self.grasp);
-        let mut zones: Vec<Zone> = steps().flat_map(|g| [g.cursor, g.arrow, g.shows.as_ref().map(|s| s.zone)]).flatten().collect();
+        let mut zones: Vec<Zone> = steps().flat_map(|g| [g.cursor, g.arrow, g.shows.as_ref().map(|s| s.zone), g.needs.as_ref().map(|s| s.zone)]).flatten().collect();
         zones.extend(self.pages.iter().flat_map(|p| [p.grid.area(), p.panel.bounds(), p.title.zone, p.count]));
         for page in &self.pages {
+            if page.panel.worn.is_some() != page.panel.portraits.is_empty() {
+                errors.push(format!("{}: chi lo indossa si dice con `worn` o con `portraits`, uno dei due", page.id));
+            }
             if page.wearers.as_ref().is_some_and(|w| !crate::album::contains(page.panel.bounds(), w.zone)) {
                 errors.push(format!("{}: il ritratto di chi indossa sta fuori dalla foto", page.id));
             }
@@ -323,6 +403,7 @@ impl ShelfScreens {
                 errors.push(format!("✕ («{}») senza un cursore visto subito prima", go.expect));
             }
         }
+        errors.extend(unguarded(&self.enter));
         // Dentro l'inventario ci si sposta soltanto: gli altri tasti potenziano, bloccano o distruggono.
         let turns: &[&str] = if self.release == 0 { &["L1", "R1", "L2", "R2"] } else { &["DN", "UP"] };
         for button in self.turn.iter().filter(|b| !turns.contains(&b.as_str())) {
@@ -368,8 +449,8 @@ impl ShelfScreens {
                     return self.follow(console, &self.grasp);
                 }
                 console.press(button, "la pagina accanto")?;
-                let (before, start) = (now.clone(), Instant::now());
-                while (now == before || now.is_empty()) && start.elapsed() < Duration::from_millis(1500) {
+                let (before, start) = (now.clone(), console.now());
+                while (now == before || now.is_empty()) && console.since(start) < Duration::from_millis(1500) {
                     console.wait(Duration::from_millis(60));
                     now = title(console)?;
                 }
@@ -388,7 +469,7 @@ impl Panel {
     /// Le zone di testo, nell'ordine in cui stanno nella striscia.
     pub fn zones(&self) -> Vec<Zone> {
         let mut all = self.head.clone();
-        all.extend([self.main, self.subs, self.set, self.rank.as_ref().map(|r| r.0), self.other.as_ref().map(|o| o.0), self.pile.as_ref().map(|p| p.0), Some(self.worn.0)].into_iter().flatten());
+        all.extend([self.main, self.subs, self.set, self.rank.as_ref().map(|r| r.0), self.other.as_ref().map(|o| o.0), self.pile.as_ref().map(|p| p.0), self.worn.as_ref().map(|w| w.0)].into_iter().flatten());
         all
     }
 
@@ -424,7 +505,8 @@ impl Panel {
     /// Tutto ciò che si guarda: i testi, le icone e il colore della rarità.
     pub(crate) fn parts(&self) -> Vec<Zone> {
         let lamps = [&self.locked, &self.discarded].into_iter().flatten().map(|l| l.zone).chain(self.emblem.as_ref().map(|e| e.zone));
-        self.zones().into_iter().chain(lamps).chain([self.rarity.zone]).collect()
+        let dots = self.stars.iter().map(|s| around(*s, STAR)).chain(self.portraits.iter().map(|p| around(*p, FACE)));
+        self.zones().into_iter().chain(lamps).chain(dots).chain([self.rarity.zone]).collect()
     }
 
     /// Il rettangolo che contiene tutto ciò che si guarda.
@@ -452,6 +534,22 @@ impl Panel {
             inside.then(|| Line { text: l.text.clone(), rect: [left, top, l.rect[2], l.rect[3]] })
         };
         self.zones().iter().map(|z| lines.iter().filter_map(|l| within(l, *z)).collect()).collect()
+    }
+
+    /// Il ritratto di chi lo indossa, in una foto del pannello. Dove non c'è, il fondo è scuro.
+    pub(crate) fn portrait(&self, shot: &RgbImage) -> Option<RgbImage> {
+        let [ox, oy] = self.origin();
+        let lit = |p: &image::Rgb<u8>| p.0.iter().map(|c| u32::from(*c)).sum::<u32>() > 150;
+        self.portraits.iter().map(|[x, y]| crop(shot, around([x - ox, y - oy], FACE))).find(|a| a.pixels().filter(|p| lit(p)).count() * 5 > a.pixels().len() * 2)
+    }
+
+    pub(crate) fn lit_stars(&self, shot: &RgbImage) -> u32 {
+        let [ox, oy] = self.origin();
+        let bright = |[x, y]: &[u32; 2]| {
+            let star = crop(shot, around([x - ox, y - oy], STAR));
+            star.pixels().map(|p| p.0.iter().map(|c| u32::from(*c)).sum::<u32>()).sum::<u32>() / star.pixels().len() as u32 > 450
+        };
+        self.stars.iter().filter(|s| bright(s)).count() as u32
     }
 
     pub fn origin(&self) -> [u32; 2] {
@@ -514,12 +612,18 @@ enum Move {
 /// 2026-12-30 un cursore è arrivato dopo 450: ripremendo si è saltato un pezzo.
 const CURSOR: Duration = Duration::from_millis(1000);
 const SCROLL: Duration = Duration::from_millis(70);
+/// Per quanto il cursore che pulsa può non riconoscersi restando fermo dov'è.
+const BLINK: Duration = Duration::from_millis(150);
 /// Quanto resta fermo il cursore quando a dire che la griglia è scorsa è solo il pannello: più del suo ritardo. Il 2026-12-30 il
 /// pannello è cambiato prima che il cursore scendesse, e il giro si è creduto ancora sulla riga di sopra.
 const UNSEEN: Duration = Duration::from_millis(600);
 /// Armi uguali in fila sono la norma; fra i pezzi con statistiche a caso un pannello uguale è quasi sempre in ritardo (tre su 2551
 /// il 2026-12-30), e si aspetta il triplo.
 const PANEL: Duration = Duration::from_millis(400);
+/// Quante volte, a metà riga, si lasciano arrivare i tasti arretrati prima di arrendersi: con le riprove 45 s.
+const DEAF: usize = 5;
+/// Quanto può restare vuoto un pannello prima di fermarsi: misurato 230-330 ms, con margine per un PC carico.
+const EMPTY: Duration = Duration::from_secs(3);
 
 pub struct Walk<'a, C> {
     pub console: &'a mut C,
@@ -532,13 +636,15 @@ pub struct Walk<'a, C> {
 
 impl<'a, C: Console> Walk<'a, C> {
     pub fn new(console: &'a mut C, screens: &'a ShelfScreens, page: &'a Page) -> Result<Self, String> {
-        let start = Instant::now();
+        let start = console.now();
         loop {
             let frame = console.pixels([0, 0, screens.size[0], screens.size[1]])?;
-            if let Some(at) = page.grid.cursor(&screens.cursor, &frame) {
+            // Dove il pannello passa dal nero, il cursore c'è già prima della scritta.
+            let ready = !page.wraps || page.panel.written(&frame);
+            if let Some(at) = page.grid.cursor(&screens.cursor, &frame).filter(|_| ready) {
                 return Ok(Self { console, screens, page, frame, at, patience: CURSOR });
             }
-            if start.elapsed() > Duration::from_secs(3) {
+            if console.since(start) > Duration::from_secs(3) {
                 return Err(format!("{}: non vedo il cursore nella griglia, non premo", page.id));
             }
             console.wait(Duration::from_millis(30));
@@ -558,7 +664,7 @@ impl<'a, C: Console> Walk<'a, C> {
             return false;
         }
         image::imageops::replace(&mut then, photo, i64::from(bounds[0]), i64::from(bounds[1]));
-        self.at.0 == last.column && !self.page.panel.changed(&then, &self.frame)
+        self.at.0 == last.column && !rewritten(&self.page.panel.zones(), &then, &self.frame)
     }
 
     /// Tutti i pezzi dall'inizio, a serpentina: `keep` riceve la foto del pannello di ognuno.
@@ -576,7 +682,7 @@ impl<'a, C: Console> Walk<'a, C> {
         if before.is_empty() && (self.at.0 != 0 || self.at.1.abs_diff(self.page.grid.first[1] + self.page.grid.first[3]) > 6) {
             return Err(format!("{}: il cursore parte da {:?}, non dalla prima casella", self.page.id, self.at));
         }
-        let start = Instant::now();
+        let start = self.console.now();
         let is_poor = |s: &Shot| s.rarity.is_some_and(|r| r < self.page.least_rarity);
         let mut poor = before.iter().rev().take_while(|s| is_poor(s)).count() as u32;
         let (mut n, mut same) = (before.len(), false);
@@ -587,29 +693,48 @@ impl<'a, C: Console> Walk<'a, C> {
         };
         let earlier = before.last().map_or(0, |s| s.ms);
         let mut taken = !before.is_empty();
+        let total = if self.page.wraps { Some(self.total()?.0.ok_or(format!("{}: non leggo quanti pezzi ci sono", self.page.id))?) } else { None };
         loop {
             if !std::mem::take(&mut taken) {
                 let bounds = self.page.panel.bounds();
-                let shot = Shot { n, column: self.at.0, rarity: self.rarity(), same, ms: earlier + start.elapsed().as_millis() as u64 };
+                let shot = Shot { n, column: self.at.0, rarity: self.rarity(), same, ms: earlier + self.console.since(start).as_millis() as u64 };
                 poor = if shot.rarity.is_some_and(|r| r < self.page.least_rarity) { poor + 1 } else { 0 };
                 let photo = crop(&self.frame, bounds);
                 visit(self, shot, photo)?;
                 n += 1;
             }
-            if poor >= self.page.grid.columns {
+            if poor >= self.page.grid.columns || total == Some(n) {
                 return Ok(n);
             }
             let edge = if right { self.page.grid.columns - 1 } else { 0 };
             let column = self.at.0;
-            let mut moved = if column == edge { Move::Stuck } else { self.step(if right { "RT" } else { "LT" })? };
-            // Fuori dai bordi, bloccato vuol dire che la riga è finita: è l'ultima.
+            let side = if right { "RT" } else { "LT" };
+            let mut moved = if column == edge { Move::Stuck } else { self.step(side)? };
+            // Fuori dai bordi o i pezzi sono finiti, e lo dice il conto del gioco, o il gioco è sordo: i tasti arretrati arriveranno
+            // tutti insieme (31/12, reliquia 1400 e cono 22). Si aspettano e si riprova; mai ↓, che porterebbe su una riga ignota.
+            let mut waits = 0;
+            while moved == Move::Stuck && column != edge {
+                let end = self.finished(n);
+                if end.is_ok() || waits == DEAF {
+                    return end;
+                }
+                waits += 1;
+                let since = self.console.now();
+                while self.console.since(since) < self.patience * 3 {
+                    self.console.wait(BEAT);
+                }
+                // Dove oltre il bordo si va a capo, gli arretrati possono aver cambiato riga: ripremendo si salterebbero dei pezzi.
+                let now = self.console.pixels(self.whole())?;
+                if self.page.grid.cursor(&self.screens.cursor, &now).is_some_and(|at| at.1.abs_diff(self.at.1) > 4) {
+                    return Err(format!("{}: dopo {n} pezzi i tasti in ritardo hanno cambiato riga: ne salterei, mi fermo", self.page.id));
+                }
+                moved = self.step(side)?;
+            }
+            // In fondo alla riga.
             if moved == Move::Stuck {
                 moved = self.step("DN")?;
                 if moved == Move::Stuck {
                     return self.finished(n);
-                }
-                if column != edge && self.at.0 >= column {
-                    return Err(format!("{}: fermo al pezzo {n}, colonna {column}, ma sotto ce ne sono altri: ne salterei", self.page.id));
                 }
                 // L'ultima riga può essere più corta: il cursore finisce sul suo ultimo pezzo, e si prosegue verso l'altro lato.
                 if self.at.0 != column && right {
@@ -625,9 +750,15 @@ impl<'a, C: Console> Walk<'a, C> {
     }
 
     fn finished(&mut self, n: usize) -> Result<usize, String> {
+        let (total, written) = self.total()?;
+        if total == Some(n) { Ok(n) } else { Err(format!("{}: fermo dopo {n} pezzi, il gioco dice «{written}»", self.page.id)) }
+    }
+
+    /// Quanti pezzi dice il gioco, e com'è scritto.
+    fn total(&mut self) -> Result<(Option<usize>, String), String> {
         let written = text(&self.console.look(&[self.page.count])?.remove(0));
         let total = written.split('/').next().map(|t| t.chars().filter(char::is_ascii_digit).collect::<String>()).and_then(|t| t.parse::<usize>().ok());
-        if total == Some(n) { Ok(n) } else { Err(format!("{}: fermo dopo {n} pezzi, il gioco dice «{written}»", self.page.id)) }
+        Ok((total, written))
     }
 
     pub(crate) fn whole(&self) -> Zone {
@@ -643,6 +774,14 @@ impl<'a, C: Console> Walk<'a, C> {
         let (area, panel) = (self.page.grid.area(), &self.page.panel);
         let (column, height) = self.at;
         let half = self.page.grid.first[3] / 2;
+        // Oltre l'ultima colonna Wuthering Waves va a capo, e Zenless torna in testa alla riga: un → in ritardo arrivato lì porta sulla riga dopo (31/12, 11 pezzi saltati).
+        let last = self.page.grid.columns - 1;
+        let (edge, opposite) = match button {
+            "RT" => (column + 1 == last, 0),
+            "LT" => (column == 1, last),
+            _ => (false, 0),
+        };
+        let mut wrapped = false;
         // Di lato conta solo la casella accanto: un riquadro visto altrove è un'animazione, non un arrivo.
         let arrived = |at: (u32, u32), frame: &RgbImage| match button {
             "RT" => at.0 == column + 1 && at.1.abs_diff(height) <= 4,
@@ -656,16 +795,24 @@ impl<'a, C: Console> Walk<'a, C> {
         // Il gioco può non sentire i tasti per qualche secondo: il 2026-12-30 due ← di fila, poi due ↓.
         const TRIES: usize = 5;
         let mut back = None;
-        for _ in 0..TRIES {
+        let mut repeated = false;
+        'tries: for _ in 0..TRIES {
             self.console.press(button, "il pezzo accanto")?;
-            let start = Instant::now();
+            let mut start = self.console.now();
             let mut moved: Option<Instant> = None;
-            let mut held = (None, start);
+            let mut held: (Option<(u32, u32)>, Instant) = (None, start);
+            let mut glimpsed = start;
             loop {
                 let frame = self.console.pixels(self.whole())?;
                 let at = self.page.grid.cursor(&self.screens.cursor, &frame);
-                if at != held.0 {
-                    held = (at, Instant::now());
+                // Il riquadro che pulsa cambia altezza di qualche pixel e per qualche fotogramma non si riconosce: è fermo lo stesso. Fra
+                // righe dello stesso set, dove deve starci per `UNSEEN`, il conto non finiva mai (Zenless, 1/1: un ↓ su tre).
+                let gone = self.console.since(glimpsed) > BLINK;
+                if at.is_some_and(|a| gone || held.0.is_none_or(|b| a.0 != b.0 || a.1.abs_diff(b.1) > 4)) {
+                    held = (at, self.console.now());
+                }
+                if at.is_some() {
+                    glimpsed = self.console.now();
                 }
                 // Mentre la griglia scorre un disegno dorato può passare per il cursore: scendendo deve stare fermo, e di più se
                 // dice che la riga è corta.
@@ -675,17 +822,32 @@ impl<'a, C: Console> Walk<'a, C> {
                     Some(_) if button == "DN" => SCROLL,
                     _ => Duration::ZERO,
                 };
-                let here = at.filter(|at| held.1.elapsed() >= rest && arrived(*at, &frame));
+                // Tornati da un a capo la griglia può essere scorsa: l'altezza non dice più nulla.
+                let returned = |at: (u32, u32)| wrapped && at.0 == last - opposite;
+                let here = at.filter(|at| self.console.since(held.1) >= rest && (arrived(*at, &frame) || returned(*at)));
                 if moved.is_none() && here.is_some() {
-                    moved = Some(Instant::now());
+                    moved = Some(self.console.now());
                 }
                 // Dopo uno scorrimento la griglia può somigliare a quella di prima: basta averlo visto una volta.
                 if let (Some(since), Some(at)) = (moved, here.or(at.filter(|at| button == "DN" && at.0 == column))) {
                     let changed = self.page.panel.changed(&before, &frame);
                     // Tornati indietro, il pannello può essere ancora quello del pezzo superato: si aspetta sempre.
-                    if (changed && back.is_none()) || since.elapsed() > if self.page.kind == Kind::Gear { PANEL * 3 } else { PANEL } {
-                        self.at = at;
-                        self.frame = self.settled(frame)?;
+                    // Sull'ultima colonna, dopo un tasto ripetuto, si lascia arrivare quello che forse era solo in ritardo.
+                    let settling = edge && repeated && self.console.since(since) < patience;
+                    let long = if self.page.kind == Kind::Gear { PANEL * 3 } else { PANEL };
+                    if !settling && ((changed && back.is_none()) || self.console.since(since) > long) {
+                        let calm = self.settled(frame)?;
+                        // Mentre il pannello si fermava un tasto sentito due volte può aver portato oltre: la foto sarebbe del pezzo dopo.
+                        if button != "DN" && self.page.grid.cursor(&self.screens.cursor, &calm).is_some_and(|c| c.0 != at.0) {
+                            continue;
+                        }
+                        // Scendendo la griglia può assestarsi ancora: con l'altezza di prima nessun passo di lato combacerebbe (Zenless, 1/1).
+                        let rested = self.page.grid.cursor(&self.screens.cursor, &calm).filter(|c| button == "DN" && c.0 == at.0);
+                        (self.at, self.frame) = (rested.unwrap_or(at), calm);
+                        if button == "DN" && repeated && at.0 == column && self.back_up(&before)? {
+                            repeated = false;
+                            continue 'tries;
+                        }
                         return Ok(if changed { Move::Done } else { Move::Same });
                     }
                 }
@@ -697,10 +859,19 @@ impl<'a, C: Console> Walk<'a, C> {
                 };
                 if back != at && at.is_some_and(beyond) {
                     // Anche dopo averlo visto arrivare: il tasto in ritardo può farsi sentire subito dopo quello ripetuto.
-                    (back, moved) = (at, None);
+                    (back, moved, start) = (at, None, self.console.now());
                     self.console.press(if button == "RT" { "LT" } else { "RT" }, "il pezzo saltato")?;
                 }
-                if (moved.is_none() || here.is_none()) && start.elapsed() > patience {
+                if edge && !wrapped && at.is_some_and(|at| at.0 == opposite) {
+                    (wrapped, back, moved, start) = (true, at, None, self.console.now());
+                    self.console.press(if button == "RT" { "LT" } else { "RT" }, "la riga di prima")?;
+                }
+                if (moved.is_none() || here.is_none()) && self.console.since(start) > patience {
+                    if wrapped {
+                        return Err(format!("{}: andato a capo con {button} e non tornato: salterei dei pezzi, mi fermo", self.page.id));
+                    }
+                    self.regain()?;
+                    repeated = true;
                     break;
                 }
                 self.console.wait(Duration::from_millis(4));
@@ -710,18 +881,71 @@ impl<'a, C: Console> Walk<'a, C> {
         Ok(Move::Stuck)
     }
 
-    /// Il pannello quando due fotogrammi di fila sono uguali: lo stream può consegnarlo a metà.
-    fn settled(&mut self, mut frame: RgbImage) -> Result<RgbImage, String> {
-        for _ in 0..12 {
-            self.console.wait(Duration::from_millis(17));
-            let next = self.console.pixels(self.whole())?;
-            let still = !self.page.panel.changed(&frame, &next);
-            frame = next;
-            if still {
-                break;
+    /// Se il fuoco è finito dove si sfogliano le pagine lo riporta in griglia, sulla casella di prima. Il riquadro là resta acceso
+    /// anche senza fuoco: il 31/12 cinque ↓ dati credendosi in griglia hanno sfogliato cinque pagine.
+    fn regain(&mut self) -> Result<(), String> {
+        let (Some(out), Some(back)) = (self.screens.leave[..self.screens.release].last().and_then(|g| g.shows.as_ref()), self.screens.grasp.first()) else { return Ok(()) };
+        if !written(self.console, out)? {
+            return Ok(());
+        }
+        self.console.press(&back.button, "il fuoco torna in griglia")?;
+        let start = self.console.now();
+        while self.console.since(start) < Duration::from_millis(2500) {
+            self.console.wait(Duration::from_millis(60));
+            let at = self.page.grid.cursor(&self.screens.cursor, &self.console.pixels(self.whole())?);
+            if at.is_some_and(|at| at.0 == self.at.0 && at.1.abs_diff(self.at.1) <= 4) && !written(self.console, out)? {
+                return Ok(());
             }
         }
-        Ok(frame)
+        Err(format!("{}: il fuoco è uscito dalla griglia e non torna sulla stessa casella: mi fermo", self.page.id))
+    }
+
+    /// Dopo un ↓ ripetuto: il primo poteva essere solo in ritardo, e allora si è saltata una riga (31/12, col PC carico: sei pezzi).
+    /// Sale di una: `true` = è la riga di partenza `start`, e si riscende; `false` = è quella saltata, e si prosegue da lì.
+    fn back_up(&mut self, start: &RgbImage) -> Result<bool, String> {
+        let below = self.frame.clone();
+        for again in [false, true] {
+            self.console.press("UP", "la riga sopra")?;
+            let since = self.console.now();
+            while self.console.since(since) < self.patience * 3 {
+                self.console.wait(Duration::from_millis(17));
+                let frame = self.console.pixels(self.whole())?;
+                let Some(at) = self.page.grid.cursor(&self.screens.cursor, &frame) else { continue };
+                if self.page.panel.changed(&below, &frame) || at.1.abs_diff(self.at.1) > 6 {
+                    // Dopo due ↑ il primo può arrivare per ultimo: gli si lascia il tempo.
+                    self.console.wait(if again { self.patience } else { SCROLL });
+                    let frame = if again { self.console.pixels(self.whole())? } else { frame };
+                    self.frame = self.settled(frame)?;
+                    self.at = self.page.grid.cursor(&self.screens.cursor, &self.frame).unwrap_or(at);
+                    let home = !self.page.panel.changed(start, &self.frame);
+                    if again && !home {
+                        return Err(format!("{}: due ↑ e non è la riga di partenza: non so su che riga sono, mi fermo", self.page.id));
+                    }
+                    return Ok(home);
+                }
+            }
+        }
+        Err(format!("{}: ↓ ripetuto e ↑ senza effetto: non so su che riga sono, mi fermo", self.page.id))
+    }
+
+    /// Il pannello quando due fotogrammi di fila sono uguali: lo stream può consegnarlo a metà.
+    fn settled(&mut self, mut frame: RgbImage) -> Result<RgbImage, String> {
+        // Fra un pezzo e l'altro il pannello può restare nero per un momento: fermo sì, ma vuoto. Il limite è a tempo: contando i
+        // giri, un fotogramma consegnato in fretta li finiva prima del nero e se ne teneva la foto (31/12).
+        let (start, long) = (self.console.now(), Duration::from_millis(self.page.fade_ms * 12));
+        loop {
+            self.console.wait(Duration::from_millis(self.page.fade_ms));
+            let next = self.console.pixels(self.whole())?;
+            let written = !self.page.wraps || self.page.panel.written(&next);
+            let still = !self.page.panel.changed(&frame, &next);
+            frame = next;
+            if written && (still || self.console.since(start) > long) {
+                return Ok(frame);
+            }
+            if self.console.since(start) > EMPTY {
+                return Err(format!("{}: il pannello è rimasto vuoto, non ne tengo la foto", self.page.id));
+            }
+        }
     }
 }
 
@@ -741,6 +965,25 @@ fn scrolled(a: &RgbImage, b: &RgbImage, [x, y, w, h]: Zone) -> bool {
     differ * 10 > (w / 5 * (h / 5)) as usize
 }
 
+/// Le scritte di una zona sono altre? Conta le forme, non la luce: fra un'accensione e l'altra della console cambia la curva dei toni
+/// (1/1, Zenless: 162 diventa 327 sui bordi delle lettere), e nessun fattore la riporta. Misurato: al più 20 punti sullo stesso disco, da 689 in su su altri.
+fn rewritten(zones: &[Zone], a: &RgbImage, b: &RgbImage) -> bool {
+    zones.iter().any(|&[x, y, w, h]| {
+        let lit = |i: &RgbImage| {
+            let light: Vec<u32> = (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).map(|(x, y)| i.get_pixel(x, y).0.iter().map(|c| u32::from(*c)).sum()).collect();
+            let top = light.iter().max().copied().unwrap_or(0);
+            light.into_iter().map(|l| l * 10 >= top * 6).collect::<Vec<bool>>()
+        };
+        let (a, b) = (lit(a), lit(b));
+        let (w, h) = (w as usize, h as usize);
+        let close = |m: &[bool], n: usize| {
+            let (x, y) = (n % w, n / w);
+            (y.saturating_sub(1)..(y + 2).min(h)).any(|y| (x.saturating_sub(1)..(x + 2).min(w)).any(|x| m[y * w + x]))
+        };
+        (0..w * h).filter(|n| (a[*n] && !close(&b, *n)) || (b[*n] && !close(&a, *n))).count() > 25
+    })
+}
+
 pub(crate) fn crop(frame: &RgbImage, [x, y, w, h]: Zone) -> RgbImage {
     image::imageops::crop_imm(frame, x, y, w, h).to_image()
 }
@@ -749,11 +992,25 @@ pub(crate) fn crop(frame: &RgbImage, [x, y, w, h]: Zone) -> RgbImage {
 mod tests {
     use super::*;
 
+    /// Zenless, 1/1: la stessa scritta in un'altra accensione della console, più chiara e coi bordi schiariti il doppio.
+    #[test]
+    fn the_same_words_in_another_light_are_not_rewritten() {
+        let words = |at: u32, edge: u8, full: u8| {
+            let mut i = RgbImage::from_pixel(120, 30, image::Rgb([8; 3]));
+            for n in 0..8 {
+                (8..22).for_each(|y| (0..4).for_each(|x| i.put_pixel(at + n * 12 + x, y, image::Rgb([if x == 0 { edge } else { full }; 3]))));
+            }
+            i
+        };
+        assert!(!rewritten(&[[0, 0, 120, 30]], &words(5, 54, 200), &words(5, 109, 250)));
+        assert!(rewritten(&[[0, 0, 120, 30]], &words(5, 54, 200), &words(10, 109, 250)));
+    }
+
     /// Il riquadro vero e, 38 pixel sotto, uno a metà fatto dai suoi lati e dai disegni della riga seguente.
     #[test]
     fn a_half_frame_below_is_not_the_cursor() {
         let grid = Grid { first: [20, 20, 60, 80], step: 70.0, columns: 2, height: 200 };
-        let color = Frame { color: [235, 225, 185], near: 45 };
+        let color = Frame { color: [235, 225, 185], near: 45, to: None };
         let mut frame = RgbImage::new(200, 260);
         let gold = image::Rgb([235, 225, 185]);
         let mut line = |x0: u32, x1: u32, y0: u32, y1: u32| (y0..=y1).for_each(|y| (x0..=x1).for_each(|x| frame.put_pixel(x, y, gold)));
@@ -786,7 +1043,7 @@ mod tests {
         let found = panel.split(&[line("4", 2.0), line("19", 25.0)], zone);
         assert_eq!(found, [vec![], vec![line("4", 2.0)], vec![line("19", 3.0)], vec![]]);
 
-        panel.badges = Some(([70, 52, 20, 60], Frame { color: [80, 165, 130], near: 40 }));
+        panel.badges = Some(([70, 52, 20, 60], Frame { color: [80, 165, 130], near: 40, to: None }));
         let mut shot = RgbImage::new(90, 130);
         assert_eq!(panel.fitted([0, 0], &shot).subs, Some([10, 52, 80, 60]));
         (0..100).for_each(|n| shot.put_pixel(72 + n % 10, 60 + n / 10, image::Rgb([80, 160, 125])));

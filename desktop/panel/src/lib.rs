@@ -3,6 +3,7 @@
 
 pub mod build;
 pub mod command;
+pub mod compositor;
 pub mod data;
 pub mod demo;
 pub mod edit;

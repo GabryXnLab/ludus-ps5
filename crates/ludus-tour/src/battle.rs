@@ -1,7 +1,7 @@
 //! Le battaglie di un dominio col combattimento automatico del gioco. Spende energia vera: ogni tasto che la spende viene dopo
 //! aver letto quanta ce n'è, quanto costa e quanta se ne è già spesa nelle ultime 24 ore; ciò che non si legge ferma tutto.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ludus_gear::read::contains;
 use serde::{Deserialize, Serialize};
@@ -127,6 +127,9 @@ impl BattleScreens {
                 return Err(format!("battaglia: «{}» non dice cosa si vede dopo", go.expect));
             }
         }
+        if let Some(error) = crate::shelf::unguarded(&s.enter) {
+            return Err(format!("battaglia: {error}"));
+        }
         if s.sheet.price.is_none() || s.again.price.is_none() {
             return Err("battaglia: `sheet` e `again` devono dire dove si legge il prezzo".into());
         }
@@ -149,8 +152,8 @@ impl<C: Console> Battle<'_, C> {
         self.choose(&s.category, category)?;
         for _ in 0..3 {
             self.console.press("RT", "la lista dei domini")?;
-            let start = Instant::now();
-            while self.chosen(&s.entry)?.is_none() && start.elapsed() < Duration::from_millis(1500) {
+            let start = self.console.now();
+            while self.chosen(&s.entry)?.is_none() && self.console.since(start) < Duration::from_millis(1500) {
                 self.console.wait(Duration::from_millis(80));
             }
             if self.chosen(&s.entry)?.is_some() {
@@ -215,8 +218,8 @@ impl<C: Console> Battle<'_, C> {
                 return Ok(());
             }
             self.console.press(&s.leave.button, &s.leave.expect)?;
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(2500) && !s.cursor.seen(s.size, self.console, &s.leave)? {
+            let start = self.console.now();
+            while self.console.since(start) < Duration::from_millis(2500) && !s.cursor.seen(s.size, self.console, &s.leave)? {
                 self.console.wait(Duration::from_millis(200));
             }
         }
@@ -234,9 +237,9 @@ impl<C: Console> Battle<'_, C> {
     }
 
     fn appears(&mut self, sign: &Sign, most: Duration) -> Result<(), String> {
-        let start = Instant::now();
+        let start = self.console.now();
         while !self.sees(sign)? {
-            if start.elapsed() > most {
+            if self.console.since(start) > most {
                 return Err(format!("«{}» non compare, mi fermo", sign.text));
             }
             self.console.wait(Duration::from_millis(200));
@@ -249,8 +252,8 @@ impl<C: Console> Battle<'_, C> {
         for _ in 0..3 {
             self.appears(&offer.shows, Duration::from_secs(5))?;
             self.console.press(&offer.button, &offer.shows.text)?;
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_secs(4) {
+            let start = self.console.now();
+            while self.console.since(start) < Duration::from_secs(4) {
                 self.console.wait(Duration::from_millis(200));
                 if !self.sees(&offer.shows)? {
                     return Ok(());
@@ -288,9 +291,9 @@ impl<C: Console> Battle<'_, C> {
         let mut button = "DN";
         let (mut last, mut idle, mut seen) = (String::new(), 0, Vec::new());
         for _ in 0..ROWS {
-            let start = Instant::now();
+            let start = self.console.now();
             let mut found = self.chosen(list)?;
-            while found.as_ref().is_none_or(|n| n.is_empty() || *n == last) && start.elapsed() < Duration::from_millis(1500) {
+            while found.as_ref().is_none_or(|n| n.is_empty() || *n == last) && self.console.since(start) < Duration::from_millis(1500) {
                 self.console.wait(Duration::from_millis(80));
                 found = self.chosen(list)?;
             }
@@ -328,13 +331,13 @@ impl<C: Console> Battle<'_, C> {
     /// Fino alla vittoria, tenendo acceso l'automatico. Rende i secondi.
     fn fight(&mut self) -> Result<u64, String> {
         let s = self.screens;
-        let start = Instant::now();
-        let (mut alive, mut idle, mut pressed) = (Instant::now(), 0, 0);
+        let start = self.console.now();
+        let (mut alive, mut idle, mut pressed) = (self.console.now(), 0, 0);
         loop {
             self.console.wait(Duration::from_millis(500));
             // Due segni: il 30/12 il titolo, letto male una volta, è rimasto letto male, perché un'immagine ferma non si rilegge.
             if contains(&self.read(s.won.zone)?, &s.won.text) || self.sees(&s.again.shows)? {
-                return Ok(start.elapsed().as_secs());
+                return Ok(self.console.since(start).as_secs());
             }
             if s.lost.as_ref().map_or(Ok(false), |l| self.read(l.zone).map(|t| contains(&t, &l.text)))? {
                 return Err("battaglia persa, mi fermo".into());
@@ -342,7 +345,7 @@ impl<C: Console> Battle<'_, C> {
             let auto = s.auto.color.within([0, 0, s.auto.zone[2], s.auto.zone[3]], &self.console.pixels(s.auto.zone)?) >= s.auto.pixels;
             let waiting = self.sees(&s.waiting)?;
             if auto || waiting {
-                alive = Instant::now();
+                alive = self.console.now();
             }
             // Un'animazione copre il pulsante per un attimo: spento vuol dire spento per qualche giro di fila.
             idle = if waiting && !auto { idle + 1 } else { 0 };
@@ -353,8 +356,8 @@ impl<C: Console> Battle<'_, C> {
                 self.console.press(&s.auto.button, "combattimento automatico")?;
                 (idle, pressed) = (0, pressed + 1);
             }
-            if alive.elapsed() > LOST_SIGHT || start.elapsed() > LONGEST {
-                return Err(format!("dopo {} s né la vittoria né il combattimento: mi fermo", start.elapsed().as_secs()));
+            if self.console.since(alive) > LOST_SIGHT || self.console.since(start) > LONGEST {
+                return Err(format!("dopo {} s né la vittoria né il combattimento: mi fermo", self.console.since(start).as_secs()));
             }
         }
     }

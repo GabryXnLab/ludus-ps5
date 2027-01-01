@@ -95,14 +95,55 @@ pub fn load_sample(sample: &Path) -> Result<Sample, String> {
     let (wav, json) = sample_paths(sample);
     let side: serde_json::Value =
         serde_json::from_slice(&fs::read(&json).map_err(|e| format!("{}: {e}", json.display()))?).map_err(|e| format!("{}: {e}", json.display()))?;
-    let num = |v: &serde_json::Value| v.as_f64().ok_or_else(|| format!("{}: campo non numerico", json.display()));
-    let bands = side["bands"].as_array().filter(|b| b.len() == 2).ok_or_else(|| format!("{}: bands", json.display()))?;
-    let params = SoundParams {
-        prefix_ms: num(&side["prefix_ms"])? as u32,
-        threshold: num(&side["threshold"])? as f32,
-        bands: [num(&bands[0])? as f32, num(&bands[1])? as f32],
+    let params = sidecar_params(&side).map_err(|e| format!("{}: {e}", json.display()))?;
+    let pcm = read_wav(&wav)?;
+    if pcm.len() > 2 * RATE as usize {
+        return Err(format!("{}: campione oltre 2 s", wav.display()));
+    }
+    Ok(Sample { pcm, params })
+}
+
+/// Il sidecar secondo `proto/schemas/sound.schema.json`, a mano (nessun validatore JSON Schema nel workspace).
+/// I campi fuori posto si rifiutano: un refuso non deve passare per un valore predefinito.
+fn sidecar_params(side: &serde_json::Value) -> Result<SoundParams, String> {
+    const KEYS: [&str; 6] = ["id", "duration_ms", "prefix_ms", "threshold", "bands", "calibrated"];
+    let o = side.as_object().ok_or("non è un oggetto")?;
+    if let Some(k) = o.keys().find(|k| !KEYS.contains(&k.as_str())) {
+        return Err(format!("campo sconosciuto «{k}»"));
+    }
+    let num = |v: &serde_json::Value, name: &str, min: f64, max: f64| {
+        v.as_f64().filter(|x| (min..=max).contains(x)).ok_or_else(|| format!("{name}: serve un numero in {min}-{max}"))
     };
-    Ok(Sample { pcm: read_wav(&wav)?, params })
+    let int = |name: &str, min: f64, max: f64| {
+        let x = num(&side[name], name, min, max)?;
+        if x.fract() != 0.0 {
+            return Err(format!("{name}: serve un intero"));
+        }
+        Ok(x as u32)
+    };
+    let id_ok = side["id"].as_str().is_some_and(|id| {
+        id.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    });
+    if !id_ok {
+        return Err("id: servono minuscole, cifre e «_»".into());
+    }
+    int("duration_ms", 1.0, 2000.0)?;
+    let bands = side["bands"].as_array().filter(|b| b.len() == 2).ok_or("bands: servono due numeri")?;
+    if let Some(c) = o.get("calibrated") {
+        let ok = c.as_object().is_some_and(|c| c.len() == 3)
+            && c["occurrences"].as_u64().is_some()
+            && c["false_per_hour"].as_f64().is_some_and(|x| x >= 0.0)
+            && c["at"].is_string();
+        if !ok {
+            return Err("calibrated: servono occurrences, false_per_hour e at".into());
+        }
+    }
+    Ok(SoundParams {
+        prefix_ms: int("prefix_ms", 40.0, 500.0)?,
+        threshold: num(&side["threshold"], "threshold", 0.0, 1.0)? as f32,
+        bands: [num(&bands[0], "bands", 0.0, 24000.0)? as f32, num(&bands[1], "bands", 0.0, 24000.0)? as f32],
+    })
 }
 
 /// Taglia `ms` di audio da `t_ms`; scrive `<name>.wav` e `<name>.json` (soglia e bande di partenza, da tarare con `tune`).
@@ -119,7 +160,8 @@ pub fn cut(session: &Path, t_ms: u64, name: &Path, ms: u32) -> Result<(PathBuf, 
     let s = Session::open(session)?;
     let from = ((t_ms as f64 - s.t0_ms) * RATE as f64 / 1000.0).round();
     let len = (ms as usize) * RATE as usize / 1000;
-    if from < 0.0 || from as usize + len > s.mono.len() {
+    // in f64: con un tempo enorme `from as usize + len` traboccherebbe
+    if from < 0.0 || from + len as f64 > s.mono.len() as f64 {
         return Err(format!("{t_ms} ms + {ms} ms fuori dall'audio ({:.0}-{:.0} ms)", s.t0_ms, s.time_of(s.mono.len() as f64)));
     }
     let pcm = &s.mono[from as usize..from as usize + len];
@@ -198,4 +240,20 @@ pub fn format_tune(rows: &[TuneRow]) -> String {
         out += &format!("{:<7.2} {:>3}/{:<4} {:>6} {:>10.1}\n", r.threshold, r.detected, r.marks, r.false_hits, r.false_per_hour);
     }
     out
+}
+
+#[cfg(test)]
+mod sidecar_tests {
+    use super::sidecar_params;
+
+    #[test]
+    fn il_sidecar_segue_gli_esempi_dello_schema() {
+        let lines = |t: &'static str| t.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
+        for doc in lines(include_str!("../../../proto/examples/valid/sound.jsonl")) {
+            sidecar_params(&doc).unwrap();
+        }
+        for case in lines(include_str!("../../../proto/examples/invalid/sound.jsonl")) {
+            assert!(sidecar_params(&case["doc"]).is_err(), "accettato: {}", case["why"]);
+        }
+    }
 }

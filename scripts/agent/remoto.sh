@@ -15,13 +15,17 @@
 # Copia: rsync dei file non ignorati da .gitignore (niente .git, target/, .claude/worktrees), con --delete
 # che toglie i file cancellati qui ma non tocca gli ignorati di là. Il .cargo/config.toml (ignorato) si riscrive
 # con la target di ludus-pc. Gli output restano su ludus-pc: ciò che serve qui si riporta con --riporta.
-# Variabili: LUDUS_REMOTO_HOST, LUDUS_SVEGLIA, LUDUS_REMOTO_MIN_GB, LUDUS_LOCALE, LUDUS_REMOTO_MAX_S.
+# Variabili: LUDUS_REMOTO_HOST, LUDUS_SVEGLIA, LUDUS_REMOTO_MIN_GB, LUDUS_REMOTO_SOLO, LUDUS_LOCALE, LUDUS_REMOTO_MAX_S.
 set -uo pipefail
 
 . "$(dirname "$0")/local.sh"
 HOST=$LUDUS_REMOTO_HOST
 SVEGLIA=$LUDUS_SVEGLIA
-MIN_GB=${LUDUS_REMOTO_MIN_GB:-8}
+# Sotto L3 di igiene/soglie.env (la soglia comune del disco) di là non si compila; LUDUS_REMOTO_MIN_GB la sostituisce per un lancio.
+soglie=${IGIENE_SOGLIE:-$HOME/repos/agent-skills/igiene/soglie.env}
+[ -r "$soglie" ] && . "$soglie"
+MIN_GB=${LUDUS_REMOTO_MIN_GB:-${IGIENE_L3_GB:-}}
+SOLO=${LUDUS_REMOTO_SOLO:-0}
 LOCALE=${LUDUS_LOCALE:-0}
 base='ludus-remoto'
 rtarget='.cache/ludus-remoto/target'
@@ -50,9 +54,14 @@ case "$root" in */.claude/worktrees/*) nome=$(basename "$root") ;; *) nome=main 
 cmd=$(printf '%q ' "$@")
 qui=$PWD
 
-locale() { echo "[remoto] $1: eseguo qui" >&2; cd "$qui" && exec bash -c "$cmd"; }
+# LUDUS_REMOTO_SOLO=1: chi poi usa il binario di là non deve installare quello vecchio dopo una build fatta qui.
+locale() {
+  [ "$SOLO" = 1 ] && { echo "[remoto] $1: serve ludus-pc, non eseguo" >&2; exit 3; }
+  echo "[remoto] $1: eseguo qui" >&2; cd "$qui" && exec bash -c "$cmd"
+}
 
 [ "$LOCALE" = 1 ] && locale "LUDUS_LOCALE=1"
+[ -n "$MIN_GB" ] || locale "soglie del disco non leggibili ($soglie)"
 # 01:00-08:00 ludus-pc è spento per scelta del proprietario (presa Shelly dei router, infra-wiki 2026-10-23):
 # svegliarlo e aspettare i timeout costa solo tempo.
 ora=$(date +%-H); [ "$ora" -ge 1 ] && [ "$ora" -lt 8 ] && locale "$HOST spento di notte (01-08)"

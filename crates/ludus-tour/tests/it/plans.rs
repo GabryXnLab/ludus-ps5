@@ -8,7 +8,7 @@ fn gear(slot: &str, main: &str, name: &str, level: u32) -> Gear {
     Gear { id: format!("{slot}{main}{name}"), name: name.into(), set: "S".into(), slot: slot.into(), rarity: 5, level, main: main.into(), subs: vec![], locked: Some(true), discarded: Some(false), equipped_by: None, pile: Some(1) }
 }
 
-/// Costo 4: il nome conta, il piano tiene anche quello sbagliato. Costo 3: senza la soglia non si sa se serve l'energia, e lo slot resta fuori.
+/// Costo 4: il nome conta, il piano tiene anche quello sbagliato. Costo 3: senza la soglia non si sa se serve l'energia, che resta senza segni.
 #[test]
 fn a_plan_never_discards_what_ludus_would_not() {
     let profile = GameProfile::parse(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games/wuwa/profile.json")).unwrap()).unwrap();
@@ -37,8 +37,8 @@ fn a_plan_never_discards_what_ludus_would_not() {
 
     let (all, rest) = with(None);
     assert_eq!((all.len(), rest), (1, 1));
-    assert_eq!(all[0].out.keys().collect::<Vec<_>>(), ["cost3"]);
-    assert_eq!(all[0].count, Count { agreed: 3, too_kind: 1, wrong: 0, left: 2 });
+    assert!(all[0].out.is_empty() && all[0].leave["cost3"].iter().eq(["energy"]));
+    assert_eq!(all[0].count, Count { agreed: 4, too_kind: 1, wrong: 0, left: 1 });
     assert_eq!(all[0].grown.len(), 1);
 
     // Con la soglia l'energia è fra le volute, e il costo 3 si imposta.

@@ -96,6 +96,10 @@ impl Game {
         }
         match wanted.doubt(gear) {
             Some(Doubt::Roles) => "Manca un personaggio, o la guida di uno".into(),
+            Some(Doubt::Sets(roles)) => {
+                let names: Vec<String> = roles.iter().map(|r| self.role_name(r)).collect();
+                format!("Le fonti non concordano sul set di {}", names.join(", "))
+            }
             Some(Doubt::Slot) => "Una guida vuole il set e non dice con quale principale".into(),
             Some(Doubt::Floor) => "La principale può servire a una soglia che una guida non dà".into(),
             Some(Doubt::Lead(roles)) => {

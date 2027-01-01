@@ -1,4 +1,5 @@
 use ludus_gear::choices::{BASE, Field, Value};
+use ludus_gear::goal::GoalGuide;
 use ludus_gear::{Book, GameProfile};
 use ludus_panel::data::{GameData, Loaded};
 use ludus_panel::farm::FarmView;
@@ -322,4 +323,23 @@ fn the_team_decides_the_mode_in_use_until_the_user_does() {
     p.free_mode();
     compute(&mut p);
     assert_eq!((in_use(&p), sheet(&p).chosen), ("1".to_owned(), team), "ridata al calcolo");
+}
+
+#[test]
+fn the_other_source_is_shown_until_the_user_chooses() {
+    let told = GoalGuide { role: "r1".into(), source: "wiki".into(), sets: vec![("Set tre".into(), 4), ("Set due".into(), 2)], ..Default::default() };
+    let mut p = panel("r1", |d| {
+        if let Loaded::Ready(catalog) = &mut d.catalog {
+            catalog.guides.iter_mut().for_each(|g| g.pieces = [("Set uno".to_owned(), 4)].into());
+        }
+        d.more = Loaded::Ready(vec![told.wants()]);
+    });
+    let s = sheet(&p);
+    let other = s.other_sets.unwrap();
+    assert_eq!((other.source.as_str(), other.names.join(", ").as_str()), ("wiki", "4 Set tre, 2 Set due"));
+    let wanted: Vec<_> = s.sets.wanted().map(|c| (c.id.as_str(), c.pieces)).collect();
+    assert_eq!(wanted, [("Set uno", Some(4))], "vale la guida");
+    p.set(Value::Sets(other.ids));
+    let s = sheet(&p);
+    assert_eq!((s.other_sets, s.sets.wanted().map(|c| c.pieces).collect::<Vec<_>>()), (None, vec![Some(4), Some(2)]));
 }

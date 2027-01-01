@@ -9,8 +9,9 @@ use image::RgbImage;
 use ludus_gear::labels::{Label, Wanted};
 use ludus_gear::{GameProfile, Gear, Inventory};
 
+use crate::kept::Kept;
 use crate::screens::Zone;
-use crate::shelf::{changed, crop, differing, Shot, Walk};
+use crate::shelf::{crop, differing, Shot, Walk};
 use crate::tag::{verdict, Outcome, Tagged, LATE, SAME};
 use crate::tour::{lamp, Console, BEAT};
 
@@ -32,6 +33,12 @@ pub struct Lap<'a> {
     pub photo: &'a dyn Fn(usize) -> Result<RgbImage, String>,
     pub apply: bool,
     pub most: u32,
+    /// Toglie lo scarto ai pezzi liberi e mai potenziati di cui non si sa se servono: riciclati, non tornano.
+    pub undoubt: bool,
+    /// Restano senza etichetta: lo scarto si toglie, e niente altro.
+    pub kept: &'a [Kept],
+    /// Solo i tenuti: le altre caselle si leggono e basta.
+    pub only_kept: bool,
 }
 
 /// Una casella del giro: quale dei pezzi noti è, e cosa se ne è fatto.
@@ -42,6 +49,13 @@ pub struct Visit {
     pub known: Option<usize>,
     pub tagged: Option<Tagged>,
 }
+
+/// Di quanti pixel il riquadro del cursore pulsa sulla stessa casella: 6 dal vivo il 31/12. La riga accanto sta a 141.
+const SWAY: u32 = 12;
+/// Attese prima di dire che sotto il cursore non c'è più il pezzo riconosciuto.
+const SETTLE: usize = 10;
+/// Somma dei canali sopra cui un pixel è scritta o icona, non sfondo.
+const INK: i32 = 420;
 
 type Lights = [Option<bool>; 2];
 
@@ -69,8 +83,14 @@ impl<C: Console> Walk<'_, C> {
             if gear.level > 0 {
                 gear.pile = Some(1);
             }
-            let label = lap.wanted.fresh(lap.profile, &gear);
-            let mut outcome = verdict(&label, &gear, known.clear);
+            let kept = lap.kept.iter().any(|k| k.is(&gear));
+            let label = if kept { Label::Leave } else { lap.wanted.fresh(lap.profile, &gear) };
+            let mut outcome = if lap.only_kept && !kept { Outcome::Nothing } else { verdict(&label, &gear, known.clear) };
+            let doubtful = lap.undoubt && !lap.only_kept && gear.level == 0 && lap.wanted.doubt(&gear).is_some();
+            let undo = (kept || doubtful) && label == Label::Leave && gear.equipped_by.is_none() && now == [Some(false), Some(true)];
+            if undo && outcome == Outcome::Nothing && known.clear {
+                outcome = Outcome::Would;
+            }
             if outcome == Outcome::Would {
                 match left.checked_sub(gear.pile.unwrap_or(u32::MAX)) {
                     Some(rest) => left = rest,
@@ -79,7 +99,11 @@ impl<C: Console> Walk<'_, C> {
             }
             let mut end = Ok(());
             if outcome == Outcome::Would && lap.apply {
-                let (button, want) = if label == Label::Lock { (&buttons.lock, [Some(true), Some(false)]) } else { (&buttons.discard, [Some(false), Some(true)]) };
+                let (button, want) = match label {
+                    Label::Lock => (&buttons.lock, [Some(true), Some(false)]),
+                    _ if undo => (&buttons.discard, [Some(false); 2]),
+                    _ => (&buttons.discard, [Some(false), Some(true)]),
+                };
                 end = walk.mark(button, now, want);
                 [gear.locked, gear.discarded] = if end.is_ok() { want } else { [None; 2] };
                 outcome = if end.is_ok() { Outcome::Done } else { Outcome::Skipped("premuto, ma non si sa com'è finita".into()) };
@@ -116,16 +140,25 @@ impl<C: Console> Walk<'_, C> {
         let name = differing(rest.remove(0), before, now);
         rest.extend(self.page.panel.pile.as_ref().map(|p| p.0));
         let at = self.page.grid.cursor(&self.screens.cursor, now);
-        name <= SAME && !changed(&rest, before, now) && at.is_some_and(|at| at.0 == self.at.0 && at.1.abs_diff(self.at.1) <= 4)
+        name <= SAME && alike(&rest, before, now) && at.is_some_and(|at| at.0 == self.at.0 && at.1.abs_diff(self.at.1) <= SWAY)
     }
 
     /// Preme e aspetta che le icone passino da `was` a `want`, con tutto il resto fermo in due fotogrammi di fila.
     fn mark(&mut self, button: &str, was: Lights, want: Lights) -> Result<(), String> {
         let before = self.frame.clone();
         for again in [false, true] {
-            let now = self.console.pixels(self.whole())?;
-            if self.lights(&now) != was || !self.unmoved(&before, &now) {
-                return Err("il pannello non mostra più il pezzo riconosciuto: non premo".into());
+            // Appena arrivato il cursore si ingrandisce per un attimo (31/12, dal vivo): si aspetta che torni com'era, senza premere.
+            let mut left = SETTLE;
+            loop {
+                let now = self.console.pixels(self.whole())?;
+                if self.lights(&now) == was && self.unmoved(&before, &now) {
+                    break;
+                }
+                left -= 1;
+                if left == 0 {
+                    return Err("il pannello non mostra più il pezzo riconosciuto: non premo".into());
+                }
+                self.console.wait(BEAT);
             }
             self.console.press(button, "mette l'etichetta")?;
             // Dopo la seconda si aspetta il doppio e fino in fondo: se la prima era solo in ritardo arrivano tutte e due.
@@ -160,10 +193,21 @@ impl<C: Console> Walk<'_, C> {
     }
 }
 
+/// Le stesse scritte e icone, su qualunque sfondo. Il pannello è trasparente e dietro c'è il mondo, che cambia con l'ora del gioco: il
+/// 31/12, tutto verde, nessun pezzo su 897 somigliava alla sua foto (176 pixel del nome; contando solo i chiari, zero). Sulle 6087 coppie di
+/// pezzi diversi con lo stesso nome i pixel chiari diversi sono almeno 37.
+fn alike(zones: &[Zone], old: &RgbImage, new: &RgbImage) -> bool {
+    let light = |p: &image::Rgb<u8>| p.0.iter().map(|c| i32::from(*c)).sum::<i32>();
+    zones.iter().all(|&[x, y, w, h]| {
+        let both = (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).map(|(x, y)| (light(old.get_pixel(x, y)), light(new.get_pixel(x, y))));
+        both.filter(|(a, b)| (a - b).abs() > 120 && *a.max(b) > INK).count() <= 25
+    })
+}
+
 /// Il pezzo noto con questa foto. Di solito l'ordine è quello di allora, e basta guardare il seguente; altrimenti si cercano tutti,
 /// aprendo solo le foto con lo stesso nome. `names`: il ritaglio del nome di ognuno, riempito la prima volta che serve.
 fn find(lap: &Lap, zones: &[Zone], from: usize, photo: &RgbImage, names: &mut Vec<RgbImage>) -> Result<Option<usize>, String> {
-    let same = |at: usize| (lap.photo)(at).map(|old| old.dimensions() == photo.dimensions() && !changed(zones, &old, photo));
+    let same = |at: usize| (lap.photo)(at).map(|old| old.dimensions() == photo.dimensions() && alike(zones, &old, photo));
     let n = lap.known.len();
     if from < n && same(from)? {
         return Ok(Some(from));
@@ -172,7 +216,7 @@ fn find(lap: &Lap, zones: &[Zone], from: usize, photo: &RgbImage, names: &mut Ve
         *names = (0..n).map(|at| (lap.photo)(at).map(|old| crop(&old, zones[0]))).collect::<Result<_, _>>()?;
     }
     let (name, whole) = (crop(photo, zones[0]), [0, 0, zones[0][2], zones[0][3]]);
-    for at in (0..n).map(|k| (from + k) % n).filter(|at| names[*at].dimensions() == name.dimensions() && !changed(&[whole], &names[*at], &name)).collect::<Vec<_>>() {
+    for at in (0..n).map(|k| (from + k) % n).filter(|at| names[*at].dimensions() == name.dimensions() && alike(&[whole], &names[*at], &name)).collect::<Vec<_>>() {
         if same(at)? {
             return Ok(Some(at));
         }
@@ -183,10 +227,9 @@ fn find(lap: &Lap, zones: &[Zone], from: usize, photo: &RgbImage, names: &mut Ve
 /// Porta nell'inventario ciò che si è riletto. Più caselle possono avere gli stessi pezzi: ognuna ne aggiorna uno diverso, per
 /// primo quello che aveva già quello stato.
 pub fn absorb(inventory: &mut Inventory, visits: &[Visit]) {
-    let alike = |a: &Gear, b: &Gear| (&a.name, &a.slot, &a.set, a.level, &a.main, &a.subs) == (&b.name, &b.slot, &b.set, b.level, &b.main, &b.subs);
     let mut taken = BTreeSet::new();
     for gear in visits.iter().filter_map(|v| v.tagged.as_ref()).map(|t| &t.gear) {
-        let free = |n: usize, g: &Gear| !taken.contains(&n) && g.equipped_by.is_some() == gear.equipped_by.is_some() && alike(g, gear);
+        let free = |n: usize, g: &Gear| !taken.contains(&n) && g.equipped_by.is_some() == gear.equipped_by.is_some() && crate::roster::alike(g, gear);
         let all: Vec<usize> = inventory.gear.iter().enumerate().filter(|(n, g)| free(*n, g)).map(|(n, _)| n).collect();
         let kept = all.iter().find(|n| (inventory.gear[**n].locked, inventory.gear[**n].discarded) == (gear.locked, gear.discarded));
         if let Some(n) = kept.or(all.first()).copied() {
@@ -202,7 +245,7 @@ pub fn unlabeled(wanted: &Wanted, visits: &[Visit]) -> BTreeMap<String, usize> {
     for visit in visits {
         let why = match &visit.tagged {
             None => "non riconosciuto: da fotografare di nuovo".to_owned(),
-            Some(t) if t.gear.equipped_by.is_some() || t.outcome == Outcome::Done => continue,
+            Some(t) if t.gear.equipped_by.is_some() || t.outcome == Outcome::Done && t.label != Label::Leave => continue,
             Some(Tagged { outcome: Outcome::Skipped(why), .. }) => why.clone(),
             Some(t) if t.label == Label::Leave && t.gear.level > 0 => "già potenziato: lo giudica chi guarda le secondarie".into(),
             Some(t) if t.label == Label::Leave => {

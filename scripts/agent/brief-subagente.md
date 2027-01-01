@@ -36,6 +36,7 @@ X, test Y» in ≤ 8 righe.
 
 ## Build e test: in primo piano, filtrati
 
+- Se il prompt dice che scrivi soltanto (sciame), niente build, check, clippy né test: li lancia il solo subagente dedicato.
 - Ogni build o suite lunga col parametro `timeout: 600000` del Bash, in primo piano. **Mai** build
   in background seguite da cicli `until …; sleep`.
 - Job lunghi che non sono build (oracoli, benchmark, generatori di dati): un solo lancio con

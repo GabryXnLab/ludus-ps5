@@ -1,9 +1,10 @@
 //! La lettura dei piani su un gioco finto: menu, colonna delle schermate, elenco dei set.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::{Rgb, RgbImage};
 use ludus_gear::read::Line;
+use crate::clock::Clock;
 use ludus_tour::{Console, PlanScreens, Zone};
 
 const PAGES: [&str; 6] = ["Data Bank", "Echo Gallery", "Sonata Gallery", "Data Merge", "Data Modify", "Echo Management"];
@@ -26,6 +27,7 @@ struct Game {
     stuck: bool,
     /// Nel mondo c'è un cespuglio del colore del cursore, dove il menu avrebbe il suo.
     golden: bool,
+    clock: Clock,
 }
 
 impl Console for Game {
@@ -64,7 +66,7 @@ impl Console for Game {
             (Some(n), _) if *z == s.title.zone => vec![line(PAGES[n].into(), 0.0)],
             (Some(5), _) if *z == s.set.zone => vec![line(format!("{} Management Plan", SETS[set].0), 0.0)],
             (Some(5), _) if *z == s.list => SETS.iter().enumerate().map(|(n, (set, plans))| line(format!("{set} ({plans})"), 65.0 * n as f64)).collect(),
-            (Some(5), _) if *z == s.kept["cost3"] => vec![line(SETS[set].1.to_string(), 0.0)],
+            (Some(5), _) if *z == s.counts["cost3"] => vec![line(SETS[set].1.to_string(), 0.0)],
             _ => vec![],
         }).collect())
     }
@@ -79,20 +81,26 @@ impl Console for Game {
         Ok(image)
     }
 
-    fn wait(&mut self, _: Duration) {}
+    fn wait(&mut self, time: Duration) {
+        self.clock.pass(time);
+    }
+
+    fn now(&self) -> Instant {
+        self.clock.now()
+    }
 }
 
 fn game(lost: &[usize]) -> Game {
     let json = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games/wuwa/plans.json")).unwrap();
-    Game { screens: PlanScreens::parse(&json).unwrap(), at: At::World, pressed: 0, lost: lost.to_vec(), stuck: false, golden: false }
+    Game { screens: PlanScreens::parse(&json).unwrap(), at: At::World, pressed: 0, lost: lost.to_vec(), stuck: false, golden: false, clock: Clock::default() }
 }
 
 fn survey(game: &mut Game) -> Result<Vec<(String, Option<u32>)>, String> {
     let screens = game.screens.clone();
     screens.survey(game).map(|s| {
         assert_eq!(s.junk, Some(false));
-        assert!(s.sets.iter().all(|l| l.kept["cost3"] == l.plans && l.kept["cost4"].is_none()), "ciò che non si legge non è zero");
-        s.sets.into_iter().map(|l| (l.set, l.plans)).collect()
+        assert!(s.sets.iter().all(|l| l.by_slot["cost3"] == l.owned && l.by_slot["cost4"].is_none()), "ciò che non si legge non è zero");
+        s.sets.into_iter().map(|l| (l.set, l.owned)).collect()
     })
 }
 

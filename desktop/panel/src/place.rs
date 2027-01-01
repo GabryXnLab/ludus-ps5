@@ -20,6 +20,41 @@ pub struct Place {
     pub icon: Option<(f32, f32)>,
 }
 
+/// La forma della colonna. Con la vista grande aperta si riduce a icona, perché le starebbe sopra; chiusa quella torna
+/// com'era, salvo che nel frattempo l'utente ne abbia scelta un'altra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stance {
+    form: Form,
+    before: Option<Form>,
+}
+
+impl Stance {
+    pub fn new(form: Form) -> Self {
+        Self { form, before: None }
+    }
+
+    pub fn form(&self) -> Form {
+        self.form
+    }
+
+    /// Quella da ritrovare al prossimo avvio: l'icona della vista grande non è una scelta dell'utente.
+    pub fn chosen(&self) -> Form {
+        self.before.unwrap_or(self.form)
+    }
+
+    pub fn choose(&mut self, form: Form) {
+        *self = Self::new(form);
+    }
+
+    pub fn studio_opened(&mut self) {
+        *self = Self { form: Form::Icon, before: Some(self.chosen()) };
+    }
+
+    pub fn studio_closed(&mut self) {
+        *self = Self::new(self.chosen());
+    }
+}
+
 impl Paths {
     fn place_path(&self) -> std::path::PathBuf {
         self.data.with_file_name("window.json")

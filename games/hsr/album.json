@@ -16,6 +16,15 @@
   {
    "button": "OPT",
    "expect": "si apre il telefono",
+   "needs": {
+    "zone": [
+     895,
+     690,
+     85,
+     24
+    ],
+    "text": "Phone"
+   },
    "shows": {
     "zone": [
      856,

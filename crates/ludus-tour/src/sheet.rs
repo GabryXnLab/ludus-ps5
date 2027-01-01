@@ -81,9 +81,14 @@ pub fn sheet(kind: Kind, panel: &Panel, profile: &GameProfile, catalog: &Catalog
         return (Some(Item::Other), Vec::new());
     }
     let piled = panel.pile.as_ref().map(|(_, word)| after(&text(take(true)), word).and_then(|n| n.trim_start_matches(':').trim().parse::<u32>().ok()));
-    let (worn, word) = (text(take(true)), panel.worn.1.as_str());
-    let owner = after(&worn, word).map(str::to_owned).filter(|o| !o.is_empty());
-    let worn = if read::contains(&worn, word) { Some(true) } else { (!read::contains(&worn, middle(word))).then_some(false) };
+    let (worn, owner) = match &panel.worn {
+        Some((_, word)) => {
+            let worn = text(take(true));
+            let owner = after(&worn, word).map(str::to_owned).filter(|o| !o.is_empty());
+            (if read::contains(&worn, word) { Some(true) } else { (!read::contains(&worn, middle(word))).then_some(false) }, owner)
+        }
+        None => (Some(panel.portrait(shot).is_some()), None),
+    };
     head.extend(set.iter().zip(panel.set.iter().cycle()).map(|(l, z)| moved(l, z)));
     // Sotto tutto il resto, come una scritta che nessun'altra riga può inglobare.
     let emblem = panel.emblem.as_ref().and_then(|e| e.read(&part(e.zone)));
@@ -121,7 +126,8 @@ pub fn sheet(kind: Kind, panel: &Panel, profile: &GameProfile, catalog: &Catalog
                 let rest = &all[all.find(word)? + word.len()..];
                 rest.chars().find(char::is_ascii_digit)?.to_digit(10)
             });
-            if word.is_some() && rank.is_none() {
+            let rank = rank.or_else(|| Some(panel.lit_stars(shot)).filter(|n| *n > 0));
+            if (word.is_some() || !panel.stars.is_empty()) && rank.is_none() {
                 doubts.push("grado non letto".into());
             }
             if stars.is_none() {

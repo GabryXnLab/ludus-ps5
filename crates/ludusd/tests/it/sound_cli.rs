@@ -5,7 +5,7 @@ use std::process::Command;
 
 use crate::common;
 
-use common::{session, tmp, RATE, START_MS};
+use common::{redeclare_lines, session, tmp, RATE, START_MS};
 use ludusd::sound_cli::{cut, format_tune, scan, tune};
 
 /// Inizio dei suoni in ms dall'inizio dell'audio: il terzo è fuori dalla griglia dei blocchi da 10 ms.
@@ -85,4 +85,22 @@ fn cut_scan_tune_on_a_synthetic_session() {
     let out = Command::new(bin).args(["sound", "tune"]).arg(&name).arg(&dir).args(["--marks", &marks_arg]).output().unwrap();
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("4/4"));
+}
+
+/// Tempi enormi, dalla CLI o da `audio.jsonl`, danno «fuori dall'audio» e non un panico.
+#[test]
+fn enormous_times_are_errors_not_panics() {
+    let dir = session("sound-huge", 2, &[500.0]);
+    let work = tmp("sound-huge-out");
+    let name = work.join("cue");
+    for t in [u64::MAX, u64::MAX / 48, 1 << 62] {
+        let e = cut(&dir, t, &name, 400).unwrap_err();
+        assert!(e.contains("fuori dall'audio"), "{t}: {e}");
+    }
+    cut(&dir, START_MS + 500, &name, 400).unwrap();
+    // primo blocco a un tempo enorme: ogni istante richiesto è prima dell'audio, scan non trabocca
+    std::fs::write(dir.join("audio.jsonl"), format!("{{\"t_ms\":{},\"offset\":0,\"len\":960}}\n", u64::MAX)).unwrap();
+    redeclare_lines(&dir);
+    assert!(cut(&dir, START_MS, &name, 400).unwrap_err().contains("fuori dall'audio"));
+    assert!(scan(&name, &dir).is_ok());
 }

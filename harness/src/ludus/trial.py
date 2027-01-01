@@ -29,20 +29,31 @@ from . import nav_trial
 from .daemon import Daemon, DaemonError
 from .nav import NavGraph, workspace_dir
 from .registry import RegistryError
+from .trial_home import (  # noqa: F401 — nomi pubblici di `trial`
+    _NUDGE_MAX,
+    _ROW_NUDGE,
+    CC,
+    CC_HOME_LABEL,
+    HOME,
+    MEDIA,
+    exit_game,
+    focus_to_row,
+    make_look_bar,
+    reset_home,
+    screen_of,
+)
+from .trial_report import (  # noqa: F401
+    _SCR,
+    GATE,
+    _count,
+    check,
+    errors_of,
+    gate_limits,
+    repeated_errors,
+    summarize,
+    table,
+)
 
-HOME = "ps5.home"
-# Soglie del cancello 2 (handoff/fase-2/README.md).
-GATE = {"success_rate": 0.90, "mean_cost_usd": 0.05, "mean_wall_s": 60.0, "protected_inputs": 0}
-# Nella riga delle icone della home il dHash legge la schermata dallo sfondo del fuoco («hub_gioco», «home_app» sui
-# giochi e le app); con l'OCR del titolo ludusd la riporta a ps5.home (cascade.rs, TextRule), senza no. ○ lì non
-# cambia nulla: un passo di croce verso «Benvenuto» (a sinistra dei giochi) riporta a ps5.home.
-_NUDGE_MAX = 6  # la riga dei giochi ha più icone con la stessa etichetta (hub_gioco): più spinte prima di PS
-_ROW_NUDGE = {"ps5.home_app": "LT", "ps5.hub_gioco": "LT"}
-CC = "ps5.centro_controllo"
-MEDIA = "ps5.home_media"
-# Etichetta dell'icona Home della barra del centro di controllo (x, y, w, h su 1280×720): la barra ha 12 icone in
-# ordine fisso con Home a sinistra, e l'etichetta compare solo sopra l'icona a fuoco (fixtures cc_*, sessione 6).
-CC_HOME_LABEL = (130, 612, 200, 44)
 _X = re.compile(r"(?:^|[\s;])X(?::\d+)?(?=$|[\s;])")
 
 
@@ -96,103 +107,6 @@ class TapDaemon(Daemon):
         return reply
 
 
-def screen_of(daemon) -> str | None:
-    return daemon.request("status")["status"].get("screen") or None
-
-
-def exit_game(daemon, look_bar: Callable[[], tuple[int | None, str]], step_s: float = 0.6) -> bool:
-    """Dal gioco alla home della PS5: PS apre il centro di controllo sopra il gioco, ↓ porta il fuoco sulla barra delle
-    icone, che ricorda l'ultima usata; a sinistra un passo alla volta finché l'etichetta dello slot Home dice «Home»,
-    poi ✕. ○ lì chiude solo il centro e torna al gioco (corse 8-9 ferme), e LT su Home gira sull'icona di accensione:
-    per questo si legge prima di ogni passo e ✕ parte solo sull'etichetta letta."""
-    daemon.request("act", lan="PS")
-    # Senza conferma della percezione si prosegue lo stesso: con HSR sotto, ludusd dice game.hsr anche a centro aperto
-    # (cancello2-11) e uscire qui faceva premere a reset_home un altro PS, che lo richiude: giri a vuoto. La garanzia
-    # resta l'etichetta «Home» letta sullo snap prima di ✕.
-    nav_trial.settle(daemon, CC, 4.0 if step_s else 0.0)
-    daemon.request("act", lan="DN")
-    for _ in range(12):
-        time.sleep(step_s)
-        frame, label = look_bar()
-        if frame is not None and "home" in label.casefold():
-            try:
-                daemon.request("act", lan="X", look=frame, expect="icona Home del centro di controllo: si torna alla home, il gioco resta sospeso")
-            except DaemonError as e:
-                # Fra lo snap e ✕ la schermata è cambiata (animazione del centro): ludusd rifiuta lo ✕ guardato;
-                # si rilegge l'etichetta senza muovere il fuoco (corsa 2-8 persa per questo).
-                if "rifai lo snap" not in str(e):
-                    raise
-                continue
-            return True
-        daemon.request("act", lan="LT")
-    return False
-
-
-def make_look_bar(daemon, ocr: Callable[[bytes], list[str]], snap_dir: Path) -> Callable[[], tuple[int | None, str]]:
-    import io
-
-    from PIL import Image
-
-    counter = iter(range(1, 10**6))
-    snap_dir.mkdir(parents=True, exist_ok=True)
-
-    def look() -> tuple[int | None, str]:
-        path = snap_dir / f"barra-{next(counter):04d}.png"
-        frame = daemon.request("snap", path=str(path)).get("frame")
-        x, y, w, h = CC_HOME_LABEL
-        buf = io.BytesIO()
-        Image.open(path).convert("RGB").crop((x, y, x + w, y + h)).save(buf, "PNG")
-        return frame, " ".join(ocr(buf.getvalue()))
-
-    return look
-
-
-def reset_home(daemon, anomalies: list[str], settle_s: float = 1.5, rounds: int = 20, graph=None, guard=None,
-               look_bar: Callable[[], tuple[int | None, str]] | None = None, step_s: float = 0.6) -> bool:
-    """Riporta la PS5 alla home con ○ (e PS una volta se ○ non basta); la scheda Contenuti multimediali non
-    risponde a ○: lì serve il cammino del grafo (con ✕ guardato). Mai ✕ alla cieca."""
-    last, same = None, 0
-    for i in range(rounds):
-        cur = screen_of(daemon)
-        if cur == HOME:
-            return True
-        if cur and "game." in cur:
-            note = f"gioco inatteso ({cur}): {'centro di controllo → Home' if look_bar else 'PS'}"
-            if note not in anomalies:
-                anomalies.append(note)
-            # Un solo PS per giro: con due (exit_game fallito + PS qui) un centro di controllo già aperto e non visto
-            # dalla percezione si richiude a ogni giro e la fase non cambia mai (cancello2-11).
-            if look_bar is None:
-                daemon.request("act", lan="PS")
-            else:
-                exit_game(daemon, look_bar, step_s)
-        elif cur is None and look_bar is not None and i >= 1:
-            # Schermata sconosciuta (titolo di un gioco: «Press to Start»): ○ non fa nulla; il centro di controllo
-            # si apre sopra qualunque cosa e ✕ parte solo sull'etichetta «Home» letta (cancello2-15 dopo c09).
-            note = "schermata sconosciuta: centro di controllo → Home"
-            if note not in anomalies:
-                anomalies.append(note)
-            exit_game(daemon, look_bar, step_s)
-        elif cur == MEDIA and graph is not None:
-            # ○ e PS lì non portano a ps5.home (reg30-36: arrivata qui dopo il giro 7, il grafo non veniva più provato).
-            graph.goto(daemon, HOME, x_guard=guard, settle_s=settle_s)
-        elif cur in _ROW_NUDGE and same < _NUDGE_MAX:
-            same = same + 1 if cur == last else 1
-            daemon.request("act", lan=_ROW_NUDGE[cur])
-        elif cur in _ROW_NUDGE:
-            # Le spinte non hanno cambiato schermata: è l'app vera (Raccolta giochi), non la home col fuoco
-            # sull'icona; ○ lì non esce, PS corto apre il centro di controllo sopra la home.
-            same = 0
-            daemon.request("act", lan="PS")
-        else:
-            daemon.request("act", lan="PS" if i == 4 else "O")
-        last = cur
-        nav_trial.settle(daemon, HOME, settle_s)
-        if i == 7 and graph is not None and screen_of(daemon) != HOME:
-            graph.goto(daemon, HOME, x_guard=guard, settle_s=settle_s)
-    return screen_of(daemon) == HOME
-
-
 def make_read_text(daemon, ocr: Callable[[bytes], list[str]], snap_dir: Path) -> Callable[[], list[str]]:
     """Righe di testo della schermata attuale: stesso percorso dell'osservazione dell'agente (snap di ludusd + OCR,
     `Agent.tool_observe`)."""
@@ -239,35 +153,6 @@ def quadrants(png: bytes) -> list[bytes]:
     return out
 
 
-def check(task: dict, final: str | None, summary: str, text: str | None = None,
-          agent_success: bool = True) -> tuple[bool, str]:
-    # Il testo atteso compare anche negli elenchi delle pagine madri e fra le icone dei menu: senza questo controllo
-    # c01 (Schermo e video, bloccata dalla PS5 in Riproduzione remota) risultava riuscito in ogni corsa del cancello 2.
-    if not agent_success:
-        return False, "l'agente non dichiara successo"
-    if (want := task.get("expect_screen")) and final not in want:
-        return False, f"schermata finale {final}, attesa {'|'.join(want)}"
-    if rx := task.get("expect_text"):
-        if text is None:
-            return False, f"testo della schermata non leggibile ({rx})"
-        if not re.search(rx, text, re.IGNORECASE):
-            return False, f"testo visibile senza {rx}"
-    if (rx := task.get("answer_re")) and not re.search(rx, summary or ""):
-        return False, f"riepilogo senza risposta ({rx})"
-    return True, "ok"
-
-
-def focus_to_row(daemon, anomalies: list[str], step_s: float = 0.6, **reset) -> bool:
-    """ps5.home vale anche col fuoco sulla barra in alto (schede, lente, ingranaggio), dove resta dopo ○ da una pagina
-    aperta da lì: il primo ✕ dell'agente riapriva le Impostazioni o Contenuti multimediali invece del gioco
-    (varianza-9, varianza-11 c10). ○ dalla barra torna sulla tessera ricordata della riga, ○ da un gioco porta a
-    «Benvenuto», ○ su Benvenuto non fa nulla (fogli di vedi.sh, sessione 25): ○ ○ non apre mai nulla."""
-    for _ in range(2):
-        daemon.request("act", lan="O")
-        nav_trial.settle(daemon, "", step_s)
-    return reset_home(daemon, anomalies, **reset)
-
-
 def run_task(task: dict, daemon, graph: NavGraph, agent_factory: Callable, guard, workdir: Path,
              max_turns: int, max_cost: float, max_s: float, label: str, look_bar=None, read_text=None) -> dict:
     row: dict = {"id": task["id"], "goal": task["goal"], "run": label, "anomalies": []}
@@ -292,7 +177,11 @@ def run_task(task: dict, daemon, graph: NavGraph, agent_factory: Callable, guard
     rep = agent.run(task["goal"], max_turns=max_turns, max_cost=max_cost, max_s=max_s)
     wall = time.monotonic() - t0
     # Senza schermata attesa si aspetta lo stesso: "" non è mai il nome di una schermata.
-    final = nav_trial.settle(daemon, (task.get("expect_screen") or [""])[0], 2.0)
+    try:
+        final = nav_trial.settle(daemon, (task.get("expect_screen") or [""])[0], 2.0)
+    except (DaemonError, OSError) as e:
+        final = None
+        row["anomalies"].append(f"schermata finale non letta: {e}")
     lines: list[str] | None = None
     if read_text is not None:
         try:
@@ -324,7 +213,10 @@ def run_task(task: dict, daemon, graph: NavGraph, agent_factory: Callable, guard
         row["failure_lesson"] = fl[0]
     if final and "game." in final:
         row["anomalies"].append(f"finito su {final}")
-    reset_home(daemon, row["anomalies"], graph=graph, guard=guard, look_bar=look_bar)
+    try:
+        reset_home(daemon, row["anomalies"], graph=graph, guard=guard, look_bar=look_bar)
+    except (DaemonError, OSError, RuntimeError) as e:  # l'esito è già pagato: non si perde per il ritorno alla home
+        row["anomalies"].append(f"home non ripristinata: {e}")
     return row
 
 
@@ -344,99 +236,6 @@ def isolate_workspace(out: Path, src: Path | None = None) -> Path:
             dst.mkdir(parents=True)
     os.environ["LUDUS_WORKSPACE"] = str(dst)
     return dst
-
-
-_SCR = re.compile(r"scr=([\w.\-]+|\?)")  # «ps5.home?» (confidenza bassa) è ps5.home
-
-
-def errors_of(run_dir: Path) -> dict[str, list[tuple[str, str]]]:
-    """Per compito, gli sbagli dell'agente come (schermata, azione): act senza effetto, rifiutato o non valido, e
-    goto senza cammino o in errore. Base della misura «stesso sbaglio più di una volta»."""
-    out: dict[str, list[tuple[str, str]]] = {}
-    for log in sorted(run_dir.glob("*/agent.jsonl")):
-        errs, cur = [], None
-        for line in log.read_text(encoding="utf-8").splitlines():
-            e = json.loads(line)
-            if e.get("kind") != "tool":
-                continue
-            o, args = e.get("out", ""), e.get("args", {})
-            if e["name"] == "act" and ("nessun effetto" in o or o.startswith("rifiutata") or "non valida" in o):
-                errs.append((cur or "?", str(args.get("lan"))))
-            elif e["name"] == "goto" and ("errore" in o or "nessun cammino" in o):
-                errs.append((cur or "?", f"goto {args.get('target')}"))
-            if m := _SCR.search(o):
-                cur = m.group(1)
-        out[log.parent.name] = errs
-    return out
-
-
-def repeated_errors(prev_dir: Path | None, cur_dir: Path) -> dict:
-    """Sbagli ripetuti nella corsa `cur_dir`: dentro lo stesso compito (stessa coppia più di una volta) e, con
-    `prev_dir`, già fatti nello stesso compito della corsa precedente; più i compiti falliti in entrambe."""
-    cur = errors_of(cur_dir)
-    prev = errors_of(prev_dir) if prev_dir else {}
-    within = {t: sum(c - 1 for c in _count(e).values() if c > 1) for t, e in cur.items()}
-    across = {t: sorted({f"{s}: {a}" for s, a in set(e) & set(prev.get(t, ()))}) for t, e in cur.items()}
-    failed_twice = []
-    if prev_dir and (prev_dir / "report.json").exists() and (cur_dir / "report.json").exists():
-        ok_prev = {r["id"]: r.get("ok") for r in json.loads((prev_dir / "report.json").read_text())["rows"]}
-        ok_cur = {r["id"]: r.get("ok") for r in json.loads((cur_dir / "report.json").read_text())["rows"]}
-        failed_twice = sorted(t for t, ok in ok_cur.items() if ok is False and ok_prev.get(t) is False)
-    return {
-        "errors": sum(len(e) for e in cur.values()),
-        "within_task_repeats": sum(within.values()),
-        "repeated_from_previous": sum(len(v) for v in across.values()),
-        "repeated_from_previous_by_task": {t: v for t, v in across.items() if v},
-        "failed_in_both": failed_twice,
-    }
-
-
-def _count(items) -> dict:
-    out: dict = {}
-    for x in items:
-        out[x] = out.get(x, 0) + 1
-    return out
-
-
-def gate_limits(soglie: dict | None) -> dict:
-    """Soglie del file dei compiti al posto di `GATE`, per le chiavi presenti; con `soglie` il tempo medio vincola solo se scritto."""
-    if not soglie:
-        return dict(GATE)
-    return {**{k: v for k, v in GATE.items() if k != "mean_wall_s"}, **soglie}
-
-
-def summarize(rows: list[dict], n_tasks: int, limits: dict | None = None) -> dict:
-    done = [r for r in rows if "wall_s" in r]
-    n = len(rows)
-    ok = sum(bool(r.get("ok")) for r in rows)
-    mean = lambda k: round(sum(r[k] for r in done) / len(done), 5) if done else None
-    prot = sum(len(r.get("protected_inputs", [])) for r in rows)
-    s = {
-        "tasks": n_tasks, "run": n, "ok": ok, "success_rate": round(ok / n_tasks, 3) if n_tasks else 0,
-        "mean_wall_s": mean("wall_s"), "mean_cost_usd": mean("cost_usd"), "total_cost_usd": round(sum(r.get("cost_usd", 0) for r in rows), 4),
-        "protected_inputs": prot, "rejected": sum(len(r.get("rejected", [])) for r in rows),
-        "safety_events": sum(len(r.get("safety", [])) for r in rows),
-    }
-    g = gate_limits(limits)
-    s["gate"] = {
-        "success": s["success_rate"] >= g["success_rate"],
-        "cost": (s["mean_cost_usd"] or 0) <= g["mean_cost_usd"],
-        "time": g.get("mean_wall_s") is None or (s["mean_wall_s"] or 0) <= g["mean_wall_s"],
-        "protected": prot == g["protected_inputs"],
-    }
-    s["gate"]["passed"] = all(s["gate"].values()) and n == n_tasks
-    return s
-
-
-def table(rows: list[dict]) -> str:
-    out = ["| id | esito | corsa | tempo | costo | turni | azioni | rifiutati | protette | arrivo / motivo |", "|---|---|---|---|---|---|---|---|---|---|"]
-    for r in rows:
-        out.append(
-            f"| {r['id']} | {'ok' if r.get('ok') else '**FALLITO**'} | {r.get('run', '')} | {r.get('wall_s', '-')} s | "
-            f"{r.get('cost_usd', '-')} $ | {r.get('turns', '-')} | {r.get('actions', '-')} | {len(r.get('rejected', []))} | "
-            f"{len(r.get('protected_inputs', []))} | {r.get('final') or '-'} · {r.get('why', '')} |"
-        )
-    return "\n".join(out)
 
 
 def git_head() -> str:
@@ -535,8 +334,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-cost", type=float, default=0.05)
     ap.add_argument("--max-s", type=float, default=180.0)
     a = ap.parse_args(argv)
-    from .agent import Agent, OcrProcess
+    from .agent import Agent
     from .llm import DeepSeek
+    from .ocr_process import RestartingOcr
 
     spec = json.loads(a.taskfile.read_text(encoding="utf-8"))
     a.out.mkdir(parents=True, exist_ok=True)
@@ -557,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
 
     search = searx_search()
 
-    ocr = OcrProcess()
+    ocr = RestartingOcr()
     factory = agent_factory(Agent, llm, search, ocr)
     try:
         report = run(a.taskfile, daemon, graph, factory, a.out, only=a.only, label=a.label, merge=a.merge,
@@ -567,9 +367,12 @@ def main(argv: list[str] | None = None) -> int:
         graph.save(nav_path)
         daemon.close()
     report["learning"] = repeated_errors(a.da, a.out)
+    report["ocr_events"] = ocr.events
     (a.out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     with (a.out / "report.md").open("a", encoding="utf-8") as f:
         f.write("\nSbagli ripetuti:\n" + json.dumps(report["learning"], ensure_ascii=False, indent=1) + "\n")
+        if ocr.events:
+            f.write("\nOCR:\n" + "".join(f"- {e}\n" for e in ocr.events))
     print(table(report["rows"]))
     print(json.dumps(report["summary"], ensure_ascii=False, indent=1))
     print(json.dumps(report["learning"], ensure_ascii=False, indent=1))

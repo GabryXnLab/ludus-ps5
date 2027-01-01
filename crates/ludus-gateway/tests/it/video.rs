@@ -307,3 +307,131 @@ fn ffmpeg_vaapi_encodes_synthetic_frames_with_idr() {
     assert!(units[0].idr, "la prima AU deve essere un IDR");
     assert!(units[0].data.windows(5).any(|w| w == [0, 0, 0, 1, 0x67]), "SPS mancante nell'IDR");
 }
+
+/// Offer con un data channel; `edit` ritocca l'SDP prima di spedirlo.
+async fn channel_offer(addr: &str, edit: impl FnOnce(String) -> String) -> (Rtc, UdpSocket) {
+    let mut rtc = Rtc::new(Instant::now());
+    // ermetico: solo loopback, porta scelta dal sistema
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    rtc.add_local_candidate(Candidate::host(socket.local_addr().unwrap(), "udp").unwrap());
+    let mut api = rtc.sdp_api();
+    api.add_channel("video".into());
+    let (offer, pending) = api.apply().unwrap();
+    let sdp = edit(offer.to_sdp_string());
+    let req = format!("POST /v1/webrtc/offer?token=segreto HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{sdp}", sdp.len());
+    let text = String::from_utf8(http(addr, req, |_| false).await).unwrap();
+    assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+    let answer = SdpAnswer::from_sdp_string(text.split("\r\n\r\n").nth(1).unwrap()).expect("answer SDP valida");
+    rtc.sdp_api().accept_answer(pending, answer).unwrap();
+    (rtc, socket)
+}
+
+/// Un candidato a cui il socket del gateway non può scrivere (qui da loopback verso TEST-NET: `send_to` fallisce)
+/// è solo una coppia ICE che non va: le altre restano buone.
+#[tokio::test]
+async fn an_unreachable_candidate_does_not_close_the_session() {
+    let addr = start().await;
+    let (rtc, socket) = channel_offer(&addr, |sdp| {
+        let at = sdp.find("a=candidate:").expect("offer senza candidati");
+        format!("{}a=candidate:999 1 udp 2130706431 203.0.113.1 9 typ host\r\n{}", &sdp[..at], &sdp[at..])
+    })
+    .await;
+    // ermetico: orologio solo come limite di attesa
+    let frame = tokio::task::spawn_blocking(move || client_loop(rtc, socket, Instant::now() + Duration::from_secs(10)))
+        .await
+        .unwrap()
+        .expect("nessun frame: il candidato irraggiungibile ha chiuso la sessione");
+    assert_eq!(&frame[..3], &[0xFF, 0xD8, 0xFF]);
+}
+
+/// Encoder che avvisa quando viene lasciato cadere, cioè quando il thread della sessione finisce.
+struct DropSignal(FakeEncoder, std::sync::mpsc::Sender<()>);
+
+impl VideoEncoder for DropSignal {
+    fn push(&mut self, rgb: &[u8]) -> std::io::Result<()> {
+        self.0.push(rgb)
+    }
+
+    fn poll(&mut self, timeout: Duration) -> std::io::Result<Option<AccessUnit>> {
+        self.0.poll(timeout)
+    }
+}
+
+impl Drop for DropSignal {
+    fn drop(&mut self) {
+        let _ = self.1.send(());
+    }
+}
+
+/// Il telefono chiude la `PeerConnection` (DTLS `close_notify`): l'encoder si ferma, non resta a girare per sempre.
+#[tokio::test]
+async fn closing_the_peer_connection_ends_the_session() {
+    let (tx, ended) = std::sync::mpsc::channel();
+    let addr = start_with(Arc::new(move || Ok(Box::new(DropSignal(FakeEncoder(0), tx.clone())) as Box<dyn VideoEncoder>))).await;
+    let (rtc, socket, _) = video_offer(&addr, false).await;
+    tokio::task::spawn_blocking(move || {
+        let local = socket.local_addr().unwrap();
+        let mut rtc = rtc;
+        let mut buf = vec![0u8; 2000];
+        // ermetico: orologio solo come limite di attesa
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut closed = false;
+        while Instant::now() < deadline && rtc.is_alive() {
+            let wake = match rtc.poll_output().unwrap() {
+                Output::Timeout(t) => t,
+                Output::Transmit(t) => {
+                    socket.send_to(&t.contents, t.destination).unwrap();
+                    continue;
+                }
+                Output::Event(Event::MediaData(_)) if !closed => {
+                    rtc.close().unwrap();
+                    closed = true;
+                    continue;
+                }
+                Output::Event(_) => continue,
+            };
+            socket.set_read_timeout(Some(wake.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))).unwrap();
+            let input = match socket.recv_from(&mut buf) {
+                Ok((n, source)) => Input::Receive(
+                    Instant::now(),
+                    Receive { proto: Protocol::Udp, source, destination: local, contents: buf[..n].try_into().unwrap() },
+                ),
+                Err(_) => Input::Timeout(Instant::now()),
+            };
+            rtc.handle_input(input).unwrap();
+        }
+        assert!(closed, "nessun video prima della chiusura");
+    })
+    .await
+    .unwrap();
+    let ended = tokio::task::spawn_blocking(move || ended.recv_timeout(Duration::from_secs(10))).await.unwrap();
+    assert!(ended.is_ok(), "l'encoder gira ancora dopo la chiusura del telefono");
+}
+
+/// Un `ffmpeg` che smette di leggere (driver VAAPI appeso) non blocca chi spinge i frame: è il thread della sessione
+/// WebRTC, che altrimenti non vede più né la chiusura del telefono né la caduta di ICE.
+#[cfg(unix)]
+#[test]
+fn push_does_not_block_when_ffmpeg_stops_reading() {
+    use std::os::unix::fs::PermissionsExt;
+    // ermetico: script finto in un file temporaneo proprio del processo
+    let script = std::env::temp_dir().join(format!("ludus-gw-ffmpeg-fermo-{}.sh", std::process::id()));
+    std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut enc = ludus_gateway::h264::FfmpegEncoder::spawn(script.to_str().unwrap(), "x", "1M", 10).unwrap();
+    let (tx, done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let frame = vec![0u8; (WIDTH * HEIGHT * 3) as usize];
+        // Dopo un po' di frame non letti `push` deve dire che l'encoder è fermo, così la sessione ripiega sul JPEG.
+        let error = (0..200).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            enc.push(&frame).err()
+        });
+        drop(enc);
+        let _ = tx.send(error.map(|e| e.to_string()));
+    });
+    let outcome = done.recv_timeout(Duration::from_secs(15));
+    let _ = std::fs::remove_file(&script);
+    let error = outcome.expect("push è rimasto bloccato sullo stdin di ffmpeg");
+    assert!(error.expect("nessun errore: l'encoder fermo resta in uso").contains("fermo"));
+}

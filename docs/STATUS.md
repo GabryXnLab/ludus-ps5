@@ -116,7 +116,7 @@
 
 - 2026-11-28, traccia D sessione 4 (DB.5, DB.6, DA.4, DA.8, guardia di DA.10, meccanismo di DB.10): tutto su fixture
   sintetiche. Non provati: motore dei riflessi su audio vero di ZZZ (fixtures/reflex/zzz_dodge, dopo S1) e innesto in
-  ludusd con chiaki/uinput (DB.7-DB.8); frame dal vivo al motore (`on_frame` non agganciato in server.rs, solo in
+  ludusd con chiaki/uinput (DB.7-DB.8); frame dal vivo al motore (`on_frame` non agganciato in `ludusd/src/server/`, solo in
   `ludus reflex test`); distillatore e build.py su OCR e demo vere (S2); guardia Salvage/Discard su testi italiani veri
   di HSR (rischio di falsi blocchi su «scarta»/«scomponi»); `Reply.reflexes` non esposto in ludus-proto-ffi (app).
 
@@ -164,7 +164,7 @@
   sul fondo vero dello stream non supera ~0,55, da guardare); **S2** (~20 min di HSR a passo calmo): DA.3, DA.6, DA.9, DA.10, e la
   clip di un dialogo (~1 min, `ludus rec`) per la regola di DB.10 («salta dialogo»); **S3** (ZZZ, assistenza in ombra poi vera):
   DB.7, DB.8. Anche: regola udev Motion/Touchpad (MISURE §D0.1) e le 7 domande in fondo al README della traccia. Non provati:
-  frame dal vivo al motore (`on_frame` non agganciato in server.rs), guardia Salvage/Discard su testi veri di HSR.
+  frame dal vivo al motore (`on_frame` non agganciato in `ludusd/src/server/`), guardia Salvage/Discard su testi veri di HSR.
 - 2026-12-10, **decisione del proprietario**: fase 2 chiusa sulle corse a soglia (cancello 7/10, regressione 24/30), con la
   variabilità dichiarata (MISURE §Chiusura della fase 2). Residui alla fase 3: home vs «Contenuti multimediali», giri a
   vuoto del modello (c03), percezione in HSR, turni finiti; F2.8 (20 notifiche reali) e C4 (WebRTC) restano aperti.
@@ -221,3 +221,76 @@
   PS5 ha un aggiornamento di sistema in attesa (non installato).
 - Wiki: riordino consigliato (inbox con 6 note, due pagine di `ludus-pc` oltre 16 KB). Autologin SDDM: alla partenza
   KWallet resta chiuso (`pam_kwallet5` senza chiave, visto il 31/10).
+
+## Windows (2026-12-23)
+
+Test del workspace verdi su `windows-latest` (166) e su Linux (255); dettagli in [`WINDOWS.md`](WINDOWS.md). Non
+provati: un PC Windows di casa, il gateway con un telefono. Il demone e l'harness restano solo Linux.
+
+## Integrazione del 2026-12-24
+
+Rami `cloud/*` e `notte/*` del 24/12 e secondo giro di limiti del 25/12 (`scrittura/2512`), uniti l'1/1/2027 un ramo alla volta, ogni stadio
+provato con tutto il workspace. L'elenco dei rami e quelli superati: `handoff/equipaggiamento/SOFTWARE.md` §«Rami del 24/12». Niente di
+questo è ancora stato installato su `ludus-pc`: dal vivo **non provato**.
+
+### Entrato
+- **Scorporo di `ludusd/src/server.rs`** (1873 → 153 righe) in `server/{socket,dispatch,events,status,control,act,guardrail,
+  screens,sources,tracks,owner_input,demo_session,assist,recording,life,home_nav,test_support}.rs`, a testo invariato.
+  Le prove di `server` ora hanno percorso `server::<modulo>::tests::x`.
+- **Limiti e guardrail del demone**: cambio di schermata del guardrail in un lock solo (prima un OCR di un'altra ROI
+  poteva sbloccare ✕ su una schermata di pagamento ancora visibile); `notif` se la registrazione della demo non parte;
+  coda di 1024 eventi per iscritto, a coda piena la connessione si chiude; riga del socket al più 1 MiB. 1024 e 1 MiB
+  sono *[stima]*; non descritti in `proto/lan.md`.
+- **`ludus-reflex`** (`reflex-bordi`): `set_enabled(off → on)` azzera isteresi, fronte e colori (cambio di comportamento:
+  riabilitata con il colore ancora acceso, la regola può scattare di nuovo); soglia del sidecar in [0, 1]; storia degli
+  scatti solo con `rate_limit`; nessuna allocazione per ingresso a regime.
+- **Riarmo e ingressi dei riflessi** (`reflex-riarmo-ingressi`): `Matcher::reset`; `ludusd` passa al motore frame,
+  schermata ed eventi (`server/reflex_feed.rs`) e chiama `tick` a ogni giro del mixer. Scelte da confermare: la chiave
+  `event` è `tipo[:dettaglio]` (`reflex::event_key`); non rientrano `action.*`, `reflex.fired`, `safety:*`; una regola
+  `screen` già vera ad `assist on` scatta subito. **Rischio**: un riflesso `screen`/`color` con `do: X` può scattare
+  prima che l'OCR abbia letto la schermata nuova (`check_reflex` non blocca): decidere prima di usarlo in assistenza;
+  il contratto degli eventi va in `docs/ARCHITETTURA.md` §6 con una voce dedicata.
+- **Sessioni e replay** (`ludus-rec`): registrazioni corrotte, header wav, frame di misura sbagliata, indici audio fuori
+  dal wav, tempi decrescenti, collegamenti simbolici e percorsi che escono dalla sessione sono errori (`InvalidData`),
+  non panici; `finish` scrive `end.json` con le righe dei jsonl (`declares_end` in `meta.json`, versione 2 invariata).
+  `bench/av_skew.py` e `lat_rec.py` rifiutano sessioni corrotte; `ludus sound cut` non va in panico su tempi enormi.
+  Conflitto risolto in `ludus-rec/src/lib.rs`: tenuti sia il controllo testuale dei percorsi dei frame in `Replay::open`
+  sia `inside()` alla lettura.
+- **OCR** (`ludus-sense`): `ProcessOcr` con scadenza (120 s alla prima lettura *[stima]*, 30 s dopo: misurate fino a 11,9 s), kill del gruppo
+  di processi, `OcrWorker::drop` che aspetta al più 32 s; nuova dipendenza `libc` (unix). Lato harness: un solo
+  meccanismo, `RestartingOcr` (`ocr_process.py`) sopra `OcrProcess` con scadenze, ora usato anche da `agent.py main`.
+  Scartato il rilancio dentro `OcrProcess` di `drop-senza-scadenza` e il suo `test_ocr_process.py` (stesso scopo,
+  coperto da `test_ocr_restart.py`; erano incompatibili: i test costruiscono `OcrProcess` con `__new__`).
+- **Harness**: `agent.py` 1685 → ~850 righe e `trial.py` 581 → ~380 in moduli per responsabilità (`prompts`, `tool_specs`,
+  `screen_text`, `icons`, `perception`, `map_text`, `agent_{typing,memory,walk,artifacts}`, `trial_{report,home}`),
+  nomi pubblici invariati; 9 difetti con prova in `tests/test_agent_defects.py` (argomenti dei tool, `done`, NaN,
+  rapporto parziale, ecc.). Nota: `llm.py` con `choices[0]` senza `message` dava `KeyError` (corretto il 25/12 in 2a71aab, test scritto, da provare).
+- **Gateway** (`caccia-2`): `send_to` fallito verso un candidato ICE non chiude la sessione; la chiusura dal telefono
+  ferma thread ed encoder; `ffmpeg` fermo non blocca (ripiego JPEG dopo 2 s); corpo HTTP troncato è `rete:` e si
+  ritenta; `wake_timeout_s` enorme limitato a 24 h. Non provato: telefono, `ffmpeg`/VAAPI veri (rilanciare su `ludus-pc`
+  `ffmpeg_vaapi_encodes_synthetic_frames_with_idr`).
+- **Thread e registro** (`thread-e-registro`): `chiaki-ng` muore con `ludusd` (`PR_SET_PDEATHSIG` SIGTERM e
+  `--die-with-parent` nel `flatpak run`; non provato: `flatpak`, SIGKILL di `ludusd` con lo stream su, poi `pgrep -x
+  chiaki` su `ludus-pc`); il registro non ingoia più la riga dopo un file senza a capo; prova che un'offerta WebRTC mai
+  connessa si chiude da sé (non era un difetto).
+- **Windows**: `windows-handoff` unito (handoff concluso, WIN-01…04); la riga di `autopilota.conf` per quel ramo è
+  innocua sugli altri.
+
+### Non entrato
+- `cloud/ludus-prova-instabile` (`origin` e `gh`): superata da `ludus-prova-sleep`, già in `main`.
+- `ludus-ocr-scadenze-corse`: solo nota; i tre punti sono nei rami sopra (entrata come documento).
+- `integra/ludus-cloud-2`, `worktree-agent-*`: non guardati, rami di lotti precedenti.
+
+### Residui (nessuno ha un ramo aperto)
+- Dubbi nei limiti del socket: un telefono molto lento viene ora scollegato e deve ricollegarsi.
+- Scritto il 25/12, da provare (`cargo test --workspace`, `pytest harness/tests/test_bench_sessione.py`): tetti a
+  canali h264, righe di `ludusd` lette da CLI e gateway, uscite dei figli (OCR, `discover`); sidecar validato in
+  `load_sample`; `bench/` controlla `end.json`.
+- Python (il `report.json` di `--da` troncato è corretto in c539c88, da provare): `act` con `wait` fino a 600 s e `type_text`
+  senza tetto possono superare `max_s`; `make_look_bar` senza riparo se l'OCR muore.
+- `ludus-sense`: se un motore OCR non risponde mai, il panico di `wait_ocr` si ferma nel `join` di `OcrWorker::drop`.
+- `audio` con `hold_frames` > 1 o
+  `stable_ms` > 0 non scatta mai; limiti `u32::MAX` più severi dello schema; `jsonl` troncato a fine riga
+  indistinguibile da uno più corto nelle sessioni senza `declares_end`;
+  `ARCHITETTURA.md` §10 non descrive `end.json`.
+- Scadenze OCR da misurare con `rapidocr` su `ludus-pc` (Windows: si uccide solo il figlio diretto).

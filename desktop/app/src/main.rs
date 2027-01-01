@@ -14,35 +14,31 @@ use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, WindowBounds, WindowOptions, point, px, size};
 use kosmos::presets;
-use kosmos_shell::{Edge, Expanding, Form};
+use kosmos_shell::{Edge, Expanding};
 use ludus_panel::command::Live;
 use ludus_panel::demo::DemoExecutor;
-use ludus_panel::place;
+use ludus_panel::place::Form;
 use ludus_panel::{Executor, Loaded, Ludusd, Paths};
-use shell::Shell;
+use shell::{Shell, surface_form};
 
 const ICON: f32 = 40.;
 
 /// La finestra com'era l'ultima volta.
-fn remembered(paths: &Paths) -> Expanding {
+fn remembered(paths: &Paths) -> (Expanding, Form) {
     let shape = Expanding::new((Edge::Top, Edge::Right), px(12.), size(px(480.), px(76.)), size(px(480.), px(940.))).icon(px(ICON));
     let place = match paths.load_place() {
         Loaded::Ready(place) => place,
-        Loaded::Missing => return shape,
+        Loaded::Missing => return (shape, Form::default()),
         Loaded::Failed(error) => {
             eprintln!("posizione della finestra non letta: {error}");
-            return shape;
+            return (shape, Form::default());
         }
     };
     let shape = match place.icon {
         Some((x, y)) => shape.at(point(px(x), px(y))),
         None => shape,
     };
-    shape.starting(match place.form {
-        place::Form::Icon => Form::Icon,
-        place::Form::Compact => Form::Compact,
-        place::Form::Expanded => Form::Expanded,
-    })
+    (shape.starting(surface_form(place.form)), place.form)
 }
 
 fn main() -> ExitCode {
@@ -108,8 +104,8 @@ fn main() -> ExitCode {
                 cx.spawn(async move |_| task.await.map(|(window, _)| window))
             }
             None => {
-                let shape = remembered(&paths);
-                let (surface, form) = (shape.surface("ludus"), shape.form());
+                let (shape, form) = remembered(&paths);
+                let surface = shape.surface("ludus");
                 match surface.open(cx, move |_, cx| cx.new(|cx| Shell::new(paths, executor, demo, Some(shape), form, cx))) {
                     Ok(task) => cx.spawn(async move |_| task.await.map(Into::into)),
                     Err(error) => {

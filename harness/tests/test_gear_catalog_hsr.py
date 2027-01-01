@@ -48,7 +48,7 @@ def tables():
         },
         "light_cones": {"20": {"id": "20", "name": "Cone", "path": "A", "rarity": 4, "icon": "icon/20.png"}},
         "light_cone_promotions": {"20": {"materials": caps, "values": [{}] * 6 + [grows]}},
-        "light_cone_ranks": {"20": {"properties": [[{"type": "BaseSpeed", "value": 12}, {"type": "CriticalChanceBase", "value": 0.18}], []]}},
+        "light_cone_ranks": {"20": {"properties": [[{"type": "BaseSpeed", "value": 12}, {"type": "CriticalChanceBase", "value": 0.18}], [{"type": "BaseSpeed", "value": 14}, {"type": "CriticalChanceBase", "value": 0.21}]]}},
         "relics": {
             "1": {"name": "Hat", "set_id": "101", "icon": "icon/hat.png"},
             "2": {"name": "Hat", "set_id": "101", "icon": "icon/hat.png"},
@@ -158,6 +158,7 @@ def test_bases_are_the_values_at_the_top(tmp_path):
     assert ann["unknown"] == [], "una seconda versione uguale non è un dubbio"
     cone = bases["weapons"]["20"]
     assert (cone["base"]["spd"], cone["bonus"]) == (12, {"passiva di grado 1": {"crit_rate": 18}}), "la velocità base non è un bonus"
+    assert [(r["base"].get("spd"), r["bonus"]) for r in cone["ranks"]] == [(14, {"passiva di grado 2": {"crit_rate": 21}})]
     assert bases["sets"]["Four"] == {"steps": [{"pieces": 2, "bonus": {"spd_pct": 6}}, {"pieces": 4, "bonus": {}}], "unknown": []}
     assert bases["mains"]["feet"] == {"spd": 25.032}
     # Un set senza testo non è ancora uscito: «nessun bonus» sarebbe inventato.

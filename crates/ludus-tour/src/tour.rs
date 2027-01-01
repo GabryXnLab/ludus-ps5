@@ -1,13 +1,13 @@
 //! Il giro: una scheda per volta, e niente si crede finché due letture di fila non dicono la stessa cosa.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::RgbImage;
 use ludus_gear::read::{self, Doubt, Field, GearLines, GearRead, Line};
 use ludus_gear::{Catalog, Gear, GameProfile, Inventory, Role};
 use serde::{Deserialize, Serialize};
 
-use crate::screens::{around_plus, From, Lamp, Press, RarityColor, Screens, Zone};
+use crate::screens::{around_plus, From, Lamp, Press, RarityColor, Screens, Sign, Zone};
 
 /// Fra una lettura e l'altra mentre la schermata cambia.
 pub(crate) const BEAT: Duration = Duration::from_millis(120);
@@ -34,6 +34,13 @@ pub trait Console {
         Ok(self.look(&[zone])?.remove(0))
     }
     fn wait(&mut self, time: Duration);
+    /// L'orologio con cui il giro misura le attese. Finto nei test: con quello vero una macchina carica fa scadere le attese.
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn since(&self, start: Instant) -> Duration {
+        self.now().saturating_duration_since(start)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -133,6 +140,9 @@ impl<C: Console> Tour<'_, C> {
 
     pub(crate) fn follow(&mut self, path: &[Press]) -> Result<(), String> {
         for step in path {
+            if let Some(sign) = &step.needs {
+                self.stands_where(step, sign)?;
+            }
             match (&step.until, step.cursor.is_some() || step.shows.is_some()) {
                 (Some(title), _) => self.go(&step.button, &step.expect, title)?,
                 (None, true) => self.point(step)?,
@@ -142,6 +152,18 @@ impl<C: Console> Tour<'_, C> {
             self.console.wait(BEAT * 6);
         }
         Ok(())
+    }
+
+    /// Si legge ciò che `step` vuole prima di sé, o si è già arrivati.
+    fn stands_where(&mut self, step: &Press, sign: &Sign) -> Result<(), String> {
+        for _ in 0..TRIES {
+            let seen = self.console.look(&[sign.zone, self.screens.title])?;
+            if read::contains(&text(&seen[0]), &sign.text) || step.until.as_ref().is_some_and(|t| read::contains(&text(&seen[1]), t)) {
+                return Ok(());
+            }
+            self.console.wait(BEAT);
+        }
+        Err(format!("«{}»: non leggo «{}», la schermata non è quella di partenza: non premo {}", step.expect, sign.text, step.button))
     }
 
     /// Preme e aspetta la schermata `title`. Un tasto arrivato durante un'animazione si perde: se il titolo è ancora
@@ -334,7 +356,7 @@ impl<C: Console> Tour<'_, C> {
                 continue;
             }
             if n > 0 {
-                let step = Press { button: gear.next.clone(), expect: "lo slot seguente".into(), until: None, cursor: Some(*cursor), shows: None, from: None };
+                let step = Press { button: gear.next.clone(), expect: "lo slot seguente".into(), until: None, cursor: Some(*cursor), shows: None, from: None, needs: None };
                 self.point(&step)?;
             }
             if vacant.contains(&n) {

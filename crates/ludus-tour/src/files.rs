@@ -87,6 +87,14 @@ impl Files {
         Ok(if path.exists() { json::<Vec<GoalGuide>>(&path)?.iter().map(GoalGuide::wants).collect() } else { Vec::new() })
     }
 
+    /// Dove calcolo e guida si contraddicono sulle secondarie, prima di combinarli.
+    pub fn gaps(&self) -> Result<Vec<String>, String> {
+        let catalog: Catalog = json(&self.data.join("catalog.json"))?;
+        let name = |id: &str| catalog.roles.iter().find(|r| r.id == id).map_or(id.to_owned(), |r| r.name.clone());
+        let all = ludus_gear::weigh::gaps(&catalog.guides, &self.more()?);
+        Ok(all.iter().map(|g| format!("{}\t{}\tcalcolo {:.2}\tguida {:.2}", name(&g.role), g.stat, g.calculated, g.told)).collect())
+    }
+
     /// Le squadre consigliate; vuoto = non ancora importate.
     pub(crate) fn teams(&self) -> Result<Vec<ludus_gear::teams::Team>, String> {
         let path = self.data.join("teams.json");
@@ -183,9 +191,42 @@ impl Files {
         end
     }
 
+    /// Compila il piano di un set e lascia l'editor aperto, senza salvare.
+    pub fn fill_live(&self, set: &str) -> Result<Vec<crate::Cell>, String> {
+        let screens = crate::PlanScreens::parse(&text(&self.games.join("plans.json"))?)?;
+        let (profile, inventory, wanted) = self.wanted()?;
+        let (plans, _) = crate::plans(&profile, &wanted, &inventory);
+        let plan = plans.iter().find(|p| p.set == set).ok_or_else(|| format!("nessun piano calcolato per «{set}»"))?;
+        if plan.count.wrong > 0 {
+            return Err(format!("il piano di «{set}» scarterebbe {} caselle che servono", plan.count.wrong));
+        }
+        let (console, shot) = live(screens.size);
+        let end = screens.fill(&mut console.tapping(screens.tap_ms), &profile, plan);
+        let _ = std::fs::remove_file(&shot);
+        end
+    }
+
+    /// Compila, attiva e salva i piani calcolati non ancora attivi (solo quelli di `only`, se c'è). Rende i set che il gioco non elenca.
+    pub fn fill_all_live(&self, only: &[&str], seen: &mut dyn FnMut(&str, &[crate::Cell])) -> Result<Vec<String>, String> {
+        let screens = crate::PlanScreens::parse(&text(&self.games.join("plans.json"))?)?;
+        let (profile, inventory, wanted) = self.wanted()?;
+        let (mut plans, _) = crate::plans(&profile, &wanted, &inventory);
+        if let Some(set) = only.iter().find(|set| !plans.iter().any(|p| p.set == **set)) {
+            return Err(format!("nessun piano calcolato per «{set}»"));
+        }
+        plans.retain(|p| only.is_empty() || only.contains(&p.set.as_str()));
+        if let Some(p) = plans.iter().find(|p| p.count.wrong > 0) {
+            return Err(format!("il piano di «{}» scarterebbe {} caselle che servono", p.set, p.count.wrong));
+        }
+        let (console, shot) = live(screens.size);
+        let end = screens.fill_all(&mut console.tapping(screens.tap_ms), &profile, &plans, seen);
+        let _ = std::fs::remove_file(&shot);
+        end
+    }
+
     /// Le etichette dalla pagina `page` dell'inventario, riconoscendo i pezzi dalle foto dell'ultimo `--inventario`. Rende perché
     /// ognuno di quelli senza etichetta ne è rimasto senza.
-    pub fn relabel_live(&self, page: &str, apply: bool, most: u32, seen: &mut dyn FnMut(&crate::Visit)) -> Result<BTreeMap<String, usize>, String> {
+    pub fn relabel_live(&self, page: &str, (apply, most): (bool, u32), (undoubt, only_kept): (bool, bool), seen: &mut dyn FnMut(&crate::Visit)) -> Result<BTreeMap<String, usize>, String> {
         let screens = self.shelf()?;
         let page = screens.pages.iter().find(|p| p.id == page).ok_or_else(|| format!("pagina ignota «{page}»"))?;
         let (profile, mut inventory, wanted) = self.wanted()?;
@@ -197,8 +238,14 @@ impl Files {
             known.push(crate::Known { gear: Gear { equipped_by, ..gear.clone() }, clear: sheet.doubts.is_empty() });
             places.push(self.data.join("shelf").join(&page.id).join(format!("{:04}.png", sheet.n)));
         }
+        let path = self.data.join("kept.json");
+        let kept: Vec<crate::Kept> = if path.exists() { json(&path)? } else { Vec::new() };
+        let lost = crate::astray(&kept, known.iter().map(|k| &k.gear));
+        if only_kept && (kept.is_empty() || !lost.is_empty()) {
+            return Err(format!("{}: {}", path.display(), if kept.is_empty() { "nessun pezzo da tenere".into() } else { lost.join("; ") }));
+        }
         let photo = |at: usize| image::open(&places[at]).map(image::DynamicImage::into_rgb8).map_err(|e| format!("{}: {e}", places[at].display()));
-        let lap = crate::Lap { profile: &profile, wanted: &wanted, roles_complete: inventory.roles_complete, known: &known, photo: &photo, apply, most };
+        let lap = crate::Lap { profile: &profile, wanted: &wanted, roles_complete: inventory.roles_complete, known: &known, photo: &photo, apply, most, undoubt, kept: &kept, only_kept };
         let (console, shot) = live(screens.size);
         let mut console = console.tapping(screens.tap_ms);
         let mut visits = Vec::new();

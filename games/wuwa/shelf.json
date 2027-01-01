@@ -16,6 +16,15 @@
   {
    "button": "OPT",
    "expect": "si apre il Terminal",
+   "needs": {
+    "zone": [
+     54,
+     666,
+     60,
+     28
+    ],
+    "text": "Map"
+   },
    "shows": {
     "zone": [
      92,

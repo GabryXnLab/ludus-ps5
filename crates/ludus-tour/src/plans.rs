@@ -1,7 +1,7 @@
 //! I piani automatici del gioco contro il verdetto di Ludus: cosa può segnare il gioco da solo, e cosa resta da rivedere.
 //!
-//! Un piano distingue solo set, slot e principale. Cosa fa il gioco delle principali non scelte non si è ancora visto: qui si
-//! suppone il peggio, cioè che le scarti, e uno slot dove quello scarto potrebbe essere sbagliato resta fuori.
+//! Un piano distingue solo set, slot e principale. Ogni principale ha un segno suo, blocco o scarto
+//! (visto il 31/12): dove lo scarto potrebbe essere sbagliato resta senza.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +17,8 @@ pub struct SetPlan {
     pub keep: BTreeMap<String, BTreeSet<String>>,
     /// Slot da non impostare, col motivo.
     pub out: BTreeMap<String, String>,
+    /// Principali da lasciare senza segni in uno slot impostato: non si sa se servono.
+    pub leave: BTreeMap<String, BTreeSet<String>>,
     pub count: Count,
     /// Pezzi già potenziati e liberi che il piano scarterebbe: se il gioco tocchi anche quelli non si sa.
     pub grown: Vec<Gear>,
@@ -31,7 +33,7 @@ pub struct Count {
     pub too_kind: usize,
     /// Il piano scarterebbe ciò che Ludus non scarta. Deve essere zero.
     pub wrong: usize,
-    /// In slot fuori dal piano: li segna Ludus.
+    /// Che il piano non segna: li segna Ludus.
     pub left: usize,
 }
 
@@ -52,8 +54,6 @@ fn plan(profile: &GameProfile, wanted: &Wanted, inventory: &Inventory, auto: Aut
     for slot in profile.slots.iter().map(|s| &s.id) {
         let why = if auto.unknown.contains(slot) {
             "una guida tace, o non dice quale pezzo va nel posto principale".into()
-        } else if let Some(mains) = auto.unsure.get(slot) {
-            format!("non si sa se serve {}", mains.iter().map(String::as_str).collect::<Vec<_>>().join(", "))
         } else if !auto.keep.contains_key(slot) {
             "nessuno lo vuole: un piano vuoto non si è mai visto".into()
         } else {
@@ -62,7 +62,9 @@ fn plan(profile: &GameProfile, wanted: &Wanted, inventory: &Inventory, auto: Aut
         out.insert(slot.clone(), why);
     }
     let keep: BTreeMap<_, _> = auto.keep.into_iter().filter(|(slot, _)| !out.contains_key(slot)).collect();
-    let kept = |g: &Gear| keep.get(&g.slot).map(|mains| mains.contains(&g.main));
+    let leave: BTreeMap<_, _> = auto.unsure.into_iter().filter(|(slot, _)| !out.contains_key(slot)).collect();
+    let left = |g: &Gear| leave.get(&g.slot).is_some_and(|mains: &BTreeSet<String>| mains.contains(&g.main));
+    let kept = |g: &Gear| keep.get(&g.slot).filter(|_| !left(g)).map(|mains| mains.contains(&g.main));
     let mut count = Count::default();
     let own = || inventory.gear.iter().filter(|g| g.set == auto.set && g.equipped_by.is_none());
     for gear in own().filter(|g| fresh(g)) {
@@ -76,5 +78,5 @@ fn plan(profile: &GameProfile, wanted: &Wanted, inventory: &Inventory, auto: Aut
         } += 1;
     }
     let grown = own().filter(|g| g.level > 0 && kept(g) == Some(false)).cloned().collect();
-    SetPlan { set: auto.set, keep, out, count, grown }
+    SetPlan { set: auto.set, keep, out, leave, count, grown }
 }

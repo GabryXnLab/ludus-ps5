@@ -88,6 +88,8 @@ pub fn data(profile: GameProfile) -> GameData {
             ("nucleo".into(), source("Boss settimanale", Some(60), None)),
         ]),
         gear_sets: BTreeMap::new(),
+        gear_slots: BTreeMap::new(),
+        aliases: Default::default(),
         icons: Default::default(),
         farm: farm(&profile),
         arms: Arms {

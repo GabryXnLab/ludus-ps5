@@ -2,11 +2,11 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::video::{HEIGHT, WIDTH};
 
@@ -38,9 +38,18 @@ pub fn ffmpeg_factory(fps: u64) -> EncoderFactory {
     })
 }
 
+/// Oltre questo tempo senza che `ffmpeg` prenda un frame, l'encoder è fermo.
+const STALL: Duration = Duration::from_secs(2);
+/// Code fra i thread dell'encoder: piene, la lettura di `ffmpeg` si ferma (e con lei `ffmpeg`) invece di far crescere
+/// la memoria se nessuno chiama `poll`. 256 access unit sono qualche secondo a 60 fps.
+const CHUNK_QUEUE: usize = 64;
+const UNIT_QUEUE: usize = 256;
+
 pub struct FfmpegEncoder {
     child: Child,
-    stdin: Option<ChildStdin>,
+    /// Verso il thread che scrive lo stdin: la scrittura si blocca se `ffmpeg` non legge, chi spinge no.
+    frames: SyncSender<Vec<u8>>,
+    accepted: Instant,
     units: Receiver<AccessUnit>,
 }
 
@@ -58,12 +67,22 @@ impl FfmpegEncoder {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()?;
-        let stdin = child.stdin.take();
+        let mut stdin = child.stdin.take().ok_or_else(|| io::Error::other("stdin di ffmpeg assente"))?;
         let mut stdout = child.stdout.take().ok_or_else(|| io::Error::other("stdout di ffmpeg assente"))?;
+
+        // Finisce quando l'encoder è lasciato cadere (canale chiuso) o `ffmpeg` muore (la scrittura fallisce).
+        let (frames, queued) = mpsc::sync_channel::<Vec<u8>>(1);
+        thread::spawn(move || {
+            for frame in queued {
+                if stdin.write_all(&frame).is_err() {
+                    break;
+                }
+            }
+        });
 
         // Due thread: uno legge i byte, l'altro li segmenta e, se la pipe tace per un attimo, chiude
         // l'access unit in corso (senza il prossimo start code non si saprebbe dove finisce).
-        let (chunks_tx, chunks) = mpsc::channel::<Vec<u8>>();
+        let (chunks_tx, chunks) = mpsc::sync_channel::<Vec<u8>>(CHUNK_QUEUE);
         thread::spawn(move || {
             let mut buf = vec![0u8; 64 * 1024];
             while let Ok(n) = stdout.read(&mut buf) {
@@ -72,7 +91,7 @@ impl FfmpegEncoder {
                 }
             }
         });
-        let (units_tx, units) = mpsc::channel();
+        let (units_tx, units) = mpsc::sync_channel(UNIT_QUEUE);
         thread::spawn(move || {
             let mut parser = NalParser::default();
             loop {
@@ -88,7 +107,7 @@ impl FfmpegEncoder {
                 }
             }
         });
-        Ok(Self { child, stdin, units })
+        Ok(Self { child, frames, accepted: Instant::now(), units })
     }
 }
 
@@ -97,8 +116,14 @@ impl VideoEncoder for FfmpegEncoder {
         if let Some(status) = self.child.try_wait()? {
             return Err(io::Error::other(format!("ffmpeg terminato: {status}")));
         }
-        let stdin = self.stdin.as_mut().ok_or_else(|| io::Error::other("stdin di ffmpeg chiuso"))?;
-        stdin.write_all(rgb)
+        match self.frames.try_send(rgb.to_vec()) {
+            Ok(()) => self.accepted = Instant::now(),
+            // Ancora occupato col precedente: il frame si salta.
+            Err(TrySendError::Full(_)) if self.accepted.elapsed() < STALL => {}
+            Err(TrySendError::Full(_)) => return Err(io::Error::other("ffmpeg fermo: non legge più i frame")),
+            Err(TrySendError::Disconnected(_)) => return Err(io::Error::other("stdin di ffmpeg chiuso")),
+        }
+        Ok(())
     }
 
     fn poll(&mut self, timeout: Duration) -> io::Result<Option<AccessUnit>> {
@@ -112,7 +137,6 @@ impl VideoEncoder for FfmpegEncoder {
 
 impl Drop for FfmpegEncoder {
     fn drop(&mut self) {
-        self.stdin = None;
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

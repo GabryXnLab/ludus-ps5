@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 const DEFAULT_WAKE_TIMEOUT_S: u64 = 120;
+/// Un valore enorme («senza limite») farebbe traboccare la scadenza nel thread di `up`, dopo l'ok al client.
+const MAX_WAKE_TIMEOUT_S: u64 = 24 * 3600;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +37,7 @@ impl LifeConfig {
     }
 
     pub fn wake_timeout(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.wake_timeout_s.unwrap_or(DEFAULT_WAKE_TIMEOUT_S))
+        std::time::Duration::from_secs(self.wake_timeout_s.unwrap_or(DEFAULT_WAKE_TIMEOUT_S).min(MAX_WAKE_TIMEOUT_S))
     }
 }
 
@@ -56,4 +58,16 @@ pub fn load(path: &Path) -> Result<Option<LifeConfig>, String> {
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
     serde_json::from_str(&text).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_wake_timeout_does_not_overflow_the_deadline() {
+        let cfg: LifeConfig = serde_json::from_str(r#"{"host":"h","nick":"n","key_file":"/k","wake_timeout_s":18446744073709551615}"#).unwrap();
+        // ermetico: orologio solo per la somma che fa `wake_until_ready`
+        assert!(std::time::Instant::now().checked_add(cfg.wake_timeout()).is_some());
+    }
 }

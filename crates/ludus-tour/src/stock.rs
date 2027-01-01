@@ -272,7 +272,25 @@ impl<C: Console> Tour<'_, C> {
         if !wanted.is_empty() {
             return Err(format!("voci d'ordine non trovate: {wanted:?}; righe lette: {seen:?}"));
         }
-        self.aim(&menu.confirm, "conferma l'ordine", menu.done)?;
+        let mut confirmed = false;
+        for _ in 0..PRESSES {
+            // Fuori dal menu lo stesso tasto fa altro: a ogni pressione si rilegge il titolo.
+            self.shown(menu.title, &menu.title_text)?;
+            self.console.press(&menu.confirm, "conferma l'ordine")?;
+            for _ in 0..TRIES / 2 {
+                self.console.wait(BEAT);
+                confirmed = self.under(&[menu.done])?.is_some();
+                if confirmed {
+                    break;
+                }
+            }
+            if confirmed {
+                break;
+            }
+        }
+        if !confirmed {
+            return Err(format!("dopo {PRESSES} {} il menu dell'ordine non si chiude", menu.confirm));
+        }
         for _ in 0..PRESSES {
             self.console.press(&menu.back, "il fuoco torna in griglia")?;
             self.console.wait(BEAT * 5);

@@ -1930,6 +1930,41 @@ Freezing Frost e Frosty Resolve distano fra loro 8,2 e al più 1,9 al loro inter
 Lettura delle 897 foto, 3 lettori, stream acceso: **336 s, 374 ms l'una**, 891 senza dubbi. Prima la striscia comprendeva la descrizione dell'abilità (3-4 s di OCR
 a foto) e i nomi su due righe facevano ripetere tutto: fermata dopo 10 minuti, non finita. Chi sta in una pila (mai potenziato) ora si legge senza secondarie.
 
+Foto rifatte il 31/12 col PC carico (carico 8-12, build di altri), Chiaki non a fuoco e su un workspace nascosto: **897 in 353 s, 394 ms l'una**. Prima ne erano
+uscite 891: un ↓ sentito dopo 1,6 s e ripremuto aveva saltato una riga. Ora un ↓ ripetuto si controlla salendo di una riga (servito una volta su 897).
+
+## Etichette dalla pagina dell'inventario, `--riordina` (2026-12-31, ludus-pc, PS5 vera, PC carico)
+
+283 etichette messe in cinque corse, tutte rilette dalle icone: 220 (compresa la prima) fino all'arresto alla casella 750, 63 nel giro intero dopo.
+
+| | lista del personaggio (30/12) | inventario (31/12): 206 etichette, poi 63 |
+|---|---|---|
+| tasto che ci porta il cursore → tasto dell'etichetta | 2,3 s dalla casella ferma | **0,36 s** di mediana, poi 0,40 (90 %: 0,56 e 0,68) |
+| tasto dell'etichetta → casella seguente, con la rilettura | 1,1 s | **0,37 s**, poi 0,38 (90 %: 0,58 e 0,49) |
+| casella etichettata, tutto compreso | 14-45 s all'inizio | **0,81 s**, poi 0,87 |
+| casella che non cambia | 1,9 s | **0,34 s**, poi 0,36 |
+
+Giro intero di 897 caselle con 63 etichette: 383 s. Un tasto perso su 270, ripremuto dal programma nel giro dopo.
+
+Pannello trasparente: col mondo verde dietro, lo stesso pezzo cambia 176 pixel nel nome (0 contando solo quelli con somma dei canali oltre 420) e nessuno
+degli 897 si riconosceva. Sulle 6087 coppie di pezzi diversi con lo stesso nome i pixel chiari diversi sono almeno 37 (soglia 25). Il riquadro del cursore
+pulsa di circa 6 pixel in altezza sulla stessa casella.
+
+Lettura delle foto su dev-server, 3 lettori: 364 s per 897.
+
+## Editor dei piani di Echo Management (2026-12-31, PS5 vera, fotogrammi 1280×720)
+
+Pixel colorati (distanza fra i canali) nella zona di un segno, 14×22, con ±2 pixel di errore in altezza:
+
+| | acceso | spento |
+|---|---|---|
+| lucchetto giallo pallido, soglia 70 | 10 | 0 |
+| lucchetto, soglia **40** (quella in uso) | 65-114 | 0 |
+| cuore rosso, soglia 40 | 157-222 | 0 |
+
+Interruttore «Enable Plan on Save», metà destra: grigio medio 5 spento. Un segno acceso spegne l'altro della stessa principale.
+`--compila-piano` su 19 principali: 59 s dal mondo, senza salvare. `--salva-piani`: 19 set in 513 s, 24-28 s l'uno.
+
 ## Etichette dalla lista degli Echo: tempo per fase (2026-12-30 sera, ludus-pc, PS5 vera)
 
 | | prima | dopo |
@@ -1967,6 +2002,31 @@ Reliquie intere: 2551 fotografate (2542 a 5 stelle, poi una riga a 4), 1543 dell
 (circa 0,7 s l'una). 2539 su 2542 lette; 3 senza principale («SPD 4», «HP 43:2%»); 24 su 24 a caso oltre la 400 uguali alla foto. Tre pannelli identici al pixel al
 pezzo prima (1313, 1457, 1870): ipotesi, pannello più lento di 400 ms. Tasti ignorati dal gioco per 2-3 s: due volte (due ← e due ↓ di fila).
 
+### OCR «small» contro «tiny» (2026-12-31, dev-server, 24 foto salvate)
+
+12 reliquie di Star Rail e 12 Echo di Wuthering Waves a caso, foto intera del pannello (295×541), un filo; tempo di CPU, perché la macchina era molto carica.
+
+| Modello | Star Rail | Wuthering Waves | Righe identiche a «small» | Parole perse |
+|---|---|---|---|---|
+| small (in uso) | 2971 ms | 2231 ms | | |
+| tiny solo per leggere | 711 ms | 550 ms | 374 su 467 | 0 |
+| tiny anche per trovare le righe | 641 ms | 447 ms | 351 su 467 | 6 foto con parole sbagliate |
+
+«Tiny» solo per leggere costa un quarto. I gruppi di cifre però sono diversi in 19 foto su 24 («0» in più, «08» per «0», «12» per «2»): non si sa quanti siano
+icone lette come cifre e quanti valori veri, perché qui il pannello è letto intero e il lettore vero va zona per zona. «Tiny» per trovare le righe è scartato.
+Riguarda solo la lettura delle foto, non i 488 ms a reliquia del giro.
+
+**Col lettore vero** (31/12 sera, `--leggi-foto --rifai`, dev-server, campo per campo contro l'inventario letto sul PC con «small»):
+
+| Gioco | Foto | Campi diversi con «small» | Con «tiny» |
+|---|---|---|---|
+| Star Rail, reliquie | 30 | 0 su 564 | 0 su 564 |
+| Star Rail, reliquie | 198 (tutte) | non rifatto | 2 pezzi non letti («HP 43:2%», «Energy Rege1eraf日»), tutti e due segnalati come dubbi |
+| Wuthering Waves, Echo | 30 | 0 su 424 | 4: il numero di copie della pila sparisce in 4 pile su 23, **senza dubbi** |
+
+**Si resta su «small»**: in Wuthering Waves «tiny» sbaglia il conteggio dei pezzi senza dirlo. In Star Rail potrebbe leggere per primo e lasciare a «small» solo i dubbi
+(144 s contro 269 s per 30 foto, ma a macchina carica e in momenti diversi: il guadagno vero non è misurato). La lettura gira già in sottofondo: non vale un secondo modello.
+
 ## Personaggi di Honkai: Star Rail (2026-12-30, PS5 vera)
 
 `ludus-tour hsr --personaggi` fotografa 4 schede e 6 posti a testa, a serpentina, e legge dopo. 53 personaggi in 429,4 s, **8,1 s l'uno** (il
@@ -2000,6 +2060,10 @@ Seconda, a mano: 278 → 238, 64 s. **Terza col comando** `--battaglia` (30/12, 
 trova il dominio leggendo i nomi, e ogni battaglia si registra in `battles.json` prima di pagarla.
 Poi altre tre: 48, 58 e 54 s, con «One More Time» fra una e l'altra; alla sesta della giornata si ferma sul tetto (240 su 240).
 
+**Secondo giro completo (31/12, PC a carico 12-19)**: 53 personaggi in 357,6 s (6,7 s l'uno), 117 coni in 67,5 s (577 ms l'uno), 1401 reliquie in 770,9 s (550 ms l'una) e
+le ultime 1063 in 765,6 s (720 ms l'una, con la lettura delle foto accesa). Due arresti per tasti sentiti 2-3 s dopo. Lettura dei personaggi con 3 OCR a priorità
+minima: 1025,6 s (320 a PC libero). Pezzi col ritratto ancora in dissolvenza nella foto: 25, tutti senza rarità.
+
 **Armi di Wuthering Waves (30/12)**: 54 foto in 28,5 s (527 ms l'una), 44 armi e 2 materiali da 4 stelle in su, nessun dubbio; le 11 indossate sono quelle
 dei personaggi. Echo: 897 caselle su 897 con la correzione dei set del catalogo.
 ## Finestra di controllo — effetto di una modifica (2026-12-30)
@@ -2020,3 +2084,54 @@ soglie si calcolava sette volte per personaggio a ogni giro, ora una. Pesano i p
 | Wuthering Waves finto, 40 personaggi, 900 pezzi | 9,0 → 1,5 s | 18,3 → 4,4 s |
 | Honkai: Star Rail vero, 55 personaggi, 2554 pezzi | 362 → 266 ms | 809 → 699 ms |
 
+
+## Star Rail e Wuthering Waves, sera del 31/12 (2026-12-31, ludus-pc, PS5 vera, carico 14-35)
+
+| Cosa | Misura |
+|---|---|
+| `--personaggi` di Star Rail, 53 personaggi, lettore che aspetta il colore della rarità | 560,5 s (10,6 s l'uno) |
+| `--leggi-personaggi 3` sulle stesse foto | 3 dubbi, erano 51 |
+| `--riordina echoes --solo-tenuti --applica`: 14 scarti tolti | tutti entro la casella 83; 0 rimasti alla rilettura |
+| giro a secco di 897 Echo | 13-14 minuti, contro 6 della mattina; uno fermo a 886 per due → in ritardo |
+| battaglia a Path of Drifting | 46 s, energia 300 → 260 |
+| scaricamento di Zenless Zone Zero | 1,48 GB a circa 0,85 MB/s, 30 minuti |
+
+## Zenless: la luce cambia da un'accensione all'altra (1/1, dal vivo)
+
+Stessa schermata, stesso disco (603), PS5 riavviata dopo il distacco della corrente. Causa **non verificata** (ipotesi: uscita HDR ieri, SDR oggi); non viene da `ludusd` né da chiaki, che non
+sono cambiati nel percorso del fotogramma, e la Home non è più chiara. Non è un fattore solo: cambia la curva dei toni.
+
+| Cosa | 31/12 | 1/1 mattina |
+|---|---|---|
+| titolo dello Storage, massimo | 111 | 137 |
+| bordo di una lettera (somma dei canali) | 162 | 327 |
+| barra arancione delle S | 210,149,28 | 247,172,38 |
+| cursore visto col colore fisso | 278 foto su 298 | 15 su 24 |
+| cursore visto con la tinta (`Frame.to`) | 280 su 298 | 24 su 24 |
+| punti diversi sullo stesso disco, per zona (`rewritten`) | | al più 20; sugli altri da 689 |
+
+Con la tinta il giro riparte dal 604 e fa 100 dischi in circa 50 s (ieri 412 in 2805 s, con cinque arresti).
+
+## Zenless: tempi dei tasti (31/12, dal vivo, carico del PC 13-20)
+
+- → nella griglia dei dischi, serie di 9 tasti da 60 ms (una riga intera, quindi si torna al punto di partenza se nessuno va perso), una foto a fine serie:
+
+  | Ogni | 360 ms | 260 ms | 180 ms | 140 ms |
+  |---|---|---|---|---|
+  | persi, prima serie | 0 | 0 | 0 | 0 |
+  | persi, seconda serie | 2 | 1 | 0 | — |
+
+  3 su 63: qui le perdite non crescono col ritmo; poche serie per una percentuale.
+- Pannello del disco fermo 230-330 ms dopo il comando (3 prove, una foto ogni 50 ms circa); in mezzo diventa nero e riappare in dissolvenza.
+- R1 fra agenti in Base Stats: fermo a 330-350 ms (2 prove). R2 fra schede: circa 550 ms (1 prova). In Equipment il W-Engine è animato e non si ferma mai.
+
+### Primo giro del lettore dal vivo (notte dell'1/1, carico del PC 7-21 per una build non nostra)
+
+| Giro | Pezzi | Tempo | Esito |
+|---|---|---|---|
+| W-Engine | 72 (6 S, 57 A, poi 9 B e si ferma: `least_rarity` 3) | 37,4 s, 520 ms l'uno | 63 letti in 34 s, 0 dubbi |
+| personaggi | 27 posseduti, 2 schede l'uno | 70 s, 2,6 s l'uno | letti in 54,9 s, 0 dubbi |
+| dischi, primo giro | 126 su 2193 | 102 s | fermo: cinque ↓ sentiti dal gioco e nessuno riconosciuto |
+| dischi, giri seguenti | fermi a 440, 531, 566, 603 | 500-740 ms l'uno | vedi `handoff/zenless/PROSSIMO.md` |
+
+↓ col primo rimedio, 48 discese: 14 oltre 2,5 s, fino a 8,4 s. Col secondo, 11: 2 oltre 2,5 s (4,6 s il massimo), poi un'altezza sbagliata.

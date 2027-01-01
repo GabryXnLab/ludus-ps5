@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 
 use crate::build::expected;
-use crate::goal::{Bases, Sheet, Stats};
-use crate::model::{Gear, RoleGuide};
+use crate::goal::{Bases, Held, Sheet, Stats};
+use crate::model::{Dissent, Gear, RoleGuide};
 use crate::profile::GameProfile;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -23,8 +23,20 @@ impl Check {
     }
 }
 
-/// Dove una guida non dà soglie o pezzo principale si prendono dall'altra fonte.
+/// Dove una guida non dà soglie, armi o pezzo principale si prendono dall'altra fonte; i pesi si combinano ([`crate::weigh`]).
 pub fn lend(guides: &mut [RoleGuide], more: &[RoleGuide]) {
+    for guide in guides.iter_mut() {
+        if let Some(other) = more.iter().find(|m| m.role == guide.role && !m.weights.is_empty()) {
+            guide.weights = crate::weigh::blend(&guide.weights, &other.weights);
+            guide.source = format!("{}; ordine delle secondarie: {}", guide.source, other.source);
+        }
+    }
+    for guide in guides.iter_mut().filter(|g| g.weapons.is_empty()) {
+        if let Some(other) = more.iter().find(|m| m.role == guide.role && !m.weapons.is_empty()) {
+            guide.weapons.clone_from(&other.weapons);
+            guide.source = format!("{}; armi: {}", guide.source, other.source);
+        }
+    }
     for guide in guides.iter_mut().filter(|g| g.leads.is_empty()) {
         if let Some(other) = more.iter().find(|m| m.role == guide.role && !m.leads.is_empty()) {
             guide.leads.clone_from(&other.leads);
@@ -38,6 +50,26 @@ pub fn lend(guides: &mut [RoleGuide], more: &[RoleGuide]) {
             guide.floors.clone_from(&other.floors);
         }
     }
+    // Solo dove la guida distingue il set da più pezzi dagli altri: negli altri giochi i suoi set si equivalgono.
+    for guide in guides.iter_mut().filter(|g| !g.pieces.is_empty()) {
+        if let Some(other) = more.iter().find(|m| m.role == guide.role) {
+            guide.dissent = dissent(guide, other);
+            for (set, most) in &other.pieces {
+                guide.pieces.entry(set.clone()).or_insert(*most);
+            }
+        }
+    }
+}
+
+fn dissent(guide: &RoleGuide, other: &RoleGuide) -> Option<Dissent> {
+    let most = *other.pieces.values().max()?;
+    let main = |g: &RoleGuide| g.sets.iter().filter(|s| g.pieces.get(*s) == Some(&most)).cloned().collect::<Vec<_>>();
+    let (own, told) = (main(guide), main(other));
+    if told.iter().any(|s| own.contains(s)) {
+        return None;
+    }
+    let sets = other.sets.iter().filter_map(|s| Some((s.clone(), *other.pieces.get(s)?))).collect();
+    Some(Dissent { source: other.source.clone(), sets, disputed: [own, told].concat() })
 }
 
 pub(crate) struct Needs<'a> {
@@ -47,7 +79,7 @@ pub(crate) struct Needs<'a> {
 }
 
 impl Needs<'_> {
-    pub fn check(&self, role: &str, weapon: Option<&str>, worn: &[&Gear]) -> Vec<Check> {
+    pub fn check(&self, role: &str, weapon: Option<Held>, worn: &[&Gear]) -> Vec<Check> {
         if self.guide.floors.is_empty() {
             return Vec::new();
         }
@@ -74,7 +106,7 @@ impl Needs<'_> {
     }
 
     /// Quanta parte delle soglie copre il pezzo da solo, in punti: 100 = una soglia intera.
-    pub fn help(&self, role: &str, weapon: Option<&str>, gear: &Gear) -> f64 {
+    pub fn help(&self, role: &str, weapon: Option<Held>, gear: &Gear) -> f64 {
         let Some(bases) = self.bases else { return 0.0 };
         let mut gives = self.subs(gear);
         let main = bases.mains.get(&gear.slot).and_then(|m| Some((&gear.main, *m.get(&gear.main)?)));
@@ -83,7 +115,7 @@ impl Needs<'_> {
         }
         let base = |stat: &str| {
             let of = |entry: Option<&crate::goal::Base>| entry.and_then(|e| e.base.get(stat)).copied().unwrap_or(0.0);
-            of(bases.roles.get(role)) + of(weapon.and_then(|w| bases.weapons.get(w)))
+            of(bases.roles.get(role)) + of(weapon.and_then(|(w, rank)| Some(bases.weapons.get(w)?.at(rank))))
         };
         let part = |(stat, min): (&String, &f64)| {
             let percent = bases.scaled.get(stat).and_then(|p| gives.get(p)).map_or(0.0, |p| p * base(stat) / 100.0);

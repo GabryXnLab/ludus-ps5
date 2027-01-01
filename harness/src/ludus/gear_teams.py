@@ -1,7 +1,7 @@
-"""Squadre consigliate (`ludus_gear::teams::Team`), in `teams.json` accanto al catalogo: `python -m ludus.gear_teams hsr|wuwa`.
+"""Squadre consigliate (`ludus_gear::teams::Team`), in `teams.json` accanto al catalogo: `python -m ludus.gear_teams hsr|wuwa|zzz`.
 
 Star Rail: `TeamBuildConfig` del client, le squadre che il gioco stesso consiglia, con i sostituti di ogni posto. Wuthering
-Waves: la scheda «主流队友» (compagni più usati) delle guide della wiki Kuro, già scaricate da `ludus.gear_goals`.
+Waves: la scheda «主流队友» (compagni più usati) delle guide della wiki Kuro, già scaricate da `ludus.gear_goals`. Zenless: `ludus.gear_goals_zzz`.
 """
 
 from __future__ import annotations
@@ -15,11 +15,12 @@ import sys
 from collections.abc import Callable, Collection
 from pathlib import Path
 
+from ludus import gear_goals_zzz
 from ludus.gear_catalog import ImportFailed, http_fetch, write_atomic
 from ludus.gear_catalog_hsr import CLIENT
 from ludus.gear_goals import Wiki, fetch_names, http_post, lines_of
 
-SIZE = {"hsr": 4, "wuwa": 3}
+SIZE = {"hsr": 4, "wuwa": 3, "zzz": gear_goals_zzz.SIZE}
 TAB = "主流队友"
 LIST = "队伍组成"
 RULE = re.compile("-{5,}")
@@ -96,6 +97,8 @@ def read(game: str, folder: Path, fetch: Callable[[str], bytes], wiki: Wiki | No
         if game == "hsr":
             rows, groups = (json.loads(fetch(f"{CLIENT}{n}.json")) for n in ("TeamBuildConfig", "TeamBuildGroupConfig"))
             teams, notes = hsr_teams(rows, groups, known, catalog["version"])
+        elif game == "zzz":
+            teams, notes = gear_goals_zzz.read_teams(gear_goals_zzz.Community(fetch, folder), catalog)
         else:
             wiki = wiki or Wiki(http_post, folder / "kuro")
             names = wiki.saved("names", lambda: fetch_names(fetch))["roles"]

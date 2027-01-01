@@ -33,7 +33,15 @@ fn main() -> std::io::Result<()> {
         assert_eq!(flag, "--frame-at", "argomento sconosciuto: {flag}");
         let ms: u64 = ms.parse().expect("ms numerico");
         let i = frames.partition_point(|&t| t <= ms).checked_sub(1).expect("nessun frame prima di quell'istante");
-        let rgb = std::fs::read(Path::new(dir).join(format!("frames/{i:06}.rgb")))?;
+        // Dal lettore, non dal percorso: così valgono i suoi controlli (misura, file fuori sessione).
+        let rgb = replay
+            .events()
+            .find_map(|e| match e {
+                Ok(Event::Frame { t_ms, rgb, .. }) if t_ms == frames[i] => Some(Ok(rgb)),
+                Ok(_) => None,
+                Err(e) => Some(Err(e)),
+            })
+            .expect("frame presente")?;
         let mut ppm = format!("P6\n{} {}\n255\n", replay.meta.width, replay.meta.height).into_bytes();
         ppm.extend_from_slice(&rgb);
         std::fs::write(out, ppm)?;

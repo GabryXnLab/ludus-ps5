@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Styled as _, Subscription, Task, WindowBounds, WindowOptions, div, px, size};
 use kosmos::overlays;
 use kosmos::prelude::*;
+use ludus_panel::compositor;
 
 use crate::shell::Shell;
 use crate::views;
@@ -60,7 +61,12 @@ pub struct Studio {
 
 impl Studio {
     pub fn open(shell: Entity<Shell>, cx: &mut App) -> Task<Result<AnyWindowHandle, String>> {
+        // Senza la regola la vista si apre lo stesso, affiancata: lo stream perde lo schermo intero.
+        if let Some(Err(error)) = std::env::var_os("XDG_RUNTIME_DIR").map(|dir| compositor::float_studio(dir.as_ref())) {
+            eprintln!("vista grande non fluttuante: {error}");
+        }
         let options = WindowOptions {
+            app_id: Some(compositor::STUDIO.into()),
             window_bounds: Some(WindowBounds::centered(None, kosmos::window_size(size(px(1440.), px(900.))), cx)),
             ..Default::default()
         };
@@ -78,6 +84,7 @@ impl Studio {
         let leads_search = cx.new(|cx| InputState::new(window, cx).placeholder("Filtra pezzi principali…"));
         let weapons_search = cx.new(|cx| InputState::new(window, cx).placeholder("Filtra armi…"));
 
+        let sub_closed = cx.on_release(|this, cx| this.shell.update(cx, |shell, cx| shell.studio_closed(cx)));
         let sub_shell = cx.observe(&shell, |_, _, cx| cx.notify());
         let sub_search = cx.subscribe_in(&search, window, |this, input, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -127,7 +134,7 @@ impl Studio {
             worn_open: false,
             last_role,
             last_mode,
-            _subs: vec![sub_shell, sub_search, sub_leads, sub_weapons, sub_rename],
+            _subs: vec![sub_closed, sub_shell, sub_search, sub_leads, sub_weapons, sub_rename],
         }
     }
 

@@ -138,6 +138,9 @@ pub struct Press {
     /// Da dove si preme: titolo e cursore visti subito prima, a ogni pressione. Dove ✕ ha effetti è obbligatorio.
     #[serde(default)]
     pub from: Option<From>,
+    /// Cosa si deve leggere prima di premere. Obbligatorio per OPT in `enter`: fuori dal mondo fa altro.
+    #[serde(default)]
+    pub needs: Option<Sign>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -279,6 +282,10 @@ impl Screens {
             if step.button == "X" && step.from.is_none() {
                 errors.push(format!("gear: ✕ («{}») senza `from`", step.expect));
             }
+        }
+        zones.extend(self.enter.iter().filter_map(|p| p.needs.as_ref()).map(|s| s.zone));
+        if self.enter.iter().any(|p| p.button == "OPT" && p.needs.is_none()) {
+            errors.push("enter: OPT senza `needs`: in un'altra schermata non apre il menu".into());
         }
         if let Some(p) = &self.protagonist {
             zones.extend([p.player, p.form]);

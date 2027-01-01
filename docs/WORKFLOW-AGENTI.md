@@ -1,7 +1,7 @@
 # Workflow degli agenti di sviluppo in Ludus
 
 > Come si **costruisce** Ludus con Claude Code (o OpenCode con qualunque modello). Applica la
-> ricetta condivisa `ottimizza-claude` rev. **2026-11-09.1** — testo completo (fonte unica, non
+> ricetta condivisa `ottimizza-claude` (revisione applicata: riga «Workflow degli agenti» del `CLAUDE.md`) — testo completo (fonte unica, non
 > copiata qui) in `~/.claude/skills/ottimizza-claude/RICETTA.md`. Questo file dice **come ogni sezione vale qui**.
 > Da non confondere con l'harness *dentro* Ludus (ARCHITETTURA §8), che però segue la stessa
 > filosofia: costo = turni × contesto.
@@ -18,7 +18,7 @@ voluminoso a subagenti che muoiono dopo). Uno spreco si toglie alla causa, mai t
 |---|---|---|
 | 1 Contesto fisso | `CLAUDE.md` instradatore ≤ ~20 KB; i fatti stanno in `docs/`; i documenti grandi (`ROADMAP`, `ARCHITETTURA`, `ricerca/*`, questa ricetta) **mai letti interi**: `rg -n` e la sezione. MCP inutili negati, skill di sistema spente in `.claude/settings.json` | `CLAUDE.md`, `.claude/settings.json` |
 | 2 Briefing | hook SessionStart → `scripts/agent/session-brief.sh` (ramo, modifiche, handoff attivi, commit). Tabella aree in `CLAUDE.md`; `ctx.mjs`/`areas.json` solo se il repo supera ~5 aree o ~30k righe | `scripts/agent/` |
-| 3 Verifica | `scripts/agent/verify.sh` sul diff (cargo check/test per `crates/`, ruff/pytest per `harness/`, segnaposto nei documenti); `--full` per tutto. Stop-hook di autocorrezione (`cargo check` incrementale) da aggiungere in F0.9 quando esiste codice. Nessun revisore a cascata: il diff lo rilegge il principale | `scripts/agent/verify.sh` |
+| 3 Verifica | `scripts/agent/verify.sh` sul diff (esce 3 = non finito, né verde né rosso; cargo check/test per `crates/`, ruff/pytest per `harness/`, segnaposto nei documenti); `--full` per tutto. Stop-hook di autocorrezione (`cargo check` incrementale) da aggiungere in F0.9 quando esiste codice. Nessun revisore a cascata: il diff lo rilegge il principale | `scripts/agent/verify.sh` |
 | 4 Guardie | globali della macchina (context-guard, guard-bash-comune, agent-model-guard) + `scripts/agent/guard-bash.sh`: uv e mai pip, niente formattatori su file interi, niente segreti in git, build senza timeout, **niente input alla PS5 vera fuori dai collaudi** | `scripts/agent/guard-bash.sh` |
 | 5 Subagenti | modello sempre deciso; 1-3 voci per agente; brief comune in `scripts/agent/brief-subagente.md` (il prompt non lo ricopia); mappa di un `esploratore` prima di voci su > ~5 file; parallelo solo su file diversi, al massimo 2 build insieme su `ludus-pc` (4 core) | `.claude/agents/`, brief |
 | 6 Contesto dell'orchestratore | si misura: 150k delega, 250k chiude la voce, 350k `chiudi-sessione` | hook globale |

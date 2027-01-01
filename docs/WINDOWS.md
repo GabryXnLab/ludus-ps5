@@ -1,7 +1,8 @@
 # Ludus su Windows
 
-Stato al 2026-12-23. **Nessuna prova è stata fatta su Windows vero**: «compila» è `cargo clippy` per
-`x86_64-pc-windows-gnu`; «wine» è il test eseguito con wine 9.0 su Linux, che non è Windows.
+Stato al 2026-12-23. **Provato** su Windows (`windows-latest` di GitHub): `cargo test --workspace`, 166 superati,
+0 falliti, 6 ignorati, e `ludus version` ([`tests/windows.md`](tests/windows.md)). Il resto è «compila»: nessuna
+prova con un telefono, una PS5 o un PC Windows di casa.
 
 ## Prova su Windows vero (2026-12-23)
 
@@ -11,10 +12,10 @@ Commit 8676917: 166 test verdi su il PC Windows di prova. Ciò che non è elenca
 
 | Parte | Windows | Nota |
 |---|---|---|
-| `ludus`: `version`, `reflex test`, `sound cut/scan/tune`, `screen learn <etichetta> <file.png>` | compila, test in wine | comandi offline su sessioni e immagini |
+| `ludus`: `version`, `reflex test`, `sound cut/scan/tune`, `screen learn <etichetta> <file.png>` | compila, test su Windows | comandi offline su sessioni e immagini |
 | `ludus`: gli altri comandi | compila, rispondono «il demone ludusd è solo Linux» | parlano con `ludusd` sul socket Unix locale |
-| `ludus-gateway` | compila, test in wine di token, H.264/WebRTC con sorgenti finte | senza `ludusd` il telefono riceve solo errori: `token add` è l'unica funzione completa |
-| `ludus-proto`, `-proto-ffi`, `-sense`, `-reflex`, `-rec`, parte pura di `-pad` | compila, test in wine | la cattura vera (`wf-recorder`, PipeWire) è Linux |
+| `ludus-gateway` | compila, test su Windows di token, H.264/WebRTC con sorgenti finte | senza `ludusd` il telefono riceve solo errori: `token add` è l'unica funzione completa |
+| `ludus-proto`, `-proto-ffi`, `-sense`, `-reflex`, `-rec`, parte pura di `-pad` | compila, test su Windows | la cattura vera (`wf-recorder`, PipeWire) è Linux |
 | `ludusd` | **solo Linux** (il binario lo dice ed esce) | uinput, evdev, socket Unix, gruppi di processi, chiaki-ng con VAAPI |
 | `ludus-life` | **solo Linux** (crate vuoto) | supervisione dei processi di chiaki-ng |
 | `harness/` (Python) | **solo Linux**, non provato | socket `AF_UNIX` (`daemon.py`), sandbox `bwrap` senza ripiego (`sandbox.py`), `os.killpg` |
@@ -35,7 +36,8 @@ cargo build --release --target x86_64-pc-windows-gnu -p ludusd --bin ludus
 cargo build --release --target x86_64-pc-windows-gnu -p ludus-gateway
 ```
 
-Non ci sono installazione né aggiornamento per Windows: la CLI utile oggi è quella offline.
+Non ci sono installazione né aggiornamento per Windows, per scelta: Ludus non è distribuito (uso personale),
+il demone resta Linux e la CLI utile su Windows è solo quella offline, che si compila coi comandi sopra.
 
 ## Primo controllo (WIN-01), prima delle correzioni
 

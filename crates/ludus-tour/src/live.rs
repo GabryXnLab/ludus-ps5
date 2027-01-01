@@ -76,12 +76,13 @@ impl Live {
 
     fn frame(&mut self) -> Result<RgbImage, String> {
         let start = Instant::now();
-        self.snap()?;
+        // Lo stesso numero due volte = è fermo il video, non il gioco.
+        let seq = self.snap()?;
         let image = image::open(&self.shot).map_err(|e| format!("fotogramma illeggibile: {e}"))?.into_rgb8();
         if image.dimensions() != (self.size[0], self.size[1]) {
             return Err(format!("fotogramma {:?}, le schermate sono registrate a {:?}", image.dimensions(), self.size));
         }
-        self.note(start, "fotogramma");
+        self.note(start, &format!("fotogramma {seq}"));
         Ok(image)
     }
 

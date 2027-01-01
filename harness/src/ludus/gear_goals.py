@@ -1,6 +1,6 @@
 """Importatore delle guide per gli obiettivi (`ludus_gear::goal`): set, costi, principali, priorità, soglia di energia.
 
-Uso: `python -m ludus.gear_goals wuwa`. La fonte è la wiki ufficiale di Kuro, in cinese e non documentata: si legge di
+Uso: `python -m ludus.gear_goals wuwa|zzz`. Per Zenless vedi `ludus.gear_goals_zzz`. Per Wuthering Waves la fonte è la wiki ufficiale di Kuro, in cinese e non documentata: si legge di
 rado, una richiesta alla volta, e la copia resta in `$XDG_DATA_HOME/ludus/games/wuwa/kuro/` (mai in git). Da lì nasce
 `goal_guides.json`. Ciò che non si riconosce finisce in `missing` con il testo originale: non si indovina.
 """
@@ -19,6 +19,7 @@ from collections.abc import Callable
 from html.parser import HTMLParser
 from pathlib import Path
 
+from ludus import gear_goals_zzz as zzz
 from ludus.gear_catalog import ImportFailed, http_fetch, write_atomic
 
 WIKI = "https://api.kurobbs.com/wiki/core/catalogue/item/"
@@ -323,7 +324,7 @@ def parse_guide(tab: list[str], names: dict[str, dict]) -> dict:
         missing.append("priorità delle secondarie")
     floor = FLOOR.search(" ".join(rest))
     if not floor:
-        missing.append("soglia di energia")
+        missing.append(FLOOR_MISSING)
     return {
         "slots": slots,
         "sets": sets_of(tab, names, missing),
@@ -393,7 +394,7 @@ def read_guides(wiki: Wiki, fetch: Callable[[str], bytes]) -> tuple[list[dict], 
             tabs = [lines for _, lines in gear_tabs(entry) if any("主词条" in line for line in lines)]
         roles = names["roles"].get(re.sub("-[女男]-", "·", item["name"]))
         if not tabs or not roles:
-            without.append(f"{item['name']}: " + ("la wiki non ha una guida" if roles else "nome assente dal catalogo"))
+            without.append(f"{item['name']}: " + (NO_GUIDE if roles else "nome assente dal catalogo"))
             continue
         source = f"wiki Kuro {entry['id']}, aggiornata {entry['updated']}"
         # Il protagonista ha due voci (corpo maschile e femminile) con la stessa guida per entrambi gli id.
@@ -404,14 +405,51 @@ def read_guides(wiki: Wiki, fetch: Callable[[str], bytes]) -> tuple[list[dict], 
     return list(guides.values()), without
 
 
+FLOOR_MISSING = "soglia di energia"
+NO_GUIDE = "la wiki non ha una guida"
+
+
+def with_alternatives(guides: list[dict], path: Path) -> list[dict]:
+    """Aggiunge ciò che altre guide danno in più: `alternatives.json`, scritto a mano accanto alle guide e fuori da git, è una
+    lista di `{"role", "source", "mains"?: {slot: [combinazioni]}, "floors"?: {stat: minimo}}`. Le combinazioni vanno in coda a
+    quelle della wiki; una soglia vale solo dove la wiki non la dà, anche per chi lì non ha una guida."""
+    try:
+        found = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return guides
+    except (OSError, ValueError) as err:
+        raise ImportFailed(f"{path}: {err}") from err
+    by_role = {g["role"]: g for g in guides}
+    known = {stat for stats in STATS.values() for stat in ([stats] if isinstance(stats, str) else stats)}
+    for more in found:
+        # Senza guida nella wiki resta la soglia: `floors::lend` la passa alla guida calcolata dal client.
+        guide = by_role.get(more["role"]) or {"role": more["role"], "source": NO_GUIDE, "slots": [], "sets": [], "mains": {}, "priority": [], "floors": {}, "missing": [NO_GUIDE]}
+        mains = {slot: list(options) for slot, options in guide["mains"].items()}
+        for slot, options in more.get("mains", {}).items():
+            for option in options:
+                if len(option) != guide["slots"].count(slot) or not set(option) <= known:
+                    raise ImportFailed(f"{path}: {more['role']}, combinazione non valida per {slot}: {option}")
+                if option not in mains.setdefault(slot, []):
+                    mains[slot].append(option)
+        floors = more.get("floors", {}) | guide["floors"]
+        missing = [m for m in guide["missing"] if m != FLOOR_MISSING or "energy" not in floors]
+        source = f"{guide['source']}; alternative: {more['source']}"
+        by_role[more["role"]] = guide | {"mains": mains, "floors": floors, "missing": missing, "source": source}
+    return list(by_role.values())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Genera le guide per gli obiettivi, fuori da git.")
-    parser.add_argument("game", choices=["wuwa"])
-    parser.add_argument("--refresh", action="store_true", help="riscarica tutto (~110 richieste, 5 minuti)")
+    parser.add_argument("game", choices=["wuwa", "zzz"])
+    parser.add_argument("--refresh", action="store_true", help="riscarica tutto (70-110 richieste, 5 minuti)")
     args = parser.parse_args(argv)
     folder = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "ludus" / "games" / args.game
     try:
-        guides, without = read_guides(Wiki(http_post, folder / "kuro", args.refresh), http_fetch)
+        if args.game == "zzz":
+            guides, without = zzz.read_guides(zzz.Community(http_fetch, folder, args.refresh), zzz.catalog_in(folder))
+        else:
+            guides, without = read_guides(Wiki(http_post, folder / "kuro", args.refresh), http_fetch)
+            guides = with_alternatives(guides, folder / "alternatives.json")
     except ImportFailed as err:
         print(f"importazione fallita, le guide precedenti restano: {err}", file=sys.stderr)
         return 1

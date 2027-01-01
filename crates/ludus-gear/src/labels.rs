@@ -80,6 +80,9 @@ impl<'a> Roster<'a> {
     /// Una guida che vuole questo set ma tace sullo slot, non dà la soglia a cui serve la sua principale, o non dice quale
     /// pezzo va nel posto principale, non dice che è inutile.
     fn silent(&self, profile: &GameProfile, guide: &RoleGuide, gear: &Gear) -> bool {
+        if guide.dissent.as_ref().is_some_and(|d| d.disputed.contains(&gear.set)) {
+            return true;
+        }
         let floor = profile.labels.thresholds.contains(&gear.main) && !guide.floors.contains_key(&gear.main);
         (guide.sets.contains(&gear.set) && (floor || !guide.mains.contains_key(&gear.slot)))
             || guide.lead(profile) == Some(&gear.slot) && guide.leads.is_empty() && nameless(self.others, &guide.role, guide.sets.contains(&gear.set))
@@ -157,6 +160,8 @@ pub struct Wanted {
     silent: BTreeSet<(String, String)>,
     /// (set, slot, principale) che servirebbe a una soglia che la guida di qualcuno non dà.
     unsure: BTreeSet<(String, String, String)>,
+    /// Set → i personaggi per cui le fonti non concordano ([`crate::model::Dissent`]).
+    disputed: BTreeMap<String, BTreeSet<String>>,
     /// Il posto principale di ognuno, dove conta anche il nome: uno per personaggio e modalità.
     leads: Vec<LeadAsk>,
     complete: bool,
@@ -168,6 +173,8 @@ pub struct Wanted {
 pub enum Doubt {
     /// Manca un personaggio posseduto, o la guida di uno che conta.
     Roles,
+    /// Le fonti non concordano sul set per questi personaggi (id).
+    Sets(Vec<String>),
     /// Una guida vuole il set e non dice niente dello slot.
     Slot,
     /// La principale serve a una soglia che una guida non dà.
@@ -211,6 +218,12 @@ impl Wanted {
         let mut complete = inventory.roles_complete;
         complete &= inventory.roles.iter().map(|r| &r.id).chain(others).all(|id| guides.iter().any(|g| g.role == *id && !g.sets.is_empty()));
         let counted = guides.iter().filter(|g| counts(inventory, others, &g.role));
+        let mut disputed = BTreeMap::<String, BTreeSet<String>>::new();
+        for (role, dissent) in counted.clone().filter_map(|g| Some((&g.role, g.dissent.as_ref()?))) {
+            for set in &dissent.disputed {
+                disputed.entry(set.clone()).or_default().insert(role.clone());
+            }
+        }
         let def = |slot: &str| profile.slots.iter().find(|s| s.id == slot);
         // Le fonti si uniscono dentro una modalità: il set di una con la principale di un'altra non serve a nessuno.
         for (role, mode) in counted.map(|g| (&g.role, &g.mode)).collect::<BTreeSet<_>>() {
@@ -244,7 +257,7 @@ impl Wanted {
                 }
             }
         }
-        Self { by, silent, unsure, leads, complete }
+        Self { by, silent, unsure, disputed, leads, complete }
     }
 
     /// Chi vuole un pezzo con questo set, slot e principale, e nel posto principale con questo nome.
@@ -261,6 +274,8 @@ impl Wanted {
         let leads: Vec<String> = self.unnamed(gear).cloned().collect();
         if !self.complete {
             Some(Doubt::Roles)
+        } else if let Some(roles) = self.disputed.get(&gear.set) {
+            Some(Doubt::Sets(roles.iter().cloned().collect()))
         } else if self.silent.contains(&(gear.set.clone(), gear.slot.clone())) {
             Some(Doubt::Slot)
         } else if self.unsure.contains(&(gear.set.clone(), gear.slot.clone(), gear.main.clone())) {
@@ -306,7 +321,7 @@ pub struct AutoPlan {
     pub keep: BTreeMap<String, BTreeSet<String>>,
     /// Principali che nessuno vuole ma che il piano non deve scartare, per slot: potrebbero servire a una soglia che non si sa.
     pub unsure: BTreeMap<String, BTreeSet<String>>,
-    /// Slot su cui almeno una guida tace, o dove non si sa quale pezzo va nel posto principale: il piano non deve scartarci niente.
+    /// Slot su cui almeno una guida tace, tutti se le fonti non concordano sul set, o dove non si sa quale pezzo va nel posto principale: il piano non deve scartarci niente.
     pub unknown: BTreeSet<String>,
     /// Slot dove conta anche quale pezzo è: ciò che il piano tiene va rivisto con [`Wanted::fresh`].
     pub by_name: BTreeSet<String>,
@@ -329,6 +344,9 @@ pub fn auto_plans(profile: &GameProfile, wanted: &Wanted) -> Vec<AutoPlan> {
             users.extend(roles);
         }
         plan.unknown.extend(wanted.silent.iter().filter(|k| k.0 == *set).map(|k| k.1.clone()));
+        if wanted.disputed.contains_key(set) {
+            plan.unknown.extend(profile.slots.iter().map(|s| s.id.clone()));
+        }
         for (_, slot, main) in wanted.unsure.iter().filter(|k| k.0 == *set) {
             if !plan.keep.get(slot).is_some_and(|k| k.contains(main)) {
                 plan.unsure.entry(slot.clone()).or_default().insert(main.clone());

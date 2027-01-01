@@ -37,7 +37,7 @@ fn with_box(y: u32) -> GrayImage {
     f
 }
 
-/// Il cablaggio di `server.rs` (`demo_edge`, `on_screen_frame`) su un tracker e un registratore.
+/// Il cablaggio di `server/` (`demo_edge` in `demo_session.rs`, `on_screen_frame` in `screens.rs`) su un tracker e un registratore.
 struct Rig {
     rec: DemoRec,
     tracker: EffectTracker,

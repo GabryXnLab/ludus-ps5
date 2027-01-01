@@ -22,6 +22,12 @@ pub struct Catalog {
     pub sources: BTreeMap<String, Source>,
     /// Nome del pezzo → set in cui può uscire.
     pub gear_sets: BTreeMap<String, Vec<String>>,
+    /// Nome del pezzo → il suo slot, dove il nome basta a dirlo. Facoltativo.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gear_slots: BTreeMap<String, String>,
+    /// Un altro nome che il gioco dà a un personaggio (quello per intero) → il suo id. Facoltativo.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub aliases: BTreeMap<String, String>,
     /// Facoltative: un catalogo senza si carica lo stesso.
     #[serde(default)]
     pub icons: Icons,
@@ -42,6 +48,8 @@ pub struct Catalog {
 pub struct Icons {
     /// Per id del personaggio.
     pub roles: BTreeMap<String, String>,
+    /// I volti coi costumi, per «personaggio/costume»: a schermo il ritratto cambia col costume.
+    pub role_looks: BTreeMap<String, String>,
     pub role_elements: BTreeMap<String, String>,
     pub weapons: BTreeMap<String, String>,
     /// Per nome del pezzo e del set.

@@ -91,6 +91,45 @@ fn processo_che_ignora_sigterm_viene_ucciso() {
     frames_stop_case("trap '' TERM\nwhile :; do sleep 0.1; done", "life-term");
 }
 
+/// `ludusd` ucciso non passa da `stop`. Il segnale di morte del padre è del thread che avvia il figlio: lo si simula
+/// chiudendo quel thread senza far girare il `Drop` del supervisore.
+#[test]
+#[cfg(target_os = "linux")]
+fn chiaki_muore_col_padre() {
+    let d = tempdir("life-orphan");
+    let pids = d.join("pids");
+    let sh = script(&d, &format!("echo $$ > {}\nexec sleep 30", pids.display()));
+    let pid = std::thread::spawn(move || {
+        let (mut sup, _frames, _clock) = setup(sh);
+        sup.tick();
+        let end = Instant::now() + Duration::from_secs(10);
+        let pid = loop {
+            let text = std::fs::read_to_string(&pids).unwrap_or_default();
+            if let Some(line) = text.strip_suffix('\n') {
+                break line.parse::<i32>().unwrap();
+            }
+            assert!(Instant::now() < end, "il finto chiaki non è partito");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        std::mem::forget(sup);
+        pid
+    })
+    .join()
+    .unwrap();
+    let mut status = 0;
+    let end = Instant::now() + Duration::from_secs(5);
+    // SAFETY: pid è un figlio di questo processo, e il suo `Child` è stato dimenticato: nessun altro lo attende.
+    while unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) } == 0 {
+        if Instant::now() >= end {
+            // SAFETY: stesso figlio di sopra, ancora vivo.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            panic!("chiaki è sopravvissuto al padre");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGTERM, "stato {status}");
+}
+
 /// F1.9: chiaki-ng in modalità `stream` non mostra schermate d'errore (spinner e uscita, misurato su
 /// ludus-pc il 31/10): la causa sta solo nel log di sessione, su stdout e con i colori ANSI.
 #[test]

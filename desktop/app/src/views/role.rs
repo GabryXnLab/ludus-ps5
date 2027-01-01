@@ -84,9 +84,9 @@ fn wants(game: &Game, sheet: &Sheet, cx: &mut Context<Shell>) -> impl IntoElemen
         .ghost()
         .size(ButtonSize::Sm)
         .icon(IconName::Pencil)
-        .on_click(cx.listener(|s, _, _, cx| {
+        .on_click(cx.listener(|s, _, window, cx| {
             s.studio_tab = 0;
-            s.open_studio(cx);
+            s.open_studio(window, cx);
         }));
     let source = if sheet.source.is_empty() { "Nessuna guida: conta solo ciò che scegli tu.".to_owned() } else { format!("Guida: {}", sheet.source) };
     Card::new().level(Level::Surface).child(
@@ -100,6 +100,7 @@ fn wants(game: &Game, sheet: &Sheet, cx: &mut Context<Shell>) -> impl IntoElemen
             )
             .when_some(sheet.lead.as_ref(), |s, row| s.child(lead_block(game, row)))
             .child(block("Set", Some(sheet.sets.origin), &sheet.sets, ranked(game, "set", &sheet.sets)))
+            .when_some(sheet.other_sets.as_ref(), |s, other| s.child(Callout::warning(other.text()).title("Set in disaccordo")))
             .child(mains(game, sheet))
             .child(weights(game, sheet))
             .child(block("Armi", Some(sheet.weapons.origin), &sheet.weapons, ranked(game, "weapon", &sheet.weapons)))
@@ -184,6 +185,7 @@ fn ranked(game: &Game, what: &'static str, wants: &Wants) -> Vec<AnyElement> {
             .items(Items::Center)
             .child(Text::numeric(format!("{}°", i + 1)).ink(Ink::Fg3))
             .child(Frame::new().grow().no_min_w().child(tagged_line((what, i), path, &c.name, Text::caption(c.name.clone()).ink(Ink::Fg2))))
+            .when_some(c.pieces, |r, n| r.child(Text::numeric(format!("{n} pz")).ink(Ink::Fg3)))
             .when(weapon, |r| r.child(weapon_owned_pill(c.owned)))
             .into_any_element()
     };

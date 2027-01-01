@@ -100,7 +100,7 @@ pub fn gear(profile: &GameProfile, catalog: &Catalog, lines: GearLines, rarity: 
 
     read_main(profile, lines.main, &mut out);
     read_set(catalog, &wrapped(lines.head), &mut out);
-    read_slot(profile, &head, &mut out);
+    read_slot(profile, catalog, &head, &mut out);
     read_subs(profile, rarity, lines.subs, &mut out);
     out
 }
@@ -108,7 +108,7 @@ pub fn gear(profile: &GameProfile, catalog: &Catalog, lines: GearLines, rarity: 
 /// `tracks`: per ogni percorso di crescita il ritaglio dove se ne legge il livello («Lv.6», «+6», «6/10»).
 pub fn role(catalog: &Catalog, name: &[Line], tracks: &[(&str, &[Line])]) -> RoleRead {
     let mut out = RoleRead::default();
-    let names = catalog.roles.iter().map(|r| (r.name.as_str(), r.id.as_str()));
+    let names = catalog.roles.iter().map(|r| (r.name.as_str(), r.id.as_str())).chain(catalog.aliases.iter().map(|(name, id)| (name.as_str(), id.as_str())));
     out.id = pick(&wrapped(name), names, Field::Name, &mut out.doubts);
     let found = out.id.as_ref().and_then(|id| catalog.roles.iter().find(|r| &r.id == id));
     out.name = found.map(|r| r.name.clone());
@@ -258,15 +258,17 @@ fn pick<'a>(
     field: Field,
     doubts: &mut Vec<Doubt>,
 ) -> Option<String> {
-    let hits: Vec<(usize, Vec<&str>)> = texts
+    let hits: Vec<(usize, Vec<&str>, &str)> = texts
         .iter()
         .filter_map(|t| {
             let cut = marked_level(t).map_or(t.len(), |m| m.0);
-            closest(&t[..cut], candidates.clone())
+            closest(&t[..cut], candidates.clone()).map(|(far, values)| (far, values, t[..cut].trim()))
         })
         .collect();
     let best = hits.iter().map(|h| h.0).min()?;
-    let values: BTreeSet<&str> = hits.iter().filter(|h| h.0 == best).flat_map(|h| h.1.iter().copied()).collect();
+    // «Starlight Engine Replica» su due righe: la prima è già il nome di un altro, ma vale il nome che la comprende.
+    let part = |h: &str| hits.iter().any(|o| o.0 == best && o.2.len() > h.len() && o.2.contains(h));
+    let values: BTreeSet<&str> = hits.iter().filter(|h| h.0 == best && !part(h.2)).flat_map(|h| h.1.iter().copied()).collect();
     if values.len() == 1 {
         return values.first().map(|v| (*v).to_owned());
     }
@@ -347,8 +349,18 @@ fn number(text: &str, percent: bool) -> Option<f64> {
 }
 
 /// «nome valore[%]», anche senza spazi: fra i tagli possibili vince quello col nome più vicino al profilo.
+/// «CRIT Rate +2 7.2%» senza gli aumenti che il gioco scrive accanto al nome: con un nome corto («ATK +1 38») il numero sembra il valore.
+fn unboosted(text: &str) -> String {
+    let boost = |at: usize| {
+        let (count, value) = text[at + 1..].split_once(' ')?;
+        let is_value = value.trim_start().starts_with(|c: char| c.is_ascii_digit());
+        (count.len() == 1 && count.as_bytes()[0].is_ascii_digit() && is_value).then(|| format!("{} {value}", text[..at].trim_end()))
+    };
+    text.find('+').and_then(boost).unwrap_or_else(|| text.to_owned())
+}
+
 fn stat_row<'a>(profile: &'a GameProfile, text: &str) -> Option<(&'a StatDef, f64)> {
-    let text = text.trim().replace('％', "%");
+    let text = unboosted(text.trim()).replace('％', "%");
     let (text, percent) = match text.strip_suffix('%') {
         Some(t) => (t.trim_end(), true),
         None => (text.as_str(), false),
@@ -415,16 +427,18 @@ fn read_set(catalog: &Catalog, head: &[String], out: &mut GearRead) {
     }
 }
 
-/// Lo slot scritto (senza tolleranza: «cost3» e «cost4» distano una lettera) o il solo che ammette la principale.
-fn read_slot(profile: &GameProfile, head: &[String], out: &mut GearRead) {
+/// Lo slot scritto (senza tolleranza: «cost3» e «cost4» distano una lettera), quello che dice il nome del pezzo, o il solo che
+/// ammette la principale.
+fn read_slot(profile: &GameProfile, catalog: &Catalog, head: &[String], out: &mut GearRead) {
     let allows: Vec<&str> = profile
         .slots
         .iter()
         .filter(|s| out.main.as_ref().is_some_and(|m| s.mains.contains(m)))
         .map(|s| s.id.as_str())
         .collect();
+    let named = out.name.as_ref().and_then(|n| catalog.gear_slots.get(n));
     let written: BTreeSet<&str> =
-        profile.slots.iter().filter(|s| head.iter().any(|t| key(t) == key(&s.id))).map(|s| s.id.as_str()).collect();
+        profile.slots.iter().filter(|s| named == Some(&s.id) || head.iter().any(|t| key(t) == key(&s.id))).map(|s| s.id.as_str()).collect();
     let candidates: Vec<&str> = match written.len() {
         0 => allows,
         1 if out.main.is_none() || written.iter().all(|w| allows.contains(w)) => written.into_iter().collect(),

@@ -1,0 +1,319 @@
+{
+ "size": [
+  1280,
+  720
+ ],
+ "tap_ms": 60,
+ "cursor": {
+  "color": [
+   124,
+   190,
+   24
+  ],
+  "to": [
+   223,
+   200,
+   38
+  ],
+  "near": 32
+ },
+ "enter": [
+  {
+   "button": "OPT",
+   "expect": "si apre il menu, sempre su Agents",
+   "needs": {
+    "zone": [
+     68,
+     680,
+     60,
+     22
+    ],
+    "text": "Camera"
+   },
+   "cursor": [
+    784,
+    616,
+    101,
+    90
+   ],
+   "shows": {
+    "zone": [
+     800,
+     682,
+     66,
+     24
+    ],
+    "text": "Agents"
+   }
+  },
+  {
+   "button": "X",
+   "expect": "si apre la griglia degli agenti",
+   "cursor": [
+    768,
+    6,
+    110,
+    160
+   ],
+   "shows": {
+    "zone": [
+     1094,
+     682,
+     50,
+     24
+    ],
+    "text": "Select"
+   }
+  },
+  {
+   "button": "X",
+   "expect": "si apre il primo agente",
+   "shows": {
+    "zone": [
+     704,
+     652,
+     130,
+     26
+    ],
+    "text": "Base Stats"
+   }
+  }
+ ],
+ "leave": [
+  {
+   "button": "O",
+   "expect": "si torna alla griglia",
+   "shows": {
+    "zone": [
+     1094,
+     682,
+     50,
+     24
+    ],
+    "text": "Select"
+   }
+  },
+  {
+   "button": "O",
+   "expect": "si torna al menu",
+   "shows": {
+    "zone": [
+     718,
+     682,
+     64,
+     24
+    ],
+    "text": "Storage"
+   }
+  },
+  {
+   "button": "O",
+   "expect": "si torna al mondo",
+   "shows": {
+    "zone": [
+     68,
+     680,
+     60,
+     22
+    ],
+    "text": "Camera"
+   }
+  }
+ ],
+ "player": [
+  160,
+  18,
+  120,
+  20
+ ],
+ "protagonist": "Proxy",
+ "who": [
+  694,
+  182,
+  320,
+  56
+ ],
+ "owned": {
+  "zone": [
+   702,
+   298,
+   96,
+   32
+  ],
+  "text": "Lv"
+ },
+ "next_role": "R1",
+ "previous_role": "L1",
+ "tabs": [
+  {
+   "id": "base",
+   "menu": [
+    690,
+    640,
+    150,
+    50
+   ],
+   "keep": [
+    [
+     694,
+     182,
+     320,
+     56
+    ],
+    [
+     702,
+     298,
+     96,
+     32
+    ]
+   ]
+  },
+  {
+   "id": "skills",
+   "menu": [
+    860,
+    640,
+    150,
+    50
+   ],
+   "keep": [
+    [
+     630,
+     150,
+     560,
+     376
+    ]
+   ]
+  }
+ ],
+ "turn": [
+  "R2",
+  "L2"
+ ],
+ "read": {
+  "name": {
+   "tab": "base",
+   "zone": [
+    694,
+    182,
+    320,
+    56
+   ]
+  },
+  "tracks": {
+   "level": {
+    "tab": "base",
+    "zone": [
+     702,
+     298,
+     96,
+     32
+    ]
+   }
+  },
+  "trees": [
+   {
+    "tab": "skills",
+    "zone": [
+     630,
+     490,
+     560,
+     34
+    ],
+    "extra": 4,
+    "padded": true,
+    "columns": [
+     {
+      "x": [
+       625,
+       725
+      ],
+      "tracks": [
+       "skill.basic"
+      ]
+     },
+     {
+      "x": [
+       740,
+       840
+      ],
+      "tracks": [
+       "skill.dodge"
+      ]
+     },
+     {
+      "x": [
+       855,
+       955
+      ],
+      "tracks": [
+       "skill.assist"
+      ]
+     },
+     {
+      "x": [
+       970,
+       1070
+      ],
+      "tracks": [
+       "skill.special"
+      ]
+     },
+     {
+      "x": [
+       1085,
+       1185
+      ],
+      "tracks": [
+       "skill.chain"
+      ]
+     }
+    ]
+   }
+  ],
+  "lamps": [
+   {
+    "tab": "skills",
+    "track": "core",
+    "marks": [
+     [
+      727,
+      194,
+      27,
+      27
+     ],
+     [
+      694,
+      302,
+      27,
+      27
+     ],
+     [
+      863,
+      194,
+      27,
+      27
+     ],
+     [
+      831,
+      302,
+      27,
+      27
+     ],
+     [
+      998,
+      194,
+      27,
+      27
+     ],
+     [
+      966,
+      302,
+      27,
+      27
+     ]
+    ]
+   }
+  ]
+ }
+}

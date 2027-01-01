@@ -62,13 +62,18 @@ def role_base(char: dict, promotions: dict, trees: dict) -> dict:
 
 
 def weapon_base(promotions: dict, rank: dict) -> dict:
+    first, *more = [at_rank(promotions, given, n) for n, given in enumerate(rank["properties"], 1)]
+    # Un cono su tre non dà statistiche fisse: i gradi sono uguali e non si scrivono.
+    return first | ({"ranks": more} if any(given != rank["properties"][0] for given in rank["properties"]) else {})
+
+
+def at_rank(promotions: dict, given: list[dict], n: int) -> dict:
     base = grown(promotions, ("hp", "atk", "def"))
-    first = rank["properties"][0]
     # «Aumenta la velocità base»: si somma alla base, quindi le percentuali la moltiplicano.
-    if speed := sum(p["value"] for p in first if p["type"] == "BaseSpeed"):
+    if speed := sum(p["value"] for p in given if p["type"] == "BaseSpeed"):
         base["spd"] = float(speed)
-    passive, unknown = total([p for p in first if p["type"] != "BaseSpeed"])
-    return {"base": base, "bonus": {"passiva di grado 1": passive} if passive else {}, "unknown": unknown}
+    passive, unknown = total([p for p in given if p["type"] != "BaseSpeed"])
+    return {"base": base, "bonus": {f"passiva di grado {n}": passive} if passive else {}, "unknown": unknown}
 
 
 def set_base(entry: dict) -> dict:

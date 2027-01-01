@@ -2,7 +2,7 @@
 
 use std::io;
 #[cfg(unix)]
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -64,8 +64,7 @@ pub fn ask(sock: &std::path::Path, cmd: Command) -> io::Result<Reply> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let line = ludus_proto::to_line(&Request { id: 1, cmd });
     stream.write_all(format!("{line}\n").as_bytes())?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply)?;
+    let reply = ludus_proto::read_line_max(&mut BufReader::new(stream), ludus_proto::MAX_DAEMON_LINE)?.unwrap_or_default();
     serde_json::from_str(&reply).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
