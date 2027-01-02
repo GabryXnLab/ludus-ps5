@@ -12,13 +12,18 @@
     "threshold": {"type": "number", "minimum": 0, "maximum": 1},
     "bands": {
       "type": "array",
-      "description": "[Hz minimo, Hz massimo] dei filtri mel",
+      "description": "[Hz minimo, Hz massimo]: dei filtri mel, o del passa-banda col metodo wave (minimo > 0, oltre 7000 si taglia)",
       "prefixItems": [
         {"type": "number", "minimum": 0, "maximum": 24000},
         {"type": "number", "minimum": 0, "maximum": 24000}
       ],
       "items": false,
       "minItems": 2
+    },
+    "method": {
+      "enum": ["mel", "wave"],
+      "default": "mel",
+      "description": "mel = spettro; wave = forma d'onda, per un suono che si ripete identico sotto musica e colpi (le soglie sono più basse: 0.2-0.5)"
     },
     "calibrated": {
       "type": "object",

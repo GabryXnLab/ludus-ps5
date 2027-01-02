@@ -114,7 +114,8 @@ struct Offered {
 pub struct Battle<'a, C> {
     pub console: &'a mut C,
     pub screens: &'a BattleScreens,
-    pub per_day: u32,
+    /// Quanta energia al massimo nelle ultime 24 ore; `None` = finché ne resta per una battaglia.
+    pub limit: Option<u32>,
     /// L'ora, in secondi dal 1970.
     pub now: &'a dyn Fn() -> u64,
 }
@@ -138,7 +139,8 @@ impl BattleScreens {
 }
 
 impl<C: Console> Battle<'_, C> {
-    /// Fino a `most` battaglie, finché bastano energia e tetto. `keep` riceve il registro prima e dopo ognuna. Rende perché ha smesso.
+    /// Fino a `most` battaglie, finché bastano energia e tetto, e mai più di quante ne paga l'energia letta all'inizio: una lettura
+    /// sbagliata dopo non allunga il giro. `keep` riceve il registro prima e dopo ognuna. Rende perché ha smesso.
     pub fn run(&mut self, domain: &str, most: usize, book: &mut Vec<Fight>, keep: &mut dyn FnMut(&[Fight]) -> Result<(), String>) -> Result<String, String> {
         let s = self.screens;
         let (category, entry) = domain.split_once(": ").ok_or_else(|| format!("«{domain}»: serve «categoria: voce»"))?;
@@ -172,7 +174,8 @@ impl<C: Console> Battle<'_, C> {
             return Err(format!("«{single}» invece di «{}»: non parto", s.single.text));
         }
         let mut reserve = None;
-        for n in 0..most {
+        let (mut n, mut left, mut pays) = (0, 0, most);
+        while n < pays {
             let offer = if n == 0 { &s.sheet } else { &s.again };
             let offered = self.offered(offer)?;
             if *reserve.get_or_insert_with(|| offered.reserve.clone()) != offered.reserve {
@@ -182,10 +185,11 @@ impl<C: Console> Battle<'_, C> {
                 return self.leave(n, format!("restano {} di energia, ne servono {}", offered.energy, offered.cost));
             }
             let used = spent(book, (self.now)());
-            if used + offered.cost > self.per_day {
-                return self.leave(n, format!("tetto: {used} su {} nelle ultime 24 ore", self.per_day));
+            if let Some(limit) = self.limit.filter(|limit| used + offered.cost > *limit) {
+                return self.leave(n, format!("tetto: {used} su {limit} nelle ultime 24 ore"));
             }
             if n == 0 {
+                pays = most.min((offered.energy / offered.cost) as usize);
                 self.leaves(offer)?;
                 self.appears(&s.team.shows, Duration::from_secs(20))?;
             }
@@ -193,7 +197,7 @@ impl<C: Console> Battle<'_, C> {
             keep(book)?;
             self.leaves(if n == 0 { &s.team } else { offer })?;
             let seconds = self.fight()?;
-            let left = self.offered(&s.again)?.energy;
+            left = self.offered(&s.again)?.energy;
             let last = book.last_mut().expect("appena scritta");
             (last.left, last.seconds) = (Some(left), Some(seconds));
             keep(book)?;
@@ -201,8 +205,9 @@ impl<C: Console> Battle<'_, C> {
             if !(due..=due + REGROWN).contains(&left) {
                 return Err(format!("energia {} → {left}, prevista {due}: mi fermo", offered.energy));
             }
+            n += 1;
         }
-        self.leave(most, format!("{most} richieste"))
+        self.leave(n, if n < most { format!("restano {left} di energia, pagate tutte quelle che l'energia iniziale bastava a pagare") } else { format!("{most} richieste") })
     }
 
     fn leave(&mut self, n: usize, why: String) -> Result<String, String> {
@@ -273,7 +278,9 @@ impl<C: Console> Battle<'_, C> {
             if before.as_ref() == Some(&now) {
                 let [energy, reserve, cost] = &now;
                 let number = |t: &str| digits(t).parse::<u32>().ok().filter(|n| *n > 0 || digits(t) == "0");
-                let left = energy.split_once('/').filter(|(_, whole)| number(whole).is_some()).and_then(|(left, _)| number(left));
+                let left = energy.split_once('/').and_then(|(left, whole)| Some((number(left)?, number(whole)?)));
+                // Più del massimo è una cifra letta in più.
+                let left = left.filter(|(left, whole)| left <= whole).map(|(left, _)| left);
                 return match (left, number(cost).filter(|c| *c > 0)) {
                     (Some(energy), Some(cost)) if !digits(reserve).is_empty() => Ok(Offered { energy, reserve: digits(reserve), cost }),
                     _ => Err(format!("energia «{energy}», riserva «{reserve}», costo «{cost}»: non si leggono, non spendo")),

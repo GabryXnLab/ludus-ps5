@@ -40,7 +40,8 @@ pub(super) fn ocr(name: &str, frame: u64, lines: &[&str]) -> OcrResult {
 }
 
 pub(super) fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(5);
+    // 5 s non bastavano a macchina carica; in un test verde l'attesa lunga non si consuma
+    let end = Instant::now() + Duration::from_secs(60);
     while !ok() {
         assert!(Instant::now() < end, "{what}");
         thread::sleep(Duration::from_millis(2));

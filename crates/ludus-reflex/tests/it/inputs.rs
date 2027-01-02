@@ -1,6 +1,6 @@
 //! Ciò che il motore ha visto prima di un buco (regola spenta, schermata cambiata nel frattempo) non vale dopo.
 
-use ludus_reflex::Engine;
+use ludus_reflex::{Engine, Outcome};
 use ludus_sense::sound::SoundParams;
 
 use crate::support::*;
@@ -77,12 +77,12 @@ fn fire_from_a_frame_has_no_signal_delay() {
 #[test]
 fn threshold_outside_the_sidecar_schema_is_rejected() {
     for threshold in [f32::NAN, f32::NEG_INFINITY, -1.0, 1.5] {
-        let mut sounds = |_: &str| Ok((chirp(), SoundParams { prefix_ms: 100, threshold, bands: [200.0, 8000.0] }));
+        let mut sounds = |_: &str| Ok((chirp(), SoundParams { prefix_ms: 100, threshold, bands: [200.0, 8000.0], method: ludus_sense::sound::Method::Mel }));
         let got = Engine::new().add(rule(r#"{"audio":"c"}"#, ""), 0, &mut sounds);
         assert!(got.is_err(), "soglia {threshold} accettata");
     }
     // la soglia della regola vince: quella del sidecar non si usa
-    let mut sounds = |_: &str| Ok((chirp(), SoundParams { prefix_ms: 100, threshold: f32::NAN, bands: [200.0, 8000.0] }));
+    let mut sounds = |_: &str| Ok((chirp(), SoundParams { prefix_ms: 100, threshold: f32::NAN, bands: [200.0, 8000.0], method: ludus_sense::sound::Method::Mel }));
     Engine::new().add(rule(r#"{"audio":"c","threshold":0.8}"#, ""), 0, &mut sounds).unwrap();
 }
 
@@ -103,4 +103,15 @@ fn audio_heard_before_disable_is_forgotten() {
     // e il suono intero, dopo, si riconosce ancora
     let again: usize = blocks.iter().enumerate().map(|(b, block)| fires(e.on_audio(20_000 + b as u64 * 10, block)).len()).sum();
     assert_eq!(again, 1);
+}
+
+#[test]
+fn a_fire_says_if_the_rule_looks_at_the_screen() {
+    let visual = |out: Vec<Outcome>| out.into_iter().map(|o| matches!(o, Outcome::Fired(f) if f.visual)).collect::<Vec<_>>();
+    assert_eq!(visual(engine(RED).on_frame(0, 16, 9, &frame(true))), [true]);
+    assert_eq!(visual(engine(r#"{"screen":"a"}"#).on_screen(0, Some("a"))), [true]);
+    assert_eq!(visual(engine(r#"{"event":"e"}"#).on_event(0, "e")), [false]);
+    let mut e = engine(r#"{"all":[{"screen":"a"},{"event":"e"}]}"#);
+    assert!(e.on_screen(0, Some("a")).is_empty());
+    assert_eq!(visual(e.on_event(0, "e")), [true], "l'evento la fa scattare, ma guarda la schermata");
 }

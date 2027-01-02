@@ -3,6 +3,7 @@
 use kosmos::prelude::*;
 use ludus_gear::choices::{BASE, Field as GearField, Scope, Value};
 use ludus_panel::farm::FarmView;
+use ludus_panel::quality::MEANING;
 use ludus_panel::sheet::{Choice, Chosen, FloorRow, ModeTab, Origin, OtherSets, Sheet, Wants, WeightRow};
 use ludus_panel::state::{Game, RoleDetail, points};
 use ludus_panel::verdicts::Verdicts;
@@ -10,7 +11,10 @@ use ludus_panel::verdicts::Verdicts;
 use super::{confirm_reset_role, lead, origin_pill, reset_field_button, verdicts, was_note};
 use crate::shell::Shell;
 use crate::studio::Studio;
-use crate::views::{score_pill, tagged, tagged_line, thumb};
+use crate::views::{
+    luck_meaning_popover, luck_pill, luck_range_bar, luck_tone, no_odds_callout, quality_pill, score_pill,
+    score_tone, shown_game, tagged, tagged_line, thumb,
+};
 
 pub fn view(studio: &Studio, _window: &mut Window, cx: &mut Context<Studio>) -> AnyElement {
     let shell_ent = studio.shell.clone();
@@ -27,6 +31,15 @@ pub fn view(studio: &Studio, _window: &mut Window, cx: &mut Context<Studio>) -> 
             .into_any_element();
     };
 
+    if shell.panel.improve.is_some() {
+        let key = shell.panel.detail.as_ref().map_or("none", |d| d.row.id.as_str());
+        return Scroll::new(SharedString::from(format!("studio-improve-scroll-{}-{key}", game.id)))
+            .fill()
+            .gap(Spacing::S3)
+            .child(Frame::new().fixed().child(crate::views::improve::page(&shell_ent, shell)))
+            .into_any_element();
+    }
+
     let (Some(sheet), Some(detail)) = (shell.panel.sheet(), shell.panel.detail.as_ref()) else {
         let choices = shell.panel.choices();
         let draft_verdicts = shell.panel.edit.draft.as_ref().and_then(|d| d.game()).map(|g| &g.verdicts);
@@ -37,12 +50,24 @@ pub fn view(studio: &Studio, _window: &mut Window, cx: &mut Context<Studio>) -> 
     let extra_modes = sheet.modes.iter().filter(|m| m.id != BASE).count();
     let has_role_edits = shell.panel.choices().roles.contains_key(&sheet.role);
     let no_guide = sheet.source.is_empty();
+    let active_game = shown_game(&shell.panel).unwrap_or(game);
 
     Scroll::new(SharedString::from(format!("studio-sheet-scroll-{}", sheet.role)))
         .fill()
         .gap(Spacing::S3)
-        .child(Frame::new().fixed().child(hero_header(game, detail, &sheet, has_role_edits, extra_modes, shell_ent.clone())))
+        .child(Frame::new().fixed().child(hero_header(
+            game,
+            active_game,
+            &shell.panel,
+            detail,
+            &sheet,
+            current_mode,
+            has_role_edits,
+            extra_modes,
+            shell_ent.clone(),
+        )))
         .child(Frame::new().fixed().child(modes_strip(studio, &sheet, current_mode, shell_ent.clone(), this.clone())))
+        .when_some(super::need::of_role(game, &shell.panel, &sheet.role, shell_ent.clone()), |s, mine| s.child(Frame::new().fixed().child(mine)))
         .when(no_guide, |s| {
             s.child(
                 Frame::new().fixed().child(
@@ -73,16 +98,30 @@ fn overview(
     shell: Entity<Shell>,
 ) -> AnyElement {
     let total = game.roles.len();
-    let scored: Vec<f64> = game.roles.iter().filter_map(|r| r.total).collect();
-    let avg = (!scored.is_empty()).then(|| (scored.iter().sum::<f64>() / scored.len() as f64).round());
+    let gear_scores: Vec<f64> = game.roles.iter().filter_map(|r| r.gear).collect();
+    let avg_gear = (!gear_scores.is_empty()).then(|| (gear_scores.iter().sum::<f64>() / gear_scores.len() as f64).round());
+    let luck_scores: Vec<f64> = game.roles.iter().filter_map(|r| r.luck.points).collect();
+    let avg_luck = (!luck_scores.is_empty()).then(|| (luck_scores.iter().sum::<f64>() / luck_scores.len() as f64).round());
+    let no_odds = game.quality.sources.is_empty();
     let domains = match &game.farm {
         FarmView::Rows(rows) => Some(rows.len() as f64),
         FarmView::Nothing => Some(0.0),
         FarmView::Unknown => None,
     };
 
+    let open_ranking_shell = shell.clone();
+    let ranking_btn = Button::new("ov-open-ranking", "Classifica pezzi")
+        .ghost()
+        .icon(IconName::ListOrdered)
+        .on_click(move |_, _, cx| {
+            open_ranking_shell.update(cx, |s, cx| {
+                s.studio_tab = 3;
+                cx.notify();
+            });
+        });
+
     let open_farm_shell = shell.clone();
-    let farm_btn = Button::new("ov-open-farm", "Apri piano di farm")
+    let farm_btn = Button::new("ov-open-farm", "Piano di farm")
         .ghost()
         .icon(IconName::Compass)
         .on_click(move |_, _, cx| {
@@ -105,32 +144,60 @@ fn overview(
                         .gap(Spacing::S1)
                         .child(Text::h2(format!("Panoramica · {}", game.data.profile.name)))
                         .child(
-                            Text::body("Seleziona un personaggio dall'elenco a sinistra per ispezionare e regolare set, statistiche, armi e soglie.")
+                            Text::body("Seleziona un personaggio dall'elenco a sinistra per ispezionare qualità, fortuna nelle secondarie e criteri della build.")
                                 .ink(Ink::Fg2),
                         ),
                 )
-                .child(Frame::new().fixed().child(farm_btn)),
+                .child(
+                    Frame::new().fixed().child(
+                        Row::new()
+                            .gap(Spacing::S2)
+                            .items(Items::Center)
+                            .child(ranking_btn)
+                            .child(farm_btn),
+                    ),
+                ),
         ),
     );
 
+    let luck_caption = if no_odds {
+        "Probabilità assenti per questo gioco".to_owned()
+    } else if avg_luck.is_some() {
+        "50 è nella norma · secondarie".to_owned()
+    } else {
+        "Nessun personaggio misurabile".to_owned()
+    };
+
     let kpis = Grid::new("ov-kpis-grid")
         .cell(
-            Col::new(MetricTile::new("Personaggi letti", (total > 0).then_some(total as f64), "").icon(IconTile::new(IconName::Users).series(0)))
-                .span(12)
-                .sm(6)
-                .lg(3),
+            Col::new(
+                MetricTile::new("Personaggi letti", (total > 0).then_some(total as f64), "")
+                    .caption(format!("{touched_roles} personalizzati"))
+                    .icon(IconTile::new(IconName::Users).series(0)),
+            )
+            .span(12)
+            .sm(6)
+            .lg(3),
         )
         .cell(
-            Col::new(MetricTile::new("Punteggio medio", avg, "/100").icon(IconTile::new(IconName::Gauge).series(1)))
-                .span(12)
-                .sm(6)
-                .lg(3),
+            Col::new(
+                MetricTile::new("Equipaggiamento medio", avg_gear, "/100")
+                    .caption("Qualità pezzi indossati")
+                    .icon(IconTile::new(IconName::Gauge).series(1)),
+            )
+            .span(12)
+            .sm(6)
+            .lg(3),
         )
         .cell(
-            Col::new(MetricTile::new("Personalizzati", Some(touched_roles as f64), "").icon(IconTile::new(IconName::Pencil).series(2)))
-                .span(12)
-                .sm(6)
-                .lg(3),
+            Col::new(
+                MetricTile::new("Fortuna media", avg_luck, if avg_luck.is_some() { "/100" } else { "" })
+                    .caption(luck_caption)
+                    .icon(IconTile::new(IconName::Dices).series(2)),
+            )
+            .span(12)
+            .sm(6)
+            .lg(3),
         )
         .cell(
             Col::new(MetricTile::new("Domini di farm", domains, "").icon(IconTile::new(IconName::Compass).series(3)))
@@ -148,8 +215,9 @@ fn overview(
         for r in game.roles.iter().take(6) {
             let id = r.id.clone();
             let pick_shell = shell.clone();
-            let [worn, scores] = r.lines();
+            let [worn, _] = r.lines();
             let element = game.icon(|i| &i.role_elements, &r.id);
+            let weakest = game.quality.weakest_of(&r.id);
             let card = Card::new()
                 .id(SharedString::from(format!("ov-role-{}", r.id)))
                 .level(Level::Surface)
@@ -177,7 +245,23 @@ fn overview(
                                 )
                                 .child(score_pill(r.total)),
                         )
-                        .child(Text::caption(scores).ink(Ink::Fg2).lines(1)),
+                        .child(
+                            Row::new()
+                                .gap(Spacing::S2)
+                                .items(Items::Center)
+                                .child(Text::caption("Equip.").ink(Ink::Fg3))
+                                .child(quality_pill(r.gear))
+                                .child(Text::caption("Fortuna").ink(Ink::Fg3))
+                                .child(luck_pill(r.luck)),
+                        )
+                        .when_some(weakest, |s, w| {
+                            let label = if w.stopgap {
+                                format!("1° da sostituire: {} ({:.0} · ripiego)", w.name, w.score)
+                            } else {
+                                format!("1° da sostituire: {} ({:.0})", w.name, w.score)
+                            };
+                            s.child(Text::caption(label).ink(Ink::Fg3).lines(1))
+                        }),
                 );
             grid = grid.cell(Col::new(card).span(12).md(6).xl(4));
         }
@@ -197,34 +281,42 @@ fn overview(
         .gap(Spacing::S4)
         .child(hero)
         .child(Frame::new().fixed().child(kpis))
+        .when(no_odds, |s| s.child(Frame::new().fixed().child(no_odds_callout())))
         .when_some(junk, |s, alert| s.child(Frame::new().fixed().child(alert)))
         .child(Frame::new().fixed().child(labels))
         .child(Frame::new().fixed().child(spotlight))
         .into_any_element()
 }
 
-/// Testata del personaggio aperto: identità e punteggi sulla riga sopra, fonte della guida e ripristino sotto (zero sovrapposizioni).
+/// Testata del personaggio aperto: identità, plancia a due assi (Equipaggiamento + 1° da sostituire / Fortuna secondarie), fonte e ripristino.
+#[allow(clippy::too_many_arguments)]
 fn hero_header(
     game: &Game,
+    active_game: &Game,
+    _panel: &ludus_panel::Panel,
     detail: &RoleDetail,
     sheet: &Sheet,
+    current_mode: Option<&ModeTab>,
     has_role_edits: bool,
     extra_modes: usize,
     shell: Entity<Shell>,
 ) -> impl IntoElement {
     let row = &detail.row;
-    let ring_tone = match row.total {
-        None => Tone::Unknown,
-        Some(s) if s < 40. => Tone::Err,
-        Some(s) if s < 70. => Tone::Warn,
-        Some(_) => Tone::Ok,
-    };
+    let ring_tone = score_tone(row.total);
     let source_text = if sheet.source.is_empty() {
         "Nessuna guida calcolata".to_owned()
     } else {
         format!("Guida base: {}", sheet.source)
     };
     let role_name = sheet.name.clone();
+    let role_id = row.id.clone();
+    let improve_shell = shell.clone();
+    let improve_btn = Button::new(SharedString::from(format!("sheet-build-improve-{}", row.id)), "Builda e migliora")
+        .primary()
+        .icon(IconName::WandSparkles)
+        .on_click(move |_, _, cx| {
+            improve_shell.update(cx, |s, cx| s.improve_role(&role_id, cx));
+        });
     let reset_shell = shell.clone();
     let reset_btn = Button::new("sheet-reset-role", "Ripristina personaggio")
         .ghost()
@@ -233,9 +325,123 @@ fn hero_header(
         .disabled(!has_role_edits)
         .on_click(move |_, window, cx| confirm_reset_role(reset_shell.clone(), role_name.clone(), extra_modes, window, cx));
 
-    Card::new().level(Level::Surface).child(
+    let role_luck = active_game.quality.of_role(&row.id, &sheet.mode);
+    let mode_diff = current_mode.filter(|m| !m.in_use).map(|m| m.name.clone());
+    let weakest = active_game.quality.weakest_of(&row.id);
+    let no_odds = active_game.quality.sources.is_empty();
+
+    let weakest_block: AnyElement = match weakest {
+        Some(w) => {
+            let who = w.role.clone();
+            let search_shell = shell.clone();
+            Card::new()
+                .level(Level::Surface)
+                .elevation(Elevation::Flat)
+                .child(
+                    Stack::new()
+                        .gap(Spacing::S1_5)
+                        .child(
+                            Row::new()
+                                .gap(Spacing::S1_5)
+                                .items(Items::Center)
+                                .child(Pill::new("1° da sostituire").tone(Tone::Warn).icon(IconName::Target))
+                                .when(w.stopgap, |r| r.child(Pill::new("Ripiego").tone(Tone::Err).icon(IconName::TriangleAlert)))
+                                .child(Spacer::new())
+                                .child(
+                                    Button::new(SharedString::from(format!("sh-wk-srch-{}", w.id)), "Migliora")
+                                        .size(ButtonSize::Sm)
+                                        .icon(IconName::Sparkles)
+                                        .on_click(move |_, _, cx| {
+                                            search_shell.update(cx, |s, cx| s.improve_role(&who, cx));
+                                        }),
+                                ),
+                        )
+                        .child(
+                            Row::new()
+                                .gap(Spacing::S2)
+                                .items(Items::Center)
+                                .child(thumb(
+                                    SharedString::from(format!("sh-wk-g-{}", w.id)),
+                                    game.icon(|ic| &ic.gear, &w.name),
+                                    &w.name,
+                                    TileSize::Sm,
+                                ))
+                                .child(
+                                    Stack::new()
+                                        .grow()
+                                        .no_min_w()
+                                        .gap(Spacing::S0)
+                                        .child(Text::body(w.name.clone()).weight(Weight::Medium).lines(1))
+                                        .child(Text::caption(format!("{} · liv. {}", w.slot, w.level)).ink(Ink::Fg3).lines(1)),
+                                )
+                                .child(quality_pill(Some(w.score)))
+                                .child(luck_pill(w.luck)),
+                        ),
+                )
+                .into_any_element()
+        }
+        None => Text::caption("Nessun pezzo indossato giudicabile da sostituire.")
+            .ink(Ink::Fg3)
+            .into_any_element(),
+    };
+
+    let quality_panel = Card::new().level(Level::Raised).fill().child(
         Stack::new()
             .gap(Spacing::S2)
+            .child(
+                Row::new()
+                    .gap(Spacing::S2)
+                    .items(Items::Center)
+                    .child(IconTile::new(IconName::Gauge).tone(score_tone(row.gear)).size(TileSize::Xs))
+                    .child(Frame::new().grow().no_min_w().child(SectionLabel::new("Equipaggiamento")))
+                    .child(Text::h2(points(row.gear)).tone(score_tone(row.gear)))
+                    .when(row.gear.is_some(), |r| r.child(Text::caption("/100").ink(Ink::Fg3))),
+            )
+            .child(
+                ProgressBar::new(row.gear.map(|g| (g / 100.0).clamp(0.0, 1.0) as f32))
+                    .tone(score_tone(row.gear))
+                    .id(SharedString::from(format!("sh-gear-bar-{}", row.id))),
+            )
+            .child(weakest_block),
+    );
+
+    let luck_panel = Card::new().level(Level::Raised).fill().child(
+        Stack::new()
+            .gap(Spacing::S2)
+            .child(
+                Row::new()
+                    .gap(Spacing::S2)
+                    .items(Items::Center)
+                    .child(IconTile::new(IconName::Dices).tone(luck_tone(role_luck.points)).size(TileSize::Xs))
+                    .child(Frame::new().grow().no_min_w().child(SectionLabel::new("Fortuna")))
+                    .when_some(mode_diff, |r, m| r.child(Pill::new(m).tone(Tone::Highlight)))
+                    .child(Text::h2(role_luck.text()).tone(luck_tone(role_luck.points)))
+                    .when(role_luck.points.is_some(), |r| r.child(Text::caption("/100").ink(Ink::Fg3)))
+                    .child(luck_meaning_popover(
+                        SharedString::from(format!("sh-lk-info-{}", row.id)),
+                        &active_game.quality.sources,
+                    )),
+            )
+            .child(luck_range_bar(role_luck, true))
+            .when(no_odds, |s| {
+                s.child(
+                    Text::caption("Per questo gioco non si conoscono le probabilità delle secondarie: la fortuna non si può stimare.")
+                        .ink(Ink::Fg2),
+                )
+            })
+            .when(!no_odds && role_luck.points.is_none(), |s| {
+                s.when_some(role_luck.why, |s, why| s.child(Text::caption(why).ink(Ink::Fg2)))
+            })
+            .child(Text::caption(MEANING).ink(Ink::Fg3)),
+    );
+
+    let dual_bench = Grid::new(SharedString::from(format!("sh-dual-{}", row.id)))
+        .cell(Col::new(quality_panel).span(12).lg(6))
+        .cell(Col::new(luck_panel).span(12).lg(6));
+
+    Card::new().level(Level::Surface).child(
+        Stack::new()
+            .gap(Spacing::S3)
             .child(
                 Row::new()
                     .gap(Spacing::S3)
@@ -262,18 +468,20 @@ fn hero_header(
                                 .child(
                                     StatRow::new()
                                         .stat(Stat::new(points(row.growth), "Crescita"))
-                                        .stat(Stat::new(points(row.gear), "Equip.")),
+                                        .stat(Stat::new(points(row.total), "Totale")),
                                 )
                                 .child(ProgressRing::maybe(row.total.map(|t| (t / 100.0) as f32)).tile_size(TileSize::Lg).tone(ring_tone)),
                         ),
                     ),
             )
+            .child(dual_bench)
             .child(
                 Row::new()
-                    .gap(Spacing::S3)
+                    .gap(Spacing::S2)
                     .items(Items::Center)
                     .child(Frame::new().grow().no_min_w().child(Text::caption(source_text).ink(Ink::Fg2)))
-                    .child(Frame::new().fixed().child(reset_btn)),
+                    .child(Frame::new().fixed().child(reset_btn))
+                    .child(Frame::new().fixed().child(improve_btn)),
             ),
     )
 }

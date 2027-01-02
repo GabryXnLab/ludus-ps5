@@ -19,6 +19,10 @@ pub struct Kept {
 }
 
 impl Kept {
+    pub fn of(gear: &Gear) -> Self {
+        Self { set: gear.set.clone(), name: gear.name.clone(), slot: gear.slot.clone(), main: gear.main.clone(), subs: gear.subs.clone(), why: String::new() }
+    }
+
     pub fn is(&self, gear: &Gear) -> bool {
         let same = |a: &Sub| gear.subs.iter().any(|b| a.stat == b.stat && (a.value - b.value).abs() < 0.05);
         (&self.set, &self.name, &self.slot, &self.main, self.subs.len()) == (&gear.set, &gear.name, &gear.slot, &gear.main, gear.subs.len()) && self.subs.iter().all(same)

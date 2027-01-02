@@ -25,7 +25,8 @@ async fn start(name: &str) -> String {
 
     let mut tokens = Tokens::default();
     tokens.insert("telefono", "segreto");
-    let app = router(Arc::new(Gateway { tokens, sock, video: Arc::new(NoFrames), encoder: ludus_gateway::h264::ffmpeg_factory(10), ice_ip: [127, 0, 0, 1].into(), owner: Default::default() }));
+    let encoder = ludus_gateway::h264::ffmpeg_factory(10, sock.clone());
+    let app = router(Arc::new(Gateway { tokens, sock, video: Arc::new(NoFrames), encoder, ice_ip: [127, 0, 0, 1].into(), owner: Default::default() }));
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = tcp.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(tcp, app).await });
@@ -215,4 +216,26 @@ async fn multiline_json_is_one_request() {
     ws.send(Message::text("{\n  \"id\": 7,\n  \"cmd\": \"status\"\n}")).await.unwrap();
     let v = next_json(&mut ws).await;
     assert_eq!((&v["id"], &v["ok"]), (&json!(7), &json!(true)), "{v}");
+}
+
+/// La qualità del video viene dall'impostazione di un ludusd vero; la variabile vince e lui lo sa.
+#[test]
+fn the_video_quality_is_the_one_chosen_in_ludusd() {
+    use ludus_gateway::h264::bitrate;
+    use ludus_gateway::video::ask;
+    use ludus_proto::Command;
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("s");
+    assert_eq!(bitrate(&sock, None), "2M", "senza ludusd vale quella iniziale");
+    let listener = ludusd::server::bind(&sock).unwrap();
+    let daemon = ludusd::server::Daemon::new();
+    daemon.attach_settings(ludusd::settings::Desk::new(dir.path().join("settings.json"), None, None, &|_| None).unwrap()).unwrap();
+    std::thread::spawn(move || ludusd::server::run(daemon, listener));
+    assert_eq!(bitrate(&sock, None), "2000k");
+    assert!(ask(&sock, Command::SettingsSet { setting: "video.mbit".into(), value: json!(3.5) }).unwrap().ok);
+    assert_eq!(bitrate(&sock, None), "3500k");
+    assert_eq!(bitrate(&sock, Some("1500k")), "1500k");
+    let rows = ask(&sock, Command::SettingsList { by: None, held: vec![] }).unwrap().settings.unwrap().rows;
+    let held = rows.into_iter().find(|r| r.setting == "video.mbit").unwrap().held.unwrap();
+    assert_eq!((held.var.as_str(), held.value), ("LUDUS_GATEWAY_H264_BITRATE", json!(1.5)));
 }

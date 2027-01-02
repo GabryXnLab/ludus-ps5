@@ -1,0 +1,13 @@
+{
+  "game": "game.zzz",
+  "battle": "triggers/battle",
+  "buttons": {"dodge": ["R1"], "parry": ["L1"], "assist": ["L1"]},
+  "rules": [
+    {"rule": "triggers/parry_gold", "action": "parry"},
+    {"rule": "triggers/dodge_else", "action": "dodge", "with": ["parry"], "learns": "cue"},
+    {"rule": "triggers/dodge_all", "action": "dodge", "without": ["parry"], "learns": "cue"},
+    {"rule": "triggers/dodge_first", "action": "dodge", "learns": "perfect"},
+    {"rule": "triggers/dodge_again", "action": "dodge", "learns": "again"},
+    {"rule": "triggers/assist_quick", "action": "assist"}
+  ]
+}

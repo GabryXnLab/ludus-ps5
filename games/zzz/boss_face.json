@@ -1,0 +1,12 @@
+{
+ "columns": [385, 540],
+ "dark_rows": [15, 16, 21, 22, 27, 28],
+ "light_rows": [18, 19],
+ "dark_under": 40,
+ "min_dark": 0.9,
+ "max_dark": 0.5,
+ "rows": [10, 32],
+ "cols": [572, 602],
+ "grid": [11, 15],
+ "every_ms": 5000
+}

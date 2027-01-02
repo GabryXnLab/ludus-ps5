@@ -35,6 +35,7 @@ impl Daemon {
             self.emit(event, false);
         }
         drop(mixer);
+        self.clip_output(now, &state);
         if let Err(e) = pad.write(&state) {
             eprintln!("ludusd: scrittura sul pad fallita: {e}");
         }

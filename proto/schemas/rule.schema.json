@@ -26,6 +26,7 @@
     "priority": {"enum": ["safety", "owner", "reflex", "skill", "plan"], "default": "reflex"},
     "wake_agent": {"type": "boolean", "default": false},
     "assist": {"type": "boolean", "default": false, "description": "regola dell'assistenza al proprietario (§4 Modalità, §6)"},
+    "group": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_]*$", "description": "uno scatto annulla ciò che resta da premere dello scatto precedente dello stesso gruppo"},
     "version": {"type": "integer", "minimum": 1}
   },
   "additionalProperties": false,
@@ -92,7 +93,31 @@
               "maxItems": 3
             },
             "roi": {"$ref": "#/$defs/roi"},
-            "tolerance": {"type": "integer", "minimum": 0, "maximum": 255}
+            "tolerance": {"type": "integer", "minimum": 0, "maximum": 255},
+            "min_share": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "quota minima dei pixel della roi col colore; predefinito 0.5"}
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "$ref": "#/$defs/hysteresis",
+          "required": ["red_cross", "roi", "threshold"],
+          "properties": {
+            "red_cross": {
+              "description": "punto [x, y] attorno a cui si incrociano almeno due rette rosse sottili",
+              "type": "array",
+              "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 1279}, {"type": "integer", "minimum": 0, "maximum": 719}],
+              "items": false,
+              "minItems": 2
+            },
+            "roi": {"$ref": "#/$defs/roi"},
+            "threshold": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "quota accesa di ognuna delle due rette"},
+            "tilt": {
+              "description": "gradi minimi e massimi fra ogni retta e l'asse più vicino, il minimo per primo; predefinito [0, 45]",
+              "type": "array",
+              "items": {"type": "integer", "minimum": 0, "maximum": 45},
+              "minItems": 2,
+              "maxItems": 2
+            }
           },
           "unevaluatedProperties": false
         },
@@ -136,6 +161,14 @@
           "required": ["event"],
           "properties": {
             "event": {"type": "string", "pattern": "^[a-z_]+(\\.[a-z_]+)?(:[A-Za-z0-9_.-]+)?$"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": ["fired", "within_ms"],
+          "properties": {
+            "fired": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_]*$", "description": "id di una regola scattata da meno di within_ms; da sola non fa scattare niente"},
+            "within_ms": {"type": "integer", "minimum": 1, "maximum": 60000}
           },
           "additionalProperties": false
         },

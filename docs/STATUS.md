@@ -119,6 +119,9 @@
   ludusd con chiaki/uinput (DB.7-DB.8); frame dal vivo al motore (`on_frame` non agganciato in `ludusd/src/server/`, solo in
   `ludus reflex test`); distillatore e build.py su OCR e demo vere (S2); guardia Salvage/Discard su testi italiani veri
   di HSR (rischio di falsi blocchi su «scarta»/«scomponi»); `Reply.reflexes` non esposto in ludus-proto-ffi (app).
+- **`remoto.sh`, target per copia (2027-01-01)**: la target comune su ludus-pc mescolava i crate di worktree diverse (un `ludusd` compilato contro il `ludus-proto` di un'altra). Ora
+  ogni copia ha `~/.cache/ludus-remoto/target-<nome>` (`target-main` per il checkout principale; `remoto.sh --target` la dice), con un tetto di 8 GB in tutto e 15 GB liberi da lasciare; lo
+  controlla `remoto-test.sh`, lanciato da `verify.sh`. I rami con lo script vecchio usano ancora la comune `target`: quando l'hanno preso tutti, si toglie a mano.
 
 ## Decisioni del proprietario
 
@@ -294,3 +297,21 @@ questo è ancora stato installato su `ludus-pc`: dal vivo **non provato**.
   indistinguibile da uno più corto nelle sessioni senza `declares_end`;
   `ARCHITETTURA.md` §10 non descrive `end.json`.
 - Scadenze OCR da misurare con `rapidocr` su `ludus-pc` (Windows: si uccide solo il figlio diretto).
+
+- **Test fragili a macchina carica** (1/1/2027): `ludusd`, i due `payment_…` di `server/screens.rs` scadevano in `wait_until` a carico 60-120: portata da 5 a 60 s. Restano, in `tests/it/nav.rs`,
+  `stuck_screen_times_out_and_wakes_agent` (3 s veri per riconoscere la schermata: «ultima schermata ignota») e `from_game_to_home` (la navigazione preme PS due volte): rossi a carico 60-90, verdi da soli.
+- **Secondo test lento a macchina carica** (1/1/2027): `ludus-sense`, `cascade::sfondo_animato_fuori_dalla_striscia_del_titolo_non_la_fa_rileggere`. In `tachys prova` supera il limite di 300 s
+  e viene ucciso (542 su 543 verdi); da solo passa in 214 s col dev-server a carico ~60. Causa non cercata: da misurare a macchina scarica se è lento di suo.
+
+## Difetti aperti (1/1/2027, installazione sul PC)
+
+- **La finestra apre Zenless lentamente, e a PC carico anche Star Rail**: lentezza, non blocco. Dal lancio ai dati a schermo (1/1, 23:21, carico 3): Wuthering Waves 1,4 s, Star Rail 1,7 s, Zenless
+  **9,5 s** con 11 s di CPU. A carico 27 su 8 core: meno di 6 s, 18-26 s, oltre 50 s. Il costo è calcolo su un filo solo *[ipotesi: i conti sull'inventario, 2133 pezzi liberi]*: causa da misurare.
+- **A 1440 px un avviso nella barra alta spinge fuori il pulsante del tema** (visto il 2/1 con «ludusd non raggiungibile» durante un potenziamento). La causa è in Ludus, non in Kosmos: `topbar` in
+  `desktop/app/src/views/studio/mod.rs` mette giochi, schede, avviso e comandi in una `Row` sola, che non va a capo e non accorcia l'avviso. Non corretto.
+- **La finestra si chiude quando il monitor si riaccende e non si riapre**: alle 22:16:55 il servizio `monitor-virtuale` ha tolto l'uscita virtuale, `ludus-finestra` è uscita senza errore (quindi
+  `Restart=on-failure` non scatta) e la guardia non l'ha rilanciata, con lo stream ancora su. Causa letta nel registro, non riprodotta.
+- **`deploy-ludusd.sh --su` dà un falso fallimento dentro un gioco**: aspetta «schermata ps5», che lì non compare, ed esce 1 dopo 120 s con lo stream su.
+- **Clippy: 27 avvisi su main, nei test di `ludus-gear` e in `ludus-tour`** (2/1/2027). I 3 errori di `ludus-gear/src` che con `-D warnings` li nascondevano sono corretti. Restano, in `ludus-gear` 12:
+  `cloned_ref_to_slice_refs` 10, `type_complexity` 1, `unnecessary_operation` 1; in `ludus-tour` 15: `manual_is_multiple_of` 4, `type_complexity` 3, `clone_on_copy` 3, `too_many_arguments` 2,
+  `large_enum_variant`, `manual_range_contains` e `if_same_then_else` 1 l'uno. `ludus-settings`, `ludusd` e `ludus-reflex` sono puliti.

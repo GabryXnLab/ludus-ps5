@@ -1,0 +1,17 @@
+[package]
+name = "ludus-settings"
+description = "Le impostazioni di Ludus: il catalogo di ciò che l'utente può cambiare e le sue modifiche, a parte dai valori iniziali."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

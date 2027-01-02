@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use ludus_gear::choices::BASE;
+use ludus_gear::choices::{BASE, TeamStrength};
 use ludus_gear::teams::{Member, Squad};
 
 use crate::data::Loaded;
@@ -21,6 +21,8 @@ pub struct MemberRow {
     pub name: String,
     /// 0-100.
     pub strength: f64,
+    /// L'attaccante principale: con [`TeamStrength::MainHalf`] conta metà.
+    pub main: bool,
     /// Cosa fa in squadra, a parole.
     pub does: Vec<String>,
     /// Il nome della modalità, se non è la principale.
@@ -61,6 +63,11 @@ pub enum SquadsView {
 }
 
 impl Game {
+    /// Come si conta la forza delle squadre, con le scelte salvate.
+    pub fn team_strength(&self) -> TeamStrength {
+        self.data.book.ready().map(|b| b.now.team_strength).unwrap_or_default()
+    }
+
     pub fn squads_view(&self) -> SquadsView {
         if self.data.profile.squad.is_none() {
             return SquadsView::Unknown;
@@ -82,7 +89,7 @@ impl Game {
 
     fn squad_row(&self, squad: &Squad, by_hand: &BTreeSet<String>, covered: &mut BTreeSet<String>) -> SquadRow {
         SquadRow {
-            members: squad.members.iter().map(|m| self.member_row(m, by_hand)).collect(),
+            members: squad.members.iter().enumerate().map(|(n, m)| self.member_row(m, squad.main == Some(n), by_hand)).collect(),
             strength: squad.strength,
             hits: squad.hits.iter().map(|e| self.element(e)).collect(),
             adds: squad.hits.iter().filter(|e| covered.insert((*e).clone())).map(|e| self.element(e)).collect(),
@@ -90,11 +97,12 @@ impl Game {
         }
     }
 
-    fn member_row(&self, m: &Member, by_hand: &BTreeSet<String>) -> MemberRow {
+    fn member_row(&self, m: &Member, main: bool, by_hand: &BTreeSet<String>) -> MemberRow {
         MemberRow {
             id: m.role.clone(),
             name: self.role_name(&m.role),
             strength: m.strength,
+            main,
             does: m.does.iter().map(|d| self.label(d)).collect(),
             mode: Some(self.mode_name(&m.role, &m.mode)).filter(|_| m.mode != BASE),
             by_hand: by_hand.contains(&m.role),

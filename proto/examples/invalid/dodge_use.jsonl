@@ -1,0 +1,3 @@
+{"why": "tasto oltre il tetto di un riflesso", "doc": {"v": 1, "same": 0.8, "enemies": {"capo-1": {"face": "00ff10", "n": 3, "plan": {"cue": [150, 1200], "perfect": [470], "again": [650]}}}}}
+{"why": "piano senza tutte le ancore", "doc": {"v": 1, "same": 0.8, "enemies": {"capo-1": {"face": "00ff10", "n": 3, "plan": {"cue": [150]}}}}}
+{"why": "un tasto nel file: lo decide la regola", "doc": {"v": 1, "same": 0.8, "enemies": {"capo-1": {"face": "00ff10", "n": 3, "button": "PS"}}}}

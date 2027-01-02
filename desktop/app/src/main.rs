@@ -1,12 +1,15 @@
 //! `ludus-desktop [--demo] [--light] [--window]`: la finestra di Ludus sopra il gioco.
 //!
 //! `--window` apre una finestra normale (catture, X11). Le stesse scelte da ambiente, per `scatta.sh` di Kosmos:
-//! `LUDUS_DESKTOP_DEMO=1`, `KOSMOS_LIGHT=1`, `LUDUS_DESKTOP_WINDOW=icon|compact|open|studio`, `LUDUS_DESKTOP_TAB=n`,
-//! `LUDUS_DESKTOP_GAME=<id>`, `LUDUS_DESKTOP_ROLE=<id>`, `LUDUS_DESKTOP_MODE=<id>`, `LUDUS_DESKTOP_DRAFT=1` (una bozza col suo effetto).
+//! `LUDUS_DESKTOP_DEMO=1`, `KOSMOS_LIGHT=1`, `LUDUS_DESKTOP_WINDOW=icon|compact|open|studio`, `LUDUS_DESKTOP_TAB=n|impostazioni|limiti`,
+//! `LUDUS_DESKTOP_GAME=<id>`, `LUDUS_DESKTOP_ROLE=<id>`, `LUDUS_DESKTOP_MODE=<id>`, `LUDUS_DESKTOP_DRAFT=1` (una bozza col suo effetto),
+//! `LUDUS_DESKTOP_IMPROVE=vero|prima|durante|fine` («Migliora» sul personaggio aperto; `LUDUS_DESKTOP_TAKE=1` coi pezzi degli altri),
+//! `LUDUS_DESKTOP_ADVANCED=1` e `LUDUS_DESKTOP_SEARCH=<testo>` («Impostazioni»), `LUDUS_DESKTOP_CAPS=1` (in demo, i tre stati delle risorse).
 
 mod display;
 mod shell;
 mod studio;
+mod teams_ui;
 mod views;
 
 use std::process::ExitCode;
@@ -69,6 +72,7 @@ fn main() -> ExitCode {
             ludusd: Ludusd { socket: ludus_proto::socket_path() },
             paths: paths.clone(),
             reading: Default::default(),
+            halt: Default::default(),
         })
     };
 

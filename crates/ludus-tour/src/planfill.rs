@@ -3,6 +3,8 @@
 //!
 //! Il giro è a serpentina e ogni casella si riconosce dal nome accanto alla freccia: lì L2 e L3 sono interruttori, ✕ salva.
 
+use std::collections::BTreeSet;
+
 use ludus_gear::read::{contains, same};
 use ludus_gear::GameProfile;
 use serde::{Deserialize, Serialize};
@@ -109,10 +111,11 @@ impl Editor {
         errors
     }
 
-    /// Le caselle a serpentina: colonna, slot, principale, e il tasto che ci porta dalla precedente.
-    fn path(&self) -> Vec<(usize, &str, &str, &'static str)> {
+    /// Le caselle a serpentina: colonna, slot, principale, e il tasto che ci porta dalla precedente. Le righe `absent` il gioco non le
+    /// mostra (Shadow of Shattered Dreams ha solo il costo 4, 1/1).
+    fn path(&self, absent: &BTreeSet<String>) -> Vec<(usize, &str, &str, &'static str)> {
         let (mut path, mut column) = (Vec::new(), 0);
-        for (n, (slot, mains)) in self.rows.iter().enumerate() {
+        for (n, (slot, mains)) in self.rows.iter().filter(|(slot, _)| !absent.contains(slot)).enumerate() {
             // Dalla colonna di destra una riga corta porta a sinistra.
             let start = column.min(mains.len() - 1);
             let order: Vec<usize> = if start == 0 { (0..mains.len()).collect() } else { (0..mains.len()).rev().collect() };
@@ -232,7 +235,7 @@ impl PlanScreens {
             self.edits(console, editor, &plan.set)?;
         }
         let mut cells = Vec::new();
-        for (column, slot, main, button) in editor.path() {
+        for (column, slot, main, button) in editor.path(&plan.absent) {
             let names = &profile.stats.iter().find(|s| s.id == main).ok_or_else(|| format!("«{main}» non è una statistica"))?.names;
             let at = self.step(console, editor, column, names, button)?;
             let was = marks(console, editor, at)?;

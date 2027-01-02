@@ -276,7 +276,7 @@ async fn webrtc_falls_back_to_jpeg_when_encoder_does_not_start() {
 #[ignore = "richiede ffmpeg con h264_vaapi (ludus-pc)"]
 fn ffmpeg_vaapi_encodes_synthetic_frames_with_idr() {
     use ludus_gateway::h264::ffmpeg_factory;
-    let mut enc = ffmpeg_factory(30)().expect("ffmpeg non parte");
+    let mut enc = ffmpeg_factory(30, "/manca".into())().expect("ffmpeg non parte");
     let frame = |n: u32| -> Vec<u8> {
         (0..WIDTH * HEIGHT)
             .flat_map(|i| {

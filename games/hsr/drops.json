@@ -1,0 +1,217 @@
+{
+ "game": "hsr",
+ "rarity": 5,
+ "farms": [
+  {
+   "id": "cavern",
+   "energy": {
+    "value": 40,
+    "source": "https://primagames.com/gaming/how-to-unlock-cavern-of-corrosion-in-honkai-star-rail; catalogo del gioco",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "pieces": {
+    "p": {
+     "2": 0.9,
+     "3": 0.1
+    },
+    "source": "https://www.9game.cn/bhxqtd/8430069.html (testo del 26/7/2023, campione non detto); media 2,1: la ripartizione 2/3 è ipotizzata",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "slots": {
+    "p": {
+     "head": 0.25,
+     "hands": 0.25,
+     "body": 0.25,
+     "feet": 0.25
+    },
+    "source": "https://www.9game.cn/bhxqtd/8430069.html (testo del 26/7/2023, campione non detto)",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "sets": {
+    "p": [
+     0.5,
+     0.5
+    ],
+    "source": "https://www.9game.cn/bhxqtd/8430069.html (testo del 26/7/2023, campione non detto)",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   }
+  },
+  {
+   "id": "planar",
+   "energy": {
+    "value": 40,
+    "source": "https://www.9game.cn/bhxqtd/8430069.html (testo del 26/7/2023, campione non detto)",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "pieces": {
+    "p": {
+     "2": 0.9,
+     "3": 0.1
+    },
+    "source": "https://www.9game.cn/bhxqtd/8430069.html (testo del 26/7/2023, campione non detto); media 2,1: la ripartizione 2/3 è ipotizzata",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "slots": {
+    "p": {
+     "planar_sphere": 0.5,
+     "link_rope": 0.5
+    },
+    "source": "https://www.9game.cn/bhxqtd/8430069.html (testo del 26/7/2023, campione non detto)",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "sets": {
+    "p": [
+     0.5,
+     0.5
+    ],
+    "source": "https://www.9game.cn/bhxqtd/8430069.html (testo del 26/7/2023, campione non detto)",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   }
+  }
+ ],
+ "mains": {
+  "body": {
+   "p": {
+    "hp_pct": 0.2034,
+    "atk_pct": 0.183,
+    "def_pct": 0.1763,
+    "crit_rate": 0.1085,
+    "crit_dmg": 0.1119,
+    "heal": 0.0949,
+    "effect_hit": 0.122
+   },
+   "source": "reliquie 5 stelle a +0 del proprietario, copia del 30/12/2026; quelle smontate prima non ci sono",
+   "sample": 295,
+   "verified": false
+  },
+  "feet": {
+   "p": {
+    "hp_pct": 0.2799,
+    "atk_pct": 0.3481,
+    "def_pct": 0.215,
+    "spd": 0.157
+   },
+   "source": "reliquie 5 stelle a +0 del proprietario, copia del 30/12/2026; quelle smontate prima non ci sono",
+   "sample": 293,
+   "verified": false
+  },
+  "planar_sphere": {
+   "p": {
+    "hp_pct": 0.0978,
+    "atk_pct": 0.1259,
+    "def_pct": 0.0959,
+    "physical": 0.094,
+    "fire": 0.0977,
+    "ice": 0.109,
+    "lightning": 0.094,
+    "wind": 0.1071,
+    "quantum": 0.0752,
+    "imaginary": 0.1034
+   },
+   "source": "reliquie 5 stelle a +0 del proprietario, copia del 30/12/2026; quelle smontate prima non ci sono",
+   "sample": 532,
+   "verified": false
+  },
+  "link_rope": {
+   "p": {
+    "hp_pct": 0.2731,
+    "atk_pct": 0.251,
+    "def_pct": 0.2309,
+    "break": 0.1847,
+    "energy": 0.0603
+   },
+   "source": "reliquie 5 stelle a +0 del proprietario, copia del 30/12/2026; quelle smontate prima non ci sono",
+   "sample": 498,
+   "verified": false
+  }
+ },
+ "credits": {
+  "per_exp": 1.5,
+  "rarities": {
+   "5": [
+    {
+     "to": 3,
+     "credits": 3600
+    },
+    {
+     "to": 6,
+     "credits": 7650
+    },
+    {
+     "to": 9,
+     "credits": 15000
+    },
+    {
+     "to": 12,
+     "credits": 29250
+    },
+    {
+     "to": 15,
+     "credits": 58500
+    }
+   ],
+   "4": [
+    {
+     "to": 3,
+     "credits": 2700
+    },
+    {
+     "to": 6,
+     "credits": 5550
+    },
+    {
+     "to": 9,
+     "credits": 11250
+    },
+    {
+     "to": 12,
+     "credits": 21750
+    }
+   ],
+   "3": [
+    {
+     "to": 3,
+     "credits": 1800
+    },
+    {
+     "to": 6,
+     "credits": 3900
+    },
+    {
+     "to": 9,
+     "credits": 7500
+    }
+   ],
+   "2": [
+    {
+     "to": 3,
+     "credits": 1080
+    },
+    {
+     "to": 6,
+     "credits": 2295
+    }
+   ]
+  },
+  "source": "https://www.thegamer.com/honkai-star-rail-a-guide-to-relic-exp/ (1,5 crediti per punto esperienza); sotto le 5 stelle si suppone lo stesso",
+  "sample": null,
+  "verified": false,
+  "estimate": true
+ }
+}

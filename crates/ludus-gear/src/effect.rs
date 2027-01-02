@@ -64,7 +64,7 @@ pub fn effect(profile: &GameProfile, inventory: &Inventory, before: Side, after:
     let gone = gone.map(|w| Rebuild { role: w.role.clone(), mode: w.mode.clone(), before: Some(w.then), after: None, pieces: 0, arm: false });
     let changed = now.iter().filter_map(|n| {
         let old = was.iter().find(|w| same(w, n));
-        let had = old.map(&gears).unwrap_or_default();
+        let had = old.map(gears).unwrap_or_default();
         let pieces = gears(n).iter().filter(|g| !had.contains(g)).count();
         let arm = old.is_some_and(|o| o.arm.as_ref().map(|a| &a.weapon) != n.arm.as_ref().map(|a| &a.weapon));
         let moved = arm || old.is_none_or(|o| pieces > 0 || had.len() != gears(n).len() || (o.then - n.then).abs() > 1e-6);
@@ -87,7 +87,7 @@ fn relabels<'a>(profile: &GameProfile, inventory: &'a Inventory, before: Side<'a
         }
         // La probabilità è una simulazione: si rifà tutta solo se una guida cambiata giudica il pezzo in un altro modo.
         let same = |(a, b): &(Vec<&RoleGuide>, Vec<&RoleGuide>)| was.opinion(a, profile, g, min_chance) == now.opinion(b, profile, g, min_chance);
-        if g.locked.is_none() || changed.as_ref().is_some_and(same) {
+        if g.locked.is_none() || was.pinned(g) == now.pinned(g) && changed.as_ref().is_some_and(same) {
             return (Label::Leave, Label::Leave);
         }
         (review(profile, &was, g, min_chance).label, review(profile, &now, g, min_chance).label)

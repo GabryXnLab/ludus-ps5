@@ -21,18 +21,35 @@ use ludus_sense::screens::Library;
 #[cfg(unix)]
 use ludusd::config;
 #[cfg(unix)]
-use ludusd::server::{bind, run, Daemon, RecLimits};
+use ludusd::clips::ClipConfig;
+#[cfg(unix)]
+use ludusd::server::{bind, run, Daemon, RecVideo};
+#[cfg(unix)]
+use ludusd::settings::{self, Desk};
 
 #[cfg(unix)]
 fn main() -> ExitCode {
     let path = socket_path();
-    let life_cfg = match config::load(&config::default_path()) {
+    let mut life_cfg = match config::load(&config::default_path()) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("ludusd: configurazione: {e}");
             return ExitCode::FAILURE;
         }
     };
+    // Un errore qui non ferma il demone, perché i riflessi non ne hanno bisogno.
+    let (clips_path, mut clips) = clips_config();
+    let desk = match Desk::new(settings::default_path(), life_cfg.as_ref(), clips.as_ref(), &|var| std::env::var(var).ok()) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("ludusd: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let tuned = life_cfg.as_mut().map_or(Ok(()), |l| desk.tune_life(l)).and(clips.as_mut().map_or(Ok(()), |c| desk.tune_clips(c)));
+    if let Err(e) = tuned {
+        eprintln!("ludusd: impostazioni non lette, valgono quelle iniziali: {e}");
+    }
     let listener = match bind(&path) {
         Ok(l) => l,
         Err(e) => {
@@ -52,23 +69,21 @@ fn main() -> ExitCode {
     } else {
         Daemon::with_config(Box::new(NullPad), life_cfg)
     };
-    let mut limits = RecLimits::default();
-    for (var, slot) in [("LUDUS_REC_SESSION_MAX_BYTES", &mut limits.session_bytes), ("LUDUS_REC_TOTAL_MAX_BYTES", &mut limits.total_bytes)] {
-        if let Ok(v) = std::env::var(var) {
-            match v.parse() {
-                Ok(n) => *slot = n,
-                Err(e) => {
-                    eprintln!("ludusd: {var}: {e}");
-                    return ExitCode::FAILURE;
-                }
+    if let Some(v) = std::env::var_os("LUDUS_REC_VIDEO") {
+        match v.to_string_lossy().parse::<RecVideo>() {
+            Ok(video) => daemon.set_rec_video(video),
+            Err(e) => {
+                eprintln!("ludusd: LUDUS_REC_VIDEO: {e}");
+                return ExitCode::FAILURE;
             }
         }
     }
-    daemon.set_rec_limits(limits);
     if let Err(e) = attach_screens(&daemon) {
         eprintln!("ludusd: {e}");
         return ExitCode::FAILURE;
     }
+    attach_clips(&daemon, &clips_path, clips);
+    daemon.attach_switches(&ludusd::reflex::workspace(), ludusd::switches::default_path());
     if let Err(e) = attach_sense(&daemon) {
         eprintln!("ludusd: {e}");
         return ExitCode::FAILURE;
@@ -77,12 +92,8 @@ fn main() -> ExitCode {
         eprintln!("ludusd: {e}");
         return ExitCode::FAILURE;
     }
-    match ludusd::owner::Policy::from_env(std::env::var("LUDUS_OWNER").ok().as_deref()) {
-        Ok(policy) => daemon.attach_owner(policy),
-        Err(e) => {
-            eprintln!("ludusd: {e}");
-            return ExitCode::FAILURE;
-        }
+    if let Err(e) = daemon.attach_settings(desk) {
+        eprintln!("ludusd: impostazioni: {e}");
     }
     eprintln!("ludusd {} in ascolto su {}", env!("CARGO_PKG_VERSION"), path.display());
     match run(daemon, listener) {
@@ -120,6 +131,26 @@ fn attach_screens(daemon: &Daemon) -> Result<(), String> {
         _ => daemon.attach_screens(lib),
     }
     Ok(())
+}
+
+#[cfg(unix)]
+/// Ritagli per imparare (`clips.json`, o `LUDUS_CLIPS`): senza il file, o se non si legge, restano spenti.
+fn clips_config() -> (std::path::PathBuf, Option<ClipConfig>) {
+    let path = std::env::var_os("LUDUS_CLIPS").map_or_else(|| config::default_path().with_file_name("clips.json"), Into::into);
+    let config = ludusd::clips::load(&path).unwrap_or_else(|e| {
+        eprintln!("ludusd: ritagli spenti: {e}");
+        None
+    });
+    (path, config)
+}
+
+#[cfg(unix)]
+fn attach_clips(daemon: &Daemon, path: &std::path::Path, config: Option<ClipConfig>) {
+    match config.map(|c| daemon.attach_clips(c)).transpose() {
+        Ok(Some(())) => eprintln!("ludusd: ritagli accesi da {}", path.display()),
+        Ok(None) => {}
+        Err(e) => eprintln!("ludusd: ritagli spenti: {e}"),
+    }
 }
 
 #[cfg(unix)]

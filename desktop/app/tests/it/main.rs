@@ -26,6 +26,18 @@ fn windows_open_with_the_state_of_the_components() {
     assert!(read > 5);
 }
 
+/// La pagina «Impostazioni» nasce dal catalogo: una voce nominata nella grafica vorrebbe codice nuovo per ogni voce nuova. Che una voce
+/// mai vista compaia e funzioni lo prova `a_new_entry_of_any_kind_shows_up_and_works_without_more_code`, nel pannello.
+#[test]
+fn no_setting_is_named_in_the_views() {
+    let page = include_str!("../../src/views/settings.rs");
+    let sources = [page, include_str!("../../src/views/limits.rs"), include_str!("../../src/shell.rs"), include_str!("../../src/studio.rs")];
+    for setting in ludus_settings::catalog() {
+        assert!(sources.iter().all(|s| !s.contains(&format!("\"{}\"", setting.id))), "{}", setting.id);
+        assert!(!page.contains(&setting.name), "«{}» è scritta a mano nella pagina", setting.name);
+    }
+}
+
 /// Restava appesa: GPUI senza schermo parte e non finisce.
 #[test]
 fn without_a_display_it_says_so_and_ends() {

@@ -1,7 +1,7 @@
 //! Il catalogo di un gioco: chi esiste, quanto costa crescere, cosa consiglia la guida. Lo genera l'importatore
 //! del gioco fuori da git; il nucleo lo legge soltanto.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +40,15 @@ pub struct Catalog {
     /// Facoltativo: senza, nessun piano di farm.
     #[serde(default)]
     pub farm: crate::farm::FarmData,
+}
+
+impl Catalog {
+    /// Gli slot in cui un set ha pezzi; `None` se di un suo pezzo il catalogo non dice lo slot, o se non ne conosce nessuno.
+    pub fn set_slots(&self, set: &str) -> Option<BTreeSet<&str>> {
+        let own = self.gear_sets.iter().filter(|(_, sets)| sets.iter().any(|s| s == set));
+        let slots: BTreeSet<&str> = own.map(|(name, _)| self.gear_slots.get(name).map(String::as_str)).collect::<Option<_>>()?;
+        (!slots.is_empty()).then_some(slots)
+    }
 }
 
 /// Percorsi delle icone, relativi alla cartella del catalogo. Chi manca ha un segnaposto.

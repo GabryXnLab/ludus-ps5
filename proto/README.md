@@ -7,7 +7,7 @@ dedicata, aggiornando insieme schema, esempi e il § di ARCHITETTURA.
 | Schema | Cosa | ARCHITETTURA |
 |---|---|---|
 | `schemas/lan.schema.json` | albero di un'azione LAN dopo il parser; grammatica del testo in `lan.md` | §4.1 |
-| `schemas/command.schema.json` | richiesta del client (`cmd`) o risposta di `ludusd` (`ok`) sul socket | §2 |
+| `schemas/command.schema.json` | richiesta del client (`cmd`) o risposta di `ludusd` (`ok`) sul socket; comprese le impostazioni (`settings_*`) | §2 |
 | `schemas/event.schema.json` | una riga del flusso di eventi sul socket Unix (JSON Lines) | §2, §4, §6, §7, §8.1 |
 | `schemas/observation.schema.json` | forma strutturata dell'osservazione compatta resa in testo da `observe()` | §8.3 |
 | `schemas/rule.schema.json` | regola di riflesso, validata prima del carico | §6 |

@@ -2112,6 +2112,20 @@ sono cambiati nel percorso del fotogramma, e la Home non è più chiara. Non è 
 
 Con la tinta il giro riparte dal 604 e fa 100 dischi in circa 50 s (ieri 412 in 2805 s, con cinque arresti).
 
+## Wuthering Waves: il simbolo del set su un altro sfondo (1/1, 897 foto di ieri e 897 di oggi)
+
+Dietro il pannello trasparente si vede il mondo: da un altro punto della mappa 23 pezzi potenziati restavano senza set. La luce invece è quella di ieri (media delle foto entro l'1,3 %,
+lucchetto e scarto entro pochi punti). Distanza media per canale fra simbolo e impronta nota:
+
+| | 31/12 | 1/1 |
+|---|---|---|
+| dal set giusto, massimo (99 %) | 14,9 (13,9) | 17,6 (15,1) |
+| quante volte più lontano il secondo, minimo | 1,62 | 1,55 |
+| il più vicino è quello giusto | 897 su 897 | 874 su 874 con lettura; 23 senza termine di confronto |
+
+Il rapporto separa meglio della distanza: ora si chiede 1,4 e la distanza fa solo da tetto (20).
+Con 4 lettori e build di altri (carico 25) l'OCR dal vivo va da 0,1 a 3-8 s. `ananicy` riporta i nostri Python a priorità −4 qualunque `Nice` si chieda: si riabbassano con `renice` a processo avviato.
+
 ## Zenless: tempi dei tasti (31/12, dal vivo, carico del PC 13-20)
 
 - → nella griglia dei dischi, serie di 9 tasti da 60 ms (una riga intera, quindi si torna al punto di partenza se nessuno va perso), una foto a fine serie:
@@ -2135,3 +2149,645 @@ Con la tinta il giro riparte dal 604 e fa 100 dischi in circa 50 s (ieri 412 in 
 | dischi, giri seguenti | fermi a 440, 531, 566, 603 | 500-740 ms l'uno | vedi `handoff/zenless/PROSSIMO.md` |
 
 ↓ col primo rimedio, 48 discese: 14 oltre 2,5 s, fino a 8,4 s. Col secondo, 11: 2 oltre 2,5 s (4,6 s il massimo), poi un'altezza sbagliata.
+
+## Probabilità delle secondarie (1/1/2027, dagli inventari letti, `games/misura_tiri.py`)
+
+Servono alla fortuna dei pezzi (E25) e alla probabilità di riuscita di un potenziamento. Prima i profili le davano tutte uguali, come stima.
+
+| Gioco | Campione | Esito | Nel profilo |
+|---|---|---|---|
+| Honkai: Star Rail | 2.228 reliquie 5 stelle a +0 | «tutte uguali» smentito: χ² 341 con 11 gradi. La velocità pesa 4,3 su 100, il critico 7,0-7,1, le altre 7,4-11,8 (errore ±0,2-0,4) | i pesi misurati |
+| | le stesse | nascono con 4 secondarie 444 su 2.228, 19,9 % | 20 % |
+| | le stesse | i tre valori di un tiro escono alla pari (crit 189, 172, 193) | uguali, com'era |
+| Zenless Zone Zero | 604 dischi S, i primi dei 2.193 | «tutte uguali» regge: χ² 10,4 con 9 gradi | uguali, com'era |
+| | 506 a +0 | nascono con 4 secondarie 101, 20,0 % | 20 % |
+| Wuthering Waves | 99 Echo 5 stelle potenziati | «tutte uguali» regge: χ² 18,3 con 12 gradi (campione piccolo) | uguali |
+| | 491 tiri | la tabella pubblicata da Kuro Games (riportata da b1o/wuwaecho, `substats.data.ts`) regge: χ² 9,0 e 3,6 con 7 gradi, 8,0 e 5,1 con 3 | la tabella |
+
+La vecchia stima dei tiri di Wuthering Waves dava il 70 % ai tre valori più bassi di ogni statistica: vale solo per il critico.
+**Limiti**: la pagina originale di Kuro è un'applicazione JavaScript e non è stata letta, solo chi la riporta. Le reliquie smontate prima non ci sono: se il proprietario
+ha tenuto di più quelle con ATK%, il suo peso (11,8) è un po' alto. Quale secondaria sale a ogni potenziamento è considerato alla pari, non misurato. Sotto le 5 stelle
+(S in Zenless) non ci sono misure: lì la fortuna non si dice. Due pagine coreane con una tabella per Star Rail rifiutano l'accesso: non forzate.
+
+## Zenless: il suono d'attacco, il lampo e i punti d'assistenza (1/1/2027, allenamento libero, nemico Tyrfing livello 10)
+
+Registrazioni sul PC di casa, non in git: `fermo-0` (48 s, nessuno preme), `libero-1` (104 s), `schivata-1798808603` (439 s, gioca il proprietario: 25 R1, 18 L1, 43 segni).
+Immagini vere su disco: 19,4 al secondo a 480×270. Segni della barra: 20 su 20, ritardo p50 56 ms, massimo 66.
+
+- **Lampo oro**: croce gialla sul nemico, 3-5 immagini (0,2-0,3 s). Il suono comincia con lei; il colpo arriva circa 0,47 s dopo (un attacco guardato a mano).
+- **Suono**: ~350 ms, identico ogni volta. I 38 suoni della seduta li ha trovati la correlazione stessa, non un conteggio a orecchio: «38 su 38» vuol dire che i due metodi concordano.
+
+| Riconoscitore (primi 100 ms) | trovati | falsi in 439 s | altre due registrazioni |
+|---|---|---|---|
+| log-mel, soglia 0,5 | 2/38 | 0 | - |
+| forma d'onda, un campione, 0,25 | 38/38 | 0 | 14 scatti |
+| forma d'onda, campione mediano di 38, 0,30 | 38/38 | 0 | 15 scatti |
+
+  Col campione mediano 38/38 senza falsi da 0,25 a 0,35; il più debole delle altre due registrazioni è 0,459. Un solo nemico, poca musica: in battaglia vera va rimisurato.
+- **Reazione del proprietario**: il cambio arriva 215-381 ms dopo il suono (12 cambi su 18 entro 400 ms; gli altri non seguono un suono).
+- **Punti d'assistenza**: 6 spicchi da 60° attorno all'icona L1. Partiva da 5: i cinque cambi a 215-284 ms dal suono ne hanno tolto uno ciascuno, i due a 359 e 373 ms nessuno. A zero
+  l'icona è grigia e chi entra schiva soltanto (parole del proprietario). Da zero non si sono più ricaricati fino alla pausa (circa 2 minuti).
+
+
+## DB.6b — giudice dell'esito in Zenless (1/1/2027)
+
+Riuscita = schivata **perfetta**, col rallentatore (proprietario, 1/1/2027). Regole in `harness/src/ludus/verdict.py`, segnali in `games/zzz/analisi/segnali.py`, conti con `conti.sh <sessione>`.
+
+- **Suono della perfetta**: 300 ms, uguale in tutte le registrazioni, 165-310 ms dopo il tasto (un caso a 683). Fondo della correlazione sotto 0,22; veri 0,23-0,69. Zero nelle due registrazioni senza schivate.
+- **Scritta «Perfect Dodge»** sotto il contatore: conferma, non basta da sola. Resta circa 4 s, ogni personaggio ha la sua e la ritrova quando rientra (364,5 s), e un'altra scritta può coprirla (113,1 s).
+- **Colpo subito**: cifre dei punti vita, ritratto fermo, barra non in salita. Vede cali di circa 10 punti su 11018.
+- **Croce**: riga e colonna sottili nello stesso istante: 29 nella battaglia vera, dove il suono d'attacco ne dà 15. Da sistemare: una schivata perfetta può disegnare una riga simile attorno al suono della perfetta: `giudica.py` scarta le croci da 150 ms prima a 400 dopo.
+
+**Controllo cieco**: 23 casi mescolati e anonimi (`cieco.py`, seme 7), dubbi compresi, guardati da un agente che non conosceva i verdetti (non da una persona). Dove l'occhio ha deciso, 17 casi: 9 perfette
+e 8 no, tutte uguali al giudice. 6 dubbi a occhio: il giudice ne dà 5 perfette e 1 no; in 3 dei 5 il rallentatore si vede. Errore di sottotipo, poi corretto con un test: 270,2 s, colpo leggero 15 ms prima del tasto, dato «non perfetta» e non «colpito»
+(la tabella sotto è di prima della correzione: con quella un «altro» diventa «colpito»).
+
+| Proprietario, battaglia vera | R1 | perfette | colpito | dopo un annuncio, senza colpo | altro non perfetto |
+|---|---|---|---|---|---|
+| `schivata-1798810477` | 40 | 11 (27 %) | 5 | 7 | 17 |
+
+Fra gli R1 dopo una croce o un suono: entro 450 ms 6 perfetti su 9, da 451 ms in poi 0 su 9. Il colpo arriva 435-520 ms dopo la croce nei casi misurati: premeva tardi.
+
+## DB.7 e DB.8 — ombra e primi tasti veri in allenamento (1/1/2027, Miyabi ferma, nemici di livello 10)
+
+| Sessione | attacchi annunciati | scatti | falsi | ritardo croce→scatto p50 / p95 |
+|---|---|---|---|---|
+| ombra-1 (Tyrfing) | 13 con l'assistenza accesa | 13 | 0 | 101 / 141 ms |
+| ombra-ambusher-1 | 12 | 12 | 0 | 102 / 140 ms |
+
+Tasti veri, Ambusher, un R1 per annuncio:
+
+| Ritardo croce→tasto | R1 | perfette | semplici | colpito |
+|---|---|---|---|---|
+| 96-155 ms (`vera-ambusher-1`) | 11 | 11 | 0 | 0 |
+| 355-384 ms (`vera-ambusher-250b`) | 13 | 5 | 2 | 6 |
+
+- Su Ambusher premere presto non è un errore. **Su Rustler sì** (0 su 7, §«combo e parata»): la regola non vale in generale.
+- **Due R1 (croce e +704 ms, `vera-ambusher-doppia`)**: 13 annunci, 26 tasti, 20 perfette: 12 su 13 al primo, 8 su 13 al secondo. Le 8 coppie a circa 0,7 s dicono che lì il rallentatore **non ha ricarica**.
+  Restano 22 colpi subiti, quasi tutti oltre il secondo tasto. Unico primo tasto fallito: 27 990 ms, premuto 96 ms dopo la croce, colpo a 470 ms. Causa: il gioco non ha eseguito il tasto (né l'icona R1 né il personaggio reagiscono, e non c'era un colpo precedente).
+  Perché si sia perso non si sa: 80 e 160 ms non mostrano differenze su 42 tasti.
+- Primo tasto presto, due sessioni: 23 perfette su 24.
+- **Nessun suono comune prima dei colpi senza annuncio** (`preavviso.py`, 21 colpi di Ambusher, pezzi da 120 ms): le somiglianze non superano quelle di finestre a caso. Non esclude un segnale a schermo.
+- **Su tutti i colpi è lontano dall'80 %**: in `vera-ambusher-1` 11 perfette e 24 colpi subiti comunque, nessuno entro 700 ms da un annuncio: sono i colpi successivi della serie. Perfette su perfette più colpi: 11 su 35 (31 %).
+- Dopo la croce, senza schivare: Tyrfing colpisce a 0,43-0,50 s, 1,39-1,47 s e 2,60-2,70 s. Ambusher a 0,43-0,50 s oppure, in serie, a 0,87-1,02 s e poi altre 1-3 volte.
+- Non provato: ricarica del rallentatore sotto 0,7 s o oltre due di fila, nemici mai visti, personaggio che attacca, battaglia vera.
+
+## DB.13 — schivata imparata per nemico, livello 1 (1/1/2027, dalle registrazioni, niente dal vivo)
+
+**Superata da DB.15**: qui i colpi erano letti dai punti vita, che ne perdono più di metà. Coi colpi giusti il livello 1 batte le regole vive su Ambusher.
+
+17 sessioni, 4 nemici, 288 passi. `games/zzz/analisi/impara.py` sulla cartella dei conti: ogni battaglia è giudicata da un piano imparato dalle altre. **Stime**: se quel giorno fu premuto lo
+stesso tasto (± 60 ms) vale l'esito vero (colonna «veri»), altrimenti conta l'anticipo sul colpo (160-380 ms). «Non si sa» non entra nella percentuale.
+
+| Strategia, tutti i nemici | prese | perse | riuscita | non si sa | a vuoto | veri |
+|---|---|---|---|---|---|---|
+| un tasto al segnale | 72 | 114 | 39 % | 24 | 82 | 53 |
+| **due regole vive di DB.8** (strategia generale) | 115 | 63 | 65 % | 32 | 229 | 71 |
+| imparata dagli altri tre nemici | 96 | 77 | 55 % | 37 | 209 | 65 |
+| imparata dal nemico, un tasto per ancora | 101 | 66 | 60 % | 43 | 134 | 60 |
+| imparata dal nemico, fino a due tasti | 104 | 62 | 63 % | 44 | 184 | 59 |
+
+| Nemico (battaglie) | generale | imparata, 1 tasto | imparata, 2 tasti | a vuoto: generale / 1 / 2 |
+|---|---|---|---|---|
+| Ambusher (9) | 62 su 112 | 49 su 100 | 54 su 101 | 94 / 61 / 83 |
+| Hati (3) | 28 su 30 | 26 su 30 | 26 su 30 | 8 / 5 / 5 |
+| Rustler (3) | 12 su 20 | 13 su 19 | 11 su 17 | 31 / 10 / 12 |
+| Tyrfing (2, colpi letti in una sola) | 13 su 16 | 13 su 18 | 13 su 18 | 96 / 58 / 84 |
+
+- **Nessuna promozione**: a nessun nemico la strategia imparata è provata migliore della generale.
+- **La stima regge**: dove le altre battaglie prevedono oltre il 67 %, 37 tasti veri su 39 sono perfetti; fra 34 e 67 %, 25 su 28; sotto il 34 %, 22 su 77. È prudente.
+- **Dipende dall'anticipo ammesso**: con 130-420 ms generale 70 %, imparata (2 tasti) 74 %; con 180-350, 57 % e 57 %. L'ordine non è stabile: sono pari.
+- **Dove perde**: dopo la prima perfetta di Ambusher (2 prese su 20) e le seguenti (1 su 19). Il colpo arriva spesso a circa 0,87 o 1,25 s, resta una sola schivata carica e i tempi non dicono quale.
+- **Tetti, non risultati**: tempi fissi scelti a risposte viste 143 su 181 (79 %); un solo tasto scelto passo per passo a cose fatte 202 su 206 (98 %).
+- Costo: al massimo 0,2 s di un core per nemico (Ambusher, 149 passi; dev-server carico a 60).
+
+## DB.14 — schivata imparata, livello 2: la posa del nemico (1/1/2027, dalle registrazioni)
+
+**Superata da DB.15**: coi colpi giusti il vantaggio della posa sparisce, coi vicini e col piccolo modello.
+
+Qui si contano **tutti** i colpi, anche quelli senza segnale: le percentuali sono quindi più basse di DB.13. Stesse regole: stime, ogni battaglia giudicata da esempi presi solo dalle altre.
+
+| Nemico (battaglie) | due regole vive | posa e tempo | regola al segnale, poi posa | regole vive, posa dove non c'è segnale |
+|---|---|---|---|---|
+| Ambusher (10) | 78 su 192 (41 %), vuoto 98 | 54 su 186, vuoto 114 | 76 su 192, vuoto 124 | 80 su 192 (42 %), vuoto 115 |
+| Hati (3) | 28 su 30, vuoto 8 | 14 su 25, vuoto 7 | 28 su 30, vuoto 8 | 28 su 30, vuoto 8 |
+| Rustler (3) | 12 su 20, vuoto 31 | 8 su 20, vuoto 5 | 12 su 20, vuoto 26 | 12 su 20, vuoto 31 |
+
+- **Prima prova, non conclusiva**: la posa non batte le regole vive. Ma su Ambusher la soglia scelta era quasi sempre 0,3, la più bassa permessa: si ripete con soglie più basse (`politica.py`).
+**Seconda prova** (`politica.py`, soglie da 0,05; tasti decisi dall'immagine solo dove non c'è segnale, altrove le regole vive). «vicini» è a calcolo, «alberi» è un piccolo modello, **non approvato**.
+
+| Strategia | Ambusher (10) | Hati (3) | Rustler (3) | tutti | a vuoto |
+|---|---|---|---|---|---|
+| due regole vive | 78 su 192 (41 %) | 28 su 30 | 12 su 20 | 118 su 242 (49 %) | 137 |
+| + posa, vicini | 96 su 192 (50 %) | 28 su 30 | 12 su 20 | 136 su 242 (56 %) | 234 |
+| + posa, alberi | 105 su 192 (55 %) | 28 su 30 | 12 su 20 | 145 su 242 (60 %) | 221 |
+
+- **La posa guarda davvero qualcosa** (`metronomo.py`): premendo a intervalli fissi negli stessi tratti si prendono 84 colpi con 225 scatti a vuoto; i vicini ne prendono 96 con 195.
+  Contro le regole vive, 8 battaglie di Ambusher migliori, 2 pari, nessuna peggiore (p = 0,004); alberi 9, 1 e 0 (p = 0,002).
+- **Ma costa troppo per promuoverla.** Cinque scatti a vuoto per ogni colpo in più coi vicini, tre con gli alberi. Se uno scatto a vuoto pesa 0,2 di una riuscita, i vicini pareggiano
+  (57 contro 58); se pesa 0,3 perdono (38 contro 49). Gli alberi vincono a 0,2 (69 contro 58), pareggiano a 0,3, perdono a 0,5. I vicini superano anche il tetto di un vuoto per attacco (195 su 192).
+- Il guadagno è su un solo nemico ed è tutto stima: gli attacchi decisi da un tasto vero sono 84 in ogni riga. Da sola, senza regole, la posa fa peggio (vicini 45 %, alberi 53 %).
+- Battaglia vera delle 14:34: le regole vive prenderebbero 5 attacchi su 19, con 47 a vuoto. La posa come tasti lì non è stata provata.
+
+- **Il preavviso nell'immagine c'è, in allenamento** (`separa.py`, solo immagini fuori dalla portata del primo segnale; AUC: 0,5 = caso, 1 = perfetto; media di 10 battaglie di Ambusher lasciate fuori
+  una per volta): solo tempo 0,67; ritaglio, confronto coi vicini 0,86; ritaglio, piccolo modello ad alberi 0,88.
+- **In battaglia vera quasi no** (`schivata-1798810477`, inquadratura che si muove, 26 fra colpi e perfette): imparando da una metà e provando sull'altra, vicini 0,53 e 0,84, alberi 0,59 e 0,77;
+  imparando da Ambusher, 0,34 e 0,39. Dati troppo pochi per dire di più, ma la posa di oggi lì non regge.
+- Barra verde del nemico: vista nel 97 % delle immagini di Ambusher, nel 69 % di Hati e mai in Rustler, dove il ritaglio resta quindi fermo.
+- Ritaglio sul PC: 7,8-9,5 ms di CPU a immagine (misurato a `nice` 19, Python non ottimizzato). Il costo del confronto dal vivo non è misurato.
+
+## DB.15 — dal danno a ritroso, e il livello 1 coi colpi giusti (1/1/2027, dalle registrazioni, niente dal vivo)
+
+**Il numero del danno ricevuto** (`ludus.damage_number`, `games/zzz/analisi/numero.py`; guardato sulle immagini prima di scriverlo). Rosso cupo (circa 150, 15, 36) con bordo nero, accanto al
+personaggio; nasce alto 15-17 px su 640×360 e in 100-350 ms scende a 8-10, una cifra alla volta. I danni inflitti sono bianchi, gialli, azzurri o, col fuoco, arancioni.
+
+| Registrazioni | punti vita | numero | tutti e due | solo punti vita | solo numero |
+|---|---|---|---|---|---|
+| battaglia vera 14:34 (usata per tarare) | 18 | 13 | 13 | 5, tutti falsi: a schermo nessun numero | 0 |
+| battaglia-1 (colore e altezza già fissati; qui è stato solo allungato il tempo per rimpicciolirsi) | 5 | 5 | 3 | 63131 (falso noto), 84132 | 84437 e 84739, veri |
+| le 15 lette alle 17:45, comprese queste due | 202 | 407 | 183 | 19 | 224 |
+
+- **In allenamento i punti vita perdono più di metà dei colpi**: il danno è di pochi punti su 11618. Dei colpi visti solo dal numero ne sono stati guardati 24 in 5 registrazioni: tutti veri.
+- Perso dal numero: almeno un colpo vero (`ombra-hati-1`, 4,1 s), coperto dal lampo. Scudi, cure e colpi a zero danni non sono comparsi: non provati.
+- Costo: 16-26 ms di CPU a immagine sul PC, decodifica esclusa, Python non ottimizzato e su tutto il quadro. Dal vivo va ristretto attorno al personaggio.
+
+**Livello 1 rimisurato** (`rifai1.py`, stesso algoritmo di DB.13; conta il primo colpo di ogni serie, perché a meno di 760 ms da un altro colpo nessun tasto serve). Ogni battaglia tenuta da parte.
+
+| Nemico (battaglie) | regole vive | a vuoto | tempi imparati | a vuoto | a coppie: meglio / peggio |
+|---|---|---|---|---|---|
+| Ambusher (12) | 88 su 166 | 153 | 105 su 150 | 104 | **31 / 2** |
+| Hati (3) | 27 su 30 | 11 | 28 su 30 | 3 | 2 / 1 |
+| Rustler (3) | 18 su 23 | 25 | 17 su 22 | 6 | 0 / 0 |
+
+- **I due totali di Ambusher sono diversi** perché di un tasto mai premuto a volte non si sa l'esito (32 attacchi per i tempi imparati, 20 per le regole vive), e perché dopo la prima riuscita il resto
+  della serie non si conta. **Sugli stessi 146 attacchi**, dove l'esito si sa per entrambi: **101 (69 %) contro 72 (49 %)**. Contando come persi tutti gli ignoti: 105 su 182 (58 %) contro 88 su 186 (47 %).
+- **Regge a chi prova a smentirlo**: anticipo ammesso 130-420, 180-350 e 200-330 ms, a coppie 22/6, 14/2 e 14/0 (p ≤ 0,002 ogni volta); 9 battaglie a 2. Coi vecchi colpi dei punti vita il vantaggio
+  sparisce (5/8): a cambiare il risultato sono i colpi contati, non il metodo.
+- **Ombra rifatta in ordine di tempo** (`ombra1.py`): Ambusher passa la soglia di promozione dopo 8 battaglie (18 a 3 su 85 attacchi, 78 a vuoto). Hati e Rustler no: pari.
+- **Stima contro tasti veri**: previsti sotto il 34 %, 11 perfetti su 78; fra 34 e 67 %, 73 su 82; oltre, solo 8 su 12. In alto i casi sono pochi e la stima non è più prudente.
+- **Non si trasferisce**: il piano di Ambusher nelle due battaglie vere prende 3 attacchi contro 2 e 0 contro 2.
+- Piano di Ambusher, ms dall'ancora: segnale 150 e 610; prima perfetta 470; seguenti 650. Resta una stima finché non si prova dal vivo.
+
+**Livello 2 rimisurato** (`politica.py` con `COLPI=numero`; stesse 16 battaglie di DB.14, quindi 10 di Ambusher e non 12).
+
+| Strategia, tutti e tre i nemici | prese | a vuoto |
+|---|---|---|
+| due regole vive | 117 su 197 (59 %) | 146 |
+| **tempi imparati, livello 1** | **137 su 182 (75 %)** | **70** |
+| regole vive, e posa dove non c'è segnale (vicini, e anche alberi) | 117 su 197 (59 %) | 146 |
+| tempi imparati, e posa dove non c'è segnale (vicini, e anche alberi) | 137 su 182 (75 %) | 70 |
+| posa da sola: vicini / alberi | 86 su 193 / 79 su 179 | 92 / 92 |
+
+- **L'immagine oggi non aggiunge niente**, e il piccolo modello nemmeno: nelle prove «dove non c'è segnale» la soglia scelta sulle altre battaglie è sempre «mai». Ipotesi, non verificata colpo per colpo: i 18
+  colpi in più di DB.14 erano colpi successivi di una serie già cominciata, che nessun tasto avrebbe evitato. Il modello quindi **non serve chiederlo** coi dati di oggi.
+- In battaglia vera (14:34) le regole vive prendono 2 attacchi su 15, con 52 a vuoto. Il segnale in parte c'è, ed è il tempo a essere sbagliato: vedi «Battaglie vere, attacco per attacco» qui sotto.
+
+**Segnali cercati a ritroso** (`ludus.precursor`, `ritroso.py`). Ogni istante fra 240 e 1500 ms prima di un colpo è un candidato; vale se ricompare prima di altri colpi alla stessa distanza e di rado a
+vuoto, e se resta improbabile per caso contando tutti i candidati provati.
+
+Gruppi trovati usando tutte le battaglie (anticipo sul colpo: colpi e perfette spiegati, riconoscimenti a vuoto al minuto). «Senza segnale» = non spiegati da nessun gruppo di quel canale.
+
+| Nemici (battaglie, minuti) | attacchi | dal suono | senza segnale | dall'immagine | senza segnale |
+|---|---|---|---|---|---|
+| Ambusher (12; 13,3) | circa 180 | 240 ms: 63, 5,0/min · 240: 45, 2,8 · 640: 19, 2,3 · 400: 16, 2,6 | circa 37 | 1360: 33, 2,9 · 480: 20, 0,2 · 1440: 21, 1,7 · 240: 21, 2,0 · 400: 17, 1,4 · 240: 8, 0,1 | circa 60 |
+| Hati (3; 2,4) | 30 | 400: 24, 3,3 | 6 | 560: 20, 5,8 · 400: 10, 4,6 | 0 |
+| Rustler (3; 2,4) | 23 | 720: 22, 9,6 | 1 | 240: 13, 14,2 | 10 |
+| **battaglie vere** (2; 10,2) | 31 | 480: 4, 0,2 | **27** | nessuno | **31** |
+
+**Come tasti, su battaglie tenute da parte, nessun segnale nuovo batte le regole vive:**
+
+| Nemici | regole vive | solo segnali trovati: suono / immagine / insieme | regole vive, più i segnali dove tacciono |
+|---|---|---|---|
+| Ambusher | 88 su 166, vuoto 153 | 50 su 113 / 23 su 149 / 45 su 116 | 88, vuoto 192-254 |
+| Hati | 27 su 30, vuoto 11 | 17 su 25 / 4 su 21 / 18 su 25 | 27, vuoto 22-37 |
+| Rustler | 18 su 23, vuoto 25 | 9 su 18 / 6 su 23 / 10 su 18 | 18, vuoto 33-42 |
+| battaglie vere | 4 su 21, vuoto 65 | 0 su 27 ogni volta | 4, vuoto 65 |
+
+- **In allenamento** la ricerca trova da sola suoni che precedono i colpi, ma non anticipa niente che il segnale d'attacco già noto non copra: aggiunge solo scatti a vuoto.
+- **In battaglia vera 27 attacchi su 31 restano senza segnale** in questi due canali. Sono 2 battaglie con nemici diversi: troppo poco perché uno schema si ripeta. Non dimostra che il segnale non ci sia.
+- I **mirini dei droni** (linee rosse 500-650 ms prima, trovati a occhio da `ludus-schivata-4`) sono un segnale che questi canali non vedono: il ritaglio è grigio e segue il nemico, non il personaggio.
+  Mancano anche posizione del nemico, proiettili e direzione: non provati.
+- Costo: pochi minuti di un core per nemico, a battaglia finita. Non gira nel ciclo veloce.
+
+**Battaglie vere, attacco per attacco** (`incroci.py`; mirini e croci a schermo misurati da `ludus-schivata-5`). «Senza segnale nel suono» voleva dire fuori dai gruppi *nuovi*: il segnale d'attacco
+già noto non era stato incrociato. I 31 attacchi, contati una volta sola:
+
+| Che cosa c'è fra 240 e 1500 ms prima | attacchi | dei 27 senza gruppo nel suono |
+|---|---|---|
+| segnale d'attacco già noto (suono, o croce vista da `segnali.py`) | 14 | 11 |
+| mirino dei droni (466, 498 e 567 ms prima) | 3 | 3 |
+| solo il gruppo trovato nel suono | 1 | 0 |
+| **niente: davvero scoperti** | **13** (9 colpi, 4 perfette) | **13** |
+
+- **Scoperti**: battaglia-1 a 75,8 e 84,4 s; 14:34 a 102,3 · 113,3 · 113,7 · 134,1 · 136,1 · 265,6 · 270,2 · 274,4 · 286,0 · 291,5 · 308,2 s. 113,3 e 113,7 sono la stessa serie. A 286,0 c'è una croce 1,5 s prima:
+  troppo lontana, contata come niente. In 4 il proprietario ha fatto la perfetta: qualcosa lui lo vede o lo prevede.
+- **La croce a schermo non aggiunge niente**: 3 croci precedono 4 attacchi, 3 dei quali già coperti dal segnale noto; il quarto è quello a 1,5 s.
+- **Compaiono senza colpo né perfetta**: mirini 4 su 7 (2 della regola su 5, più i 2 visti solo a occhio); croci 3 su 6; segnale noto 17 su 32. «Senza colpo» può anche voler dire che l'attacco ha
+  mancato o è stato schivato senza perfetta: non è per forza un falso.
+- **Soglie più basse non aiutano**: fino a 0,5 (7,4 scatti al minuto) nessuno dei 13 viene preso; a 0,4 se ne prendono 1-3 con 12-20 scatti al minuto, quanti ne darebbe il caso.
+
+**Il tempo giusto dopo il segnale noto** (`tempo_vere.py`, un solo tasto per segnale, 32 segnali). In battaglia vera il colpo arriva quasi sempre 490-720 ms dopo il segnale; le regole vive premono a 110 e 460
+e cadono ai due lati.
+
+| Strategia | prese | perse | non si sa | a vuoto |
+|---|---|---|---|---|
+| regole vive, 110 e 460 | 2 | 6 | 5 | 52 |
+| **un tasto a circa 300**, tempo imparato con il segnale da giudicare tenuto da parte | **10** | 1 | 2 | 20 |
+| tempo imparato su metà dei segnali, provato sull'altra (270 e 330) | 8 | 2 | 3 | 21 |
+
+- A coppie contro le regole vive, dove l'esito si sa per tutte e due: 5 a 0 (p 0,03); metà contro metà 5 a 1 (p 0,11). **Indizio forte, non prova**: l'idea è nata guardando questi stessi dati, gli esiti
+  noti vengono da una sola battaglia, e 4 dei 10 presi sono perfette già fatte da lui nello stesso istante. Serve un'altra battaglia vera, in ombra.
+- Prima non si era visto perché si teneva da parte la battaglia intera: con due battaglie, e una senza esiti dopo il segnale, non restava niente da cui imparare.
+
+### Ascolto in Rust (I3, 1/1/2027, sul server, registrazioni)
+
+`ludus reflex listen` fa passare una registrazione nel codice che `ludusd` userà dal vivo; confronto con `numero.py`, `segnali.py` e `ludus sound scan` (`games/zzz/analisi/diario.py`).
+
+| Registrazione | Immagini | Colpi dal numero | Suono della perfetta | Suono del segnale |
+|---|---|---|---|---|
+| `vera-ambusher-catena` | 909 | 31 su 31, stesso istante | 9 su 9, da −4 a +11 ms | 6 su 6, entro 1 ms |
+| `ombra-hati-1` | 1007 | 10 su 10, stesso istante | 0 e 0 | 7 su 7, entro 1 ms |
+| `ombra-rustler-2`, solo audio | nessuna | non provati | 0 e 0 | 7 su 7, entro 1 ms |
+
+Nessun colpo né suono in più. Le macchie sono le stesse su tutte le 2049 immagini confrontate (queste e 133 di altre due registrazioni, dove il bordo scuro non è confrontato), a parte 7 con il bordo scuro diverso di 0,01
+per l'arrotondamento, poi corretto. **Croce non confrontata**: la regola d'ascolto usa `red_cross`, quella di `segnali.py` è un altro rivelatore (3 scatti e 0 in ognuna delle due intere);
+vale la misura di DB.16. I punti vita non si leggono più: li sostituisce il numero.
+
+Costo: 2,4 ms di CPU a immagine e 12 ms per secondo di audio, cioè circa 85 ms al secondo a 30 immagini (8 % di un core del server). **Sul PC e dal vivo non misurato.**
+
+## DB.17 — riconoscere il nemico (1/1/2027, sul server, registrazioni)
+
+**Dall'aspetto: prova non valida coi dati di oggi.** Ogni ritaglio grigio attorno alla barra del nemico vota per il più simile fra le altre sessioni; la battaglia vale la maggioranza (`aspetto.py`, 150 ritagli a sessione,
+17 sessioni, 3 nemici con più di una sessione).
+
+| Cosa si guarda | Battaglie giuste |
+|---|---|
+| ritaglio attorno al nemico | 17 su 17 |
+| solo il centro del ritaglio | 17 su 17 |
+| contorni del ritaglio | 17 su 17 |
+| **quadro intero, quasi tutto sfondo (controllo)** | **17 su 17** |
+
+Il controllo vince quanto gli altri: le sessioni dello stesso nemico si somigliano anche per arena, inquadratura e posto. Quindi 17 su 17 non dice che si riconosce il nemico. In più un nemico nuovo prende spesso
+un nome con sicurezza (Tyrfing detto Ambusher col 65-97 % dei voti); lì solo la somiglianza è più bassa (0,37-0,47), ma sale a 0,65 fra le due battaglie vere. Per una prova valida servono almeno 6 nemici,
+ognuno in almeno 2 arene o con 2 personaggi diversi.
+
+**Dal ritratto del capo: funziona, su un capo solo.** I capi hanno una barra in alto a destra col ritratto. La cornice nera dice se c'è, il ritratto ridotto a 15×11 grigi dice chi è (`capo.py`, `games/zzz/boss_face.json`).
+
+| Confronto | Somiglianza |
+|---|---|
+| stesso capo, 41 immagini in 36 s, 820 coppie | 0,89 la minima, 0,99 la mediana |
+| volti di due personaggi della squadra (riquadro a sinistra, stesso stile) | 0,51 |
+| riquadro senza barra | 0,09 al massimo |
+
+Barra trovata in 41 immagini su 41 col capo e in 0 su 284 senza (quattro registrazioni, `capo_falsi.py`). Soglie scelte: stesso da 0,80, diverso fino a 0,65, in mezzo non si attribuisce. **Capi diversi fra loro non sono misurati**: c'è un solo capo nelle
+registrazioni, e 0,51 viene da una coppia sola di un altro riquadro.
+
+## DB.8 e DC.5 — combo e parata in allenamento (1/1/2027, pomeriggio, livello 10)
+
+Registrazioni `vera-*`, `misto-*`, `parata-*`, `attacca-*`. Campioni piccoli, un solo ambiente, personaggio fermo salvo dove detto.
+
+**Come funziona la schivata** (`tocchi.sh`, `perso.py`): l'icona R1 cambia entro circa 100 ms quando la schivata parte davvero; due di fila, poi circa 1,5 s di ricarica; dopo un colpo subito i tasti sono
+ignorati per circa 0,6 s; un secondo R1 a +400 ms da una perfetta è ignorato. Premere a passo fisso ogni 500 ms: 7 perfette su 80 tasti e 23 colpi subiti, quindi non basta.
+
+Regole: croce → R1 e R1 a +350; suono della perfetta (`dodge_chain`) → R1 a +120 e +470 dal riconoscimento, che arriva circa 200 ms dopo l'inizio del suono.
+
+**Colpi subiti ricontati** il 1/1 sera dal numero del danno a schermo (`ludus.damage_number`, ora usato da `giudica.py`): i conti dai punti vita ne perdevano oltre la metà in allenamento, dove un colpo toglie 2 punti. Un agente
+ha guardato 24 dei colpi aggiunti, tutti veri. Le registrazioni senza `numero-*.jsonl` restano coi punti vita, e il giudice lo scrive.
+
+| Nemico, regola | attacchi | con almeno una perfetta | colpi subiti nella sessione |
+|---|---|---|---|
+| Rustler, un R1 | 7 | 0 | 13 in 50 s |
+| Rustler, regole nuove | 5 | 5 | 5 in 45 s |
+| Hati, R1 e R1 a +400 | 6 | 6 | 6 in 50 s |
+| Hati, R1 a +350 e un R1 dopo la perfetta | 6 | 6, e perfetta anche la seconda 6 su 6 | 0 in 42 s |
+| Ambusher, regole nuove | 7 | 7, seconda perfetta 4 | 20 in 45 s |
+| Ambusher, punti d'assistenza finiti (croce rossa) | 8 | 8 | 29 in 50 s |
+| Ambusher, regole nuove e □ battuto | 7 | 6 | 0 in 38 s (nemico invulnerabile e non stordibile) |
+
+**Parata** (L1 sulla croce d'oro). Segno: lampo viola, almeno 25 % dell'immagine contro 2,8 % al massimo altrove. Controllo cieco (un agente, 16 casi): 9 parate e 7 non parate, tutte uguali al giudice.
+Limite trovato: a 46 828 ms di `ombra-1` l'occhio vede un colpo leggero che il giudice non conta.
+
+| Nemico, regola | croci d'oro | parate | dopo la parata |
+|---|---|---|---|
+| Ambusher, L1 | 6 | 6 | combo interrotta |
+| Tyrfing, L1 | 12 | 11 (una pressione persa) | combo interrotta |
+| Tyrfing, L1 ripetuto a +170 | 13 | 13 | combo interrotta (due cali di punti a 35,2 e 35,6 s: nelle immagini nessun colpo) |
+| Ambusher, L1 ripetuto e □ battuto | 7 | 7 | combo interrotta |
+
+- Parano tutti e tre: Miyabi, Evelyn, Lucy. Una parata costa 1 punto (o nessuno coi punti illimitati dell'allenamento, usati da `misto-tyrfing-1` in poi).
+- A zero punti la croce diventa **rossa** e l'icona L1 grigia: L1 non fa nulla (1 caso) o fa entrare chi schiva (1 caso).
+- Scelta (`parry_gold`, `dodge_else`): icona L1 gialla e nessuna croce rossa → L1, altrimenti R1. Si escludono per costruzione; mai L1 e R1 insieme nelle sessioni. In battaglia, in una scena tutta rossa, ripiega su R1.
+- `dodge_chain`: a 0,15 in `schivata-1798810477` 29 falsi, a 0,17 1 falso e 9 perfette viste su 11. Le prove dal vivo sopra sono a 0,15: a 0,17 alcune seconde schivate mancheranno.
+
+**Secondo indizio a schermo** (DB.8b, `posa.py`, Ambusher, sessioni tenute da parte): la posa del nemico anticipa 47 colpi senza annuncio su 60, con 7-14 falsi al minuto. Il solo movimento (`moto.py`) non separa.
+
+**Solo in battaglia** (`hud.py`): il nero dell'icona di pausa (30-50 %) e della cornice della vita (28-50 %) c'è in battaglia e non in menu, risultati e filmati. In `schivata-1798810477` le 29 croci, gli 11 suoni
+della perfetta e i 18 colpi cadono tutti dentro. `dodge_chain` a 0,17: 14 scatti senza condizione, 9 con (tolti 4 falsi nei menu e uno vero durante un filmato). Menu di `ombra-ambusher`: a soglia 0,05 scatta fino a sospendersi
+senza condizione, mai con la condizione. Menu dal vivo in ombra, 20 s a soglia 0,03: 41 scatti senza, 0 con.
+
+**Dal vivo con la condizione, Ambusher, 50 s l'una**: `prova17-ambusher-1` (regole della battaglia) 14 croci, 14 parate, nessuno scatto a vuoto; `prova17-ambusher-2` (sempre R1, `dodge_chain` a 0,17) 6 attacchi, 5 perfette,
+seguito partito 5 volte su 5, nessuna seconda perfetta, 2 colpi subiti.
+
+**Avviso ASSIST** (DC.7, `assist_quick`): riquadro nero con la scritta accanto a L1. In `schivata-1798810477` 9 scatti, tutti avvisi veri nelle immagini, in 8 il proprietario ha premuto L1 entro 0,7 s; 0 scatti in `schivata-1798808603`.
+Soglie scelte sulla stessa registrazione: nessuna battaglia tenuta da parte. Il tasto vero non è mai partito dal vivo.
+
+**Punti assistenza normali, Ambusher, 70 s** (`prova17-ambusher-3`): 11 attacchi col suono, 6 parate e 5 con una perfetta; 2 croci senza scatto; 13 colpi subiti, quasi tutti senza annuncio (personaggio fermo).
+
+**Due controller insieme** (`due-controller-1`, 2 minuti, il proprietario attacca e si muove): 244 □ suoi e 45 pressioni di Ludus, schivate partite anche con □ tenuto; 1 parata, 8 attacchi con una perfetta, 6 colpi subiti.
+Primo L1 vero sull'avviso ASSIST: 1 su 1 (44,0 s, entra Miyabi). Che ogni □ sia arrivato al gioco non è dimostrato.
+
+**Soglia del suono d'attacco: da 0,30 a 0,18.** Le due croci mancate col proprietario (62,5 e 118,7 s) avevano il suono a 0,20 e 0,25; il fondo sta a circa 0,15. Su tutte le registrazioni (298 croci secondo `segnali.py`, che ne segna
+anche di false): 142 prese a 0,30, 164 a 0,18, suoni senza croce da 1 a 5. Nelle battaglie vere: 10 → 18 su 27, suoni senza croce da 1 a 2. La sola croce rossa a schermo non basta (`rossi.py`): troppi falsi.
+
+**Prima battaglia vera con Ludus acceso** (`battaglia-1`, robot grosso più droni, in campo 77 s, il proprietario attacca e si muove, soglia 0,18):
+
+| | |
+|---|---|
+| croci viste (3 dal giudice, 1 non accesa, 1 rossa trovata a occhio a 89,8 s) | 5 |
+| coperte | 4 (45,3 · 62,6 · 81,4 con L1, 89,9 con R1), nessun colpo subito dopo |
+| mancata | 53,7 s: suono a 0,147, nessun colpo subito |
+| parata col lampo viola | 1 sulle croci, 1 dall'avviso ASSIST (76,0 s) |
+| suoni di perfetta | 5: due dopo una L1 (45,3 e 81,4 s), tre dopo R1 |
+| avvisi ASSIST | 4 L1 su 4 avvisi, cambio avvenuto in tutti |
+| scatti delle regole del suono senza attacco | 0 su 4 |
+| R1 di riserva senza effetto visto | 11 su 14 |
+| colpi subiti | 5 dal numero del danno (74,4 · 75,8 · 84,4 · 84,7 · 99,0 s); 103,3 s non è un colpo; nessuno annunciato da croce o suono |
+
+I quattro suoni coperti valevano 0,181 · 0,219 · 0,223 · 0,227: con la soglia vecchia (0,30) **nessuno** sarebbe partito, e 0,181 è sul filo. In battaglia il suono arriva più debole che in allenamento.
+Confronto col solo giocatore (`schivata-1798810477`, 11 perfette su 40 R1, 13 colpi subiti in circa 150 s in campo, contro 5 in 77 s): nemici e durata diversi, non dice se Ludus sia meglio.
+
+**Droni** (`laser.py`, `vita.py`, `laser_suono.py`, immagini). Due colpi sicuri (74,4 e 99,0 s, 5,8 % della vita l'uno); i più pesanti sono 75,8 s (11,5 %, robot da vicino) e 84,7 s (9,6 %, origine non vista).
+- **A schermo il preavviso c'è**: 2-4 linee rosse sottili si incrociano sul personaggio, anche se il drone è alle spalle. Sette gruppi confermati nelle immagini: 73,9 · 92,7 · 97,1 · 98,5 s qui, 117,6 · 125,6 · 131,9 s in
+  `schivata-1798810477` (stesso robot).
+- **Tempi, misurabili in tre casi** (dalla prima immagine in cui `laser.py` le vede): colpo a +498/+564 e +499 ms; nel terzo il proprietario preme R1 a +362 ms e il suono della perfetta arriva a +634. Le linee durano 274-523 ms e
+  spariscono 100-225 ms prima del colpo: aspettare la scomparsa è tardi. Le stime a occhio di prima (0,4-0,75 s) sono superate. Ipotesi da provare in ombra: R1 a circa +250 ms, cioè 250-380 ms prima del colpo.
+- **Nel suono niente di misurabile**: somiglianza fra i quattro mirini 0,138 (sinistro 0,152, destro 0,132), a istanti presi a caso mediana 0,136 e 95° percentile 0,217; differenza fra i canali dentro il caso. Quattro casi: un suono debole può sfuggire.
+- Cadenza: 19, 4,4 e 1,4 s fra un gruppo e l'altro, non regolare; i gruppi coperti dagli effetti possono mancare.
+- **Rilevatore** (`laser.py`): due rette rosse sottili che attraversano l'immagine e si incrociano sul personaggio; conta la seconda. Mirini 0,60-0,92, soglia 0,57. Nei 77 s di `battaglia-1`: 3 gruppi presi su 4 (manca 92,7), la croce rossa di
+  89,9 s e 2 falsi di una sola immagine (71,0 e 72,1 s). In `schivata-1798810477` (circa 150 s in campo): i 3 gruppi, 10 croci o rette isolate, fra cui due croci vere che il suono non supera (288,5 s a 0,128 e 294,7 s a 0,138).
+  Con angoli lontani da 0 e 90 gradi e almeno 2 immagini di fila restano solo mirini, salvo il primo gruppo del 14:34 (117,6 s, una retta quasi verticale). Soglia scelta su `battaglia-1`.
+- Costo in Python 20 ms a immagine. `color` non sa esprimerlo: nel motore c'è `red_cross` (sotto).
+
+**Mirini dei droni su tutte le registrazioni** (DB.16; `laser_tutte.py` e `laser_conta.py`, 41,2 minuti in battaglia su 38 registrazioni, ripetizione dopo almeno 1 s). Regola: due rette accese per almeno 0,57, a 12 gradi o più, per 2 immagini di fila.
+
+| Inclinazione ammessa dall'asse più vicino | scatti | al minuto | che cosa sono |
+|---|---|---|---|
+| tutte (0-45) | 63 | 1,53 | mirini e croci d'attacco insieme |
+| **4-45, scelta per i mirini** | 6 | 0,15 | 5 mirini veri, 1 falso |
+| 10-45 | 5 | 0,12 | 4 mirini veri, 1 falso |
+| 4-45 con soglia 0,50 | 24 | 0,58 | perde precisione senza guadagnare mirini confermati |
+| **0-3, croci dritte** | 54 | 1,31 | sotto |
+
+- Mirini: 5 dei 7 confermati a occhio (mancano 92,7 s di `battaglia-1` e 117,6 s delle 14:34, una retta quasi verticale). Falsi: **1 in 41 minuti** (`due-controller-1`, 29,4 s: i fili rossi dell'attacco di Evelyn;
+  con lei in campo può ripetersi). In allenamento non ci sono droni, quindi i falsi sono misurati su molto materiale e i mirini su due sole battaglie dello stesso robot. Soglia e inclinazione scelte guardando queste registrazioni.
+- Dallo scatto (seconda immagine) al colpo: 466 e 430 ms nei due casi misurabili. `dodge_laser` preme R1 a +130 ms, cioè 300-340 ms prima del colpo: **ipotesi, mai provata**.
+- Croci dritte: dove ci sono i suoni (41 scatti) 37 hanno il suono a 0,18 o più, 1 è una perfetta, 3 sono croci che il suono non supera (106,2 · 278,8 · 356,1 s delle 14:34); nessuno scatto senza croce.
+  Arriva circa 80 ms dopo il suono (38-202): è un secondo indizio, non un sostituto. Regola `cross_seen`, solo per l'ombra: insieme a quelle del suono premerebbe due volte.
+- **Nel motore** (`red_cross`, 1920×1080, build ottimizzata, server ARM con carico 50-80; il minimo di 200 immagini è il costo vero, la mediana misura la coda): mirini obliqui 2,2 ms, tutte le rette 2,6 ms, dritte 1,1 ms; mediane 7,6, 17 e 3,2 ms.
+  Poi ottimizzato a parità di decisione (1600 immagini casuali, risposte identiche), misurato su x86 nel cloud: mediane 0,75 ms oblique, 0,9 tutte, 0,5 dritte coi mirini disegnati; **senza mirino, il caso tipico, 1,1-1,4 ms**
+  con tutte le rette (prima 1,8-2,3). A 60 immagini/s il tempo per immagine è 16,7 ms. Sul PC di casa non è ancora misurato.
+- `reflex test` di `dodge_laser` sul pezzo 73,0-74,8 s di `battaglia-1` scatta a 73 956 ms, la stessa immagine di `laser_conta.py`. Su 45 immagini di `battaglia-1` (73,0 e 92,0 s) e tre soglie (0,40 · 0,50 · 0,57) motore e Python si accendono negli stessi 11 istanti.
+
+Non provato: l'attacco rosso con punti disponibili.
+**Effetto sui giudizi, prima e dopo sugli stessi dati** (copia del 30/12 per Wuthering Waves e Star Rail, 604 dischi per Zenless; `ludus-tour --piani`, `--proposte`, `--classifica`):
+
+| Gioco | Piani | Etichette dei pezzi liberi | Equipaggiamento proposto |
+|---|---|---|---|
+| Wuthering Waves | uguali, 25 | uguali, 780 pezzi | pezzi diversi per 4 personaggi su 26, punteggio atteso fino a ±2,6 (Zani, Jiyan, Danjin, Encore) |
+| Honkai: Star Rail | nessuno, come prima | uguali, 2.209 pezzi | pezzi diversi per 24 personaggi su 55, punteggio atteso fino a ±4,0 |
+| Zenless Zone Zero | nessuno, come prima | uguali, 505 pezzi | identico |
+
+Nessun blocco né scarto cambia. Cambiano pezzi ancora a +0 quasi equivalenti fra loro, di cui conta il valore atteso.
+
+**Apertura di un gioco nella finestra** (lettura e calcoli, build ottimizzata, dev-server carico: vale il tempo di CPU, due giri): Star Rail da 0,34 a 1,1 s, Wuthering Waves da 0,06 a 0,16 s,
+Zenless da 1,6 a 1,8 s. I calcoli stanno fuori dal filo della finestra, che intanto mostra «Apro…»; lo stesso costo si paga a ogni bozza.
+
+## Probabilità esatta delle secondarie, `odds.rs` (1/1/2027, dev-server carico, build ottimizzata, tempo di CPU di un filo)
+
+Tutti i pezzi di un personaggio, nuovi, portati al massimo; fra parentesi la stessa domanda con le tabelle già in memoria.
+`cargo test --release -p ludus-gear --lib misura_odds -- --ignored --nocapture`. Un giro solo.
+
+| Totali chiesti insieme | Wuthering Waves, 5 | Star Rail, 6 | Zenless, 6 |
+|---|---|---|---|
+| Crit Rate | 0,8 ms, esatta | 0,3 ms, esatta | 0,1 ms, esatta |
+| ATK (percentuale e piatta) | 1,1 ms, esatta | 10,7 ms (9,8), esatta | 0,4 ms, esatta |
+| Crit Rate e Crit DMG con un massimo | 3,1 ms (2,1), esatta | 142 ms (140), esatta; **39 ms con O8** | 0,9 ms, esatta |
+| tutti e tre | 39 ms (36), **fra 0,24 e 0,62** | 788 ms (679), **fra 0,10 e 0,78** | 86 ms, esatta |
+
+Con tre totali, di cui ATK, le combinazioni sono troppe e si raggruppano (4.096): l'intervallo contiene il vero ma non basta a decidere. Tenerne 16.384 costa circa 2 s
+e lo lascia largo 7 punti in Wuthering Waves e 27 in Star Rail: lì conviene la simulazione. Due totali in Star Rail e tre in Star Rail e Zenless superano i 50 ms voluti per il verdetto.
+Memoria non misurata.
+## Farm: principali per posto, contate sui pezzi (1/1/2027, `games/misura_tiri.py … --principali`)
+
+Servono alle previsioni in giorni (E27, `games/<gioco>/drops.json`). Solo la rarità più alta, dagli inventari letti, in sola lettura. Percentuali; fra parentesi il numero dei siti (`handoff/obiettivi/FONTI.md`), non controllato nel gioco.
+
+| Gioco, campione | Posto (n) | Misurato |
+|---|---|---|
+| Star Rail, reliquie a +0 | Corpo (295) | CRIT Rate 10,8 (10), CRIT DMG 11,2 (10), HP 20,3, ATK 18,3, DEF 17,6, cura 9,5, Effect Hit 12,2 |
+| | Piedi (293) | velocità 15,7 (12), HP 28,0, ATK 34,8, DEF 21,5 |
+| | Sfera (532) | elementi 7,5-10,9 (9 l'uno), HP 9,8, ATK 12,6, DEF 9,6 |
+| | Corda (498) | energia 6,0 (5), Break 18,5 (16), HP 27,3, ATK 25,1, DEF 23,1 |
+| | posti | Testa 312, Mani 298, Corpo 295, Piedi 293; Sfera 532, Corda 498: alla pari dentro il dominio |
+| Zenless, primi 604 dischi S su 2.193 | 4 (70) | CRIT Rate 18,6, CRIT DMG 10,0, Anomaly Proficiency 14,3, HP 14,3, ATK 27,1, DEF 15,7 |
+| | 5 (90) | HP 14,4, ATK 23,3, DEF 25,6, PEN 6,7, ghiaccio 12,2, fisico e fuoco 5,6, elettrico 4,4, etere 2,2, vento 0 |
+| | 6 (122) | HP 18,9, ATK 16,4, DEF 17,2, Anomaly Mastery 19,7, Impact 13,9, Energy 13,9 |
+| Wuthering Waves, Echo a +0 | costo 4 (72) | CRIT Rate 15,3 (19,7), CRIT DMG 19,4 (19,6) |
+| | costo 3 (500) | elementi 10,0-10,6 (11,6-13,8), Energy 9,8 (6,1), ATK 10,8, HP 9,0, DEF 8,2 |
+| | costo 1 (182) | ATK 47,3, HP 27,5, DEF 25,3 (un terzo l'una) |
+
+Cosa regge e cosa no:
+- Star Rail concorda con la wiki. In `drops.json` stanno le misure.
+- **Wuthering Waves non concorda** col foglio della community (2.245, 2.689 e 1.581 Echo): i costi 3 e 1 del proprietario hanno più Energy e ATK%. Ipotesi, non provata: origine mista (non solo dai campi) o scarti.
+  In `drops.json` stanno i numeri del foglio per tutti e tre i costi: il campione è più grande e non è ciò che resta dopo fusioni e scarti. Le misure qui sopra servono solo da confronto.
+- **Zenless**: sui 2.193 dischi **non è misurato**, la lettura completa sta solo sul PC. I 604 sono i primi del magazzino: i posti non sono alla pari (70-122), quindi l'ordine non è casuale. Con la lettura completa si rifà:
+  `python3 games/misura_tiri.py games/zzz/profile.json <shelf.json> --principali`.
+
+## Rapporto sull'equipaggiamento, `ludus-tour <gioco> --rapporto` (1/1/2027, dev-server con carico 40-50, build di sviluppo)
+
+| Dati | Pezzi, personaggi | Tempo di CPU | Attesa |
+|---|---|---|---|
+| Star Rail | 2.554, 55 (32 con una risposta) | 22 s | 2 min 55 s |
+| Wuthering Waves | 502, 26 (7 con una risposta) | 0,8 s | 6 s |
+
+- L'attesa dipende dal carico della macchina; la build ottimizzata non è misurata.
+- Due giri sugli stessi dati danno lo stesso testo, byte per byte, in entrambi i giochi.
+- Totali calcolati di The Herta, Jingliu e Jade rifatti con uno script a parte dai dati grezzi di StarRailRes, senza passare dal catalogo: uguali
+  alla cifra mostrata, anche per Jingliu dopo lo scambio proposto.
+
+Gli stessi tre confrontati con «Stats Details» nel gioco (1/1/2027, 22:43, sola lettura). Letto = base + aggiunta mostrate.
+
+| | HP | ATK | DEF | SPD | CRIT Rate | CRIT DMG | Effect Hit | elemento |
+|---|---|---|---|---|---|---|---|---|
+| The Herta, letto | 2802 | 3319 | 941 | 136 | 65,1 | 129,7 | 31,1 | 22,4 |
+| calcolato | 2803 | 3319 | 941 | 136 | 65,0 | 129,3 | 30,9 | 22,4 |
+| Jingliu, letto | 3804 | 2269 | 817 | 145 | 72,6 | 122,2 | 15,9 | 55,8 |
+| calcolato | 3802 | 2267 | 818 | 144 | 72,4 | 122,1 | 15,9 | **35,9**, poi 55,9 |
+| Jade, letto | 2639 | 1883 | 947 | 139 | 52,3 | 108,9 | 4,3 | 71,2 |
+| calcolato | **2538** | **1812** | **908** | 138 | 52,2 | 108,8 | 4,3 | 71,3 |
+| calcolato col cono asceso | 2639 | 1883 | 946 | 138 | | | | |
+
+- Lo scarto che resta (al più 2 punti, 1 di velocità, 0,4 %) è coerente con le secondarie mostrate senza i decimali tagliati.
+- Jingliu: il bonus a tutti i danni del cono («A Secret Vow») era creduto fuori dalla scheda. Il gioco lo somma a ogni elemento: corretto.
+- Jade: cono a livello 30 già asceso (30/40). Il livello salvato non lo dice; il rapporto lo dichiarava fra i dubbi e conta «prima dell'ascensione».
+- I nodi delle Tracce risultano tutti presi, per questi tre.
+
+Altre 13 schede lette il 1/1/2027 sera e confrontate il 2/1 con lo script a parte (Lynx col totale calcolato da Ludus):
+
+| | Scarto massimo, letto − calcolato | Causa |
+|---|---|---|
+| Ruan Mei, Kafka, Black Swan, Silver Wolf, Feixiao, Dr. Ratio, Qingque, Lynx | HP +3,9, ATK +2,2, DEF +1,4, SPD +1, critico +0,3 | secondarie mostrate coi decimali tagliati: il gioco sta sempre sopra |
+| Asta | HP +1,5 col cono prima dell'ascensione (50/50) | nessuna |
+| Clara | HP −93, ATK −72, Physical −6,4 | tre nodi delle Tracce non presi (HP 6 %, ATK 8 %, Physical 6,4 %): si vedono spenti nella foto; cono 30/30 |
+| Himeko | ATK −174, Effect RES −6, Fire −6,4 | quattro nodi non presi (ATK 6 % e 8 %, Effect RES 6 %, Fire 6,4 %) |
+
+- «Tutti i nodi presi» non vale quindi per chi è meno cresciuto: chi non è ancora letto può avere un totale calcolato troppo alto. Lo scambio non ne risente quasi: la differenza viene dai pezzi.
+- Welt e Sampo, letti, non hanno né cono né reliquie e non sono al livello massimo: fuori dal rapporto.
+### Controprova di O2, O3 e O23 sui dati veri (2/1/2027, dev-server aarch64, build ottimizzata, `4ae4cb9`)
+
+Copie locali dei dati letti l'1/1, con un test temporaneo non salvato nel repo.
+
+**O2, ricerca dei pezzi insieme.** Sugli otto di Wuthering Waves, coi pezzi finiti del set e gli obiettivi di `aims.json`, `search` e `together` danno gli stessi esiti (Jinhsi: 0 e 1 scambio). Con 16 pezzi liberi 2-3 ms contro 39-45 ms.
+Star Rail, 2.609 pezzi di cui 2.409 liberi, 16 personaggi col totale letto, 3 milioni di passi al più:
+
+| | finite | tempo |
+|---|---|---|
+| col primo set della guida, come nel rapporto | 14 su 16 | 9-897 ms |
+| senza nessun set | 5 su 16 | 0,08-4,2 s |
+
+Le altre rispondono «non finito», mai «nessuna». Le due col set sono 1006 e 1314.
+
+**O3, totale calcolato contro quello letto.** Calcolabile per 2 su 8: agli altri 6 manca il valore del personaggio (Yinlin, Xiangli Yao, Zani, Cantarella) o dell'arma (Jinhsi, Camellya) a livello 80, il catalogo ha solo il 90.
+
+| | uguali entro le tolleranze | fuori |
+|---|---|---|
+| Changli | critici, energia, DEF (+1), HP (+5), bonus di danno | ATK 2.357 letto, 2.448 calcolato |
+| Shorekeeper | critici, energia, ATK (+2), DEF (+1), bonus di danno | HP 38.394 letto, 39.811 calcolato |
+
+Lo scarto è quello dei nodi dell'albero non presi, che il programma conta tutti e dichiara fra i dubbi. Gli script, che li tolgono, tornavano 8 su 8.
+
+**O23, obiettivi ricavati contro gli otto `aims.json`.**
+
+| Differenza | Chi | Perché |
+|---|---|---|
+| nessuna sul minimo di Energy Regen | Changli 110, Xiangli Yao 115, Shorekeeper 250, Camellya 100, Cantarella 135 | stessa guida |
+| Energy Regen 120 invece di 110 | Zani | la guida dice 120; 110 era il minimo di una seconda fonte, che il programma non importa |
+| nessun minimo di Energy Regen invece di 130 | Jinhsi | la guida non lo dà: non si inventa |
+| Crit Rate oltre 50 da raggiungere, non solo da non peggiorare | tutti tranne Zani, che era già così, e Shorekeeper, che non ce l'ha | è la regola del proprietario, uguale per chi attacca |
+| Energy Regen 250 da non peggiorare, non da raggiungere | Shorekeeper | una soglia di guida non è un ordine dell'utente |
+| pesi dei bonus diversi | tutti | vengono dall'ordine della guida, non dalla parte di danno contata a mano |
+| Cura assente; contano Energy Regen, Crit DMG e Liberation | Shorekeeper | la guida non nomina la cura |
+| bonus di battaglia del set 0 invece di 30 | tutti tranne Zani e Shorekeeper, già a 0 | ciò che vale solo in battaglia non conta |
+| set non scritti nell'obiettivo | tutti | si prendono dalla guida in uso; per Yinlin è Empyrean Anthem e non Void Thunder |
+| bonus Electro assente | Yinlin | la guida in uso le dà ATK % ed Energy Regen a costo 3, e non Electro: da riguardare con la scelta del set |
+
+## Verdetto su una richiesta, `aim.rs` e `forecast.rs` (2/1/2027, VM x86_64 con 4 vCPU, build ottimizzata, tempo di CPU di un filo)
+
+`cargo test --release -p ludus-gear --test it misura_verdetto -- --ignored --nocapture`. Un giro solo, su inventari **finti**: 500 pezzi in Wuthering Waves, 2.550
+in Star Rail, 2.200 in Zenless, quattro scelte di set, da uno a tre totali chiesti insieme, limiti larghi, 600 prove.
+
+| Verdetto | senza simulazione | completo |
+|---|---|---|
+| coi pezzi che hai | 0-16 ms | uguale |
+| impossibile | 4-56 ms | uguale |
+| quasi impossibile | 32-135 ms | uguale: la regola si ferma subito |
+| potenziando, Wuthering Waves | 36-48 ms | 48-268 ms |
+| potenziando, Star Rail, 2 e 3 totali | 80 e 112 ms | 236 e 852 ms |
+| potenziando, Zenless, 3 totali | 168 ms | 476 ms |
+
+- «Completo sotto 1 s»: rispettato, con 600 prove invece di 1.000 (con 1.000 tre totali in Star Rail costavano 1,3 s). Il margine arriva a ±4 punti ed è detto.
+- «Senza simulazione sotto 50 ms»: rispettato per chi ce l'ha già e coi pezzi che hai; non quando si sceglie dove potenziare (fino a 168 ms).
+- Memoria in più: 6 MB al massimo in questo giro, 24 MB nel peggiore dei giri fatti prima. Il limite era 64.
+- La disposizione di partenza (quali set in quali posti) si sceglie a piccoli passi: la probabilità è quella della strada trovata, e una migliore può esistere.
+  Con ≥ 110 e due totali in Star Rail dice 10 %, e una disposizione provata a mano dava 28 %.
+
+### Più richieste insieme, da una a cinque (O8, 2/1/2027, dev-server aarch64, build ottimizzata, tempo di CPU di un filo)
+
+Stessi inventari finti, con HP e DEF come quarto e quinto totale. Un giro solo, un gioco per volta: `cargo test --release -p ludus-gear --test it misura_verdetto_hsr -- --ignored --nocapture` (anche `_wuwa`, `_zzz`).
+
+| Completo, il caso peggiore | 1 | 2 | 3 | 4 | 5 totali |
+|---|---|---|---|---|---|
+| Wuthering Waves | 2 ms | 66 ms | 207 ms | 591 ms | circa 250 ms |
+| Star Rail | 50 ms | 264 ms | 593 ms | 796 ms | **1.405 ms** |
+| Zenless | 42 ms | circa 100 ms | 545 ms | circa 450 ms | circa 400 ms |
+
+- Sotto 1 s e 64 MB ovunque (al più 9 MB in più), tranne **un caso su venti in Star Rail**: cinque totali, sul confine del 5 %. Lì il limite vero è 1,5 s.
+- Senza simulazione, dove si sceglie dove potenziare: fino a 59 ms in Wuthering Waves, 381-564 ms in Star Rail con 4-5 totali. I 50 ms del piano valgono solo per chi ce l'ha già e per i pezzi che ha.
+- Prima di O8 quattro totali in Star Rail prendevano 3 s e 150 MB nel solo limite teorico, e cinque non finivano in 50 s. Ora oltre tre totali si guardano le coppie, esatte, e tutti insieme con una prova per pesi: 32 ms.
+  Ammette di più, quindi vicino al limite può dire «quasi impossibile» invece di «impossibile», mai il contrario.
+- Dove le situazioni diverse sono molte le prove scendono da 600 fino a 200, e il margine arriva a ±6 punti ed è detto.
+- Crit Rate e Crit DMG in Star Rail, calcolo esatto: da 142 a **39 ms**; tre totali in Zenless da 86 a 24 ms. I tre totali con ATK restano un intervallo largo, e si simula.
+
+### Gli obiettivi nella finestra (O10, 2/1/2027, dev-server aarch64, build ottimizzata, copia locale dei dati veri)
+
+| | Wuthering Waves (26 personaggi) | Star Rail (55) |
+|---|---|---|
+| stato di tutti, per l'elenco | 1,9 ms | 11,5 ms |
+| copia dei dati sul filo della finestra | 4 ms | 7 ms |
+| verdetto di uno, su un altro filo | 16-23 ms | 23-28 ms |
+| effetto di una modifica sulle etichette | 0,6-0,7 s | 2,1-3,2 s |
+
+Per questo il verdetto non aspetta l'effetto. Non misurato qui un «potenziando»: nella copia non ci sono totali letti, e quasi tutti rispondono «non certo» o «non lo so».
+
+### Richieste che si escludono (O9, 2/1/2027, dev-server aarch64, build ottimizzata, un filo, 20 pezzi, quattro scelte di set)
+
+Verdetto «impossibile» completo: gruppi, al più due compromessi e valori da soli. Tutte le richieste insieme troppo alte, cioè il caso peggiore (`tests/it/conflict.rs`).
+
+| Richieste | Wuthering Waves | Star Rail | Zenless |
+|---|---|---|---|
+| 2 | 5-14 ms | 20 ms | 17 ms |
+| 3 | 12 ms | 0,33 s (2,4 s prima di scartare chi non può più arrivarci) | 0,23 s |
+| 4 | 0,14 s | 0,94 s | 0,71 s |
+| 5 | 0,38 s | **2,3 s** | **1,6 s** |
+
+- Fino a tre richieste (contando gli altri obbligatori) il compromesso è esatto, uguale a quello che si trova provando tutto. Dalla quarta, o con un massimo, ammette un po' di più ed è segnato `sure: false`; lì il passo è 1/128 di ciò che il totale può valere.
+- Con cinque si supera l'1,5 s di O8, solo quando sono tutte fuori portata. Sta fuori dal filo della finestra.
+- Dati veri: Jinhsi 100/300 → 100/255 oppure 65,5/300, 0,16 s; Jingliu con quattro richieste 0,6 s. `--rapporto` identico a prima riga per riga, tempi uguali (2,3 e 20 s).
+
+### Gli otto personaggi veri di Wuthering Waves (2/1/2027, dev-server aarch64, build ottimizzata, `17911e0`)
+
+`ludus-tour wuwa --obiettivo <nome> "crit_rate>=X"` sui dati salvati l'1/1; nessun file cambiato (somme di controllo prima e dopo). Ogni risposta 129-182 ms, lettura compresa.
+
+| | Crit Rate letta | ≥ 50 | ≥ 70 | ≥ 90 |
+|---|---|---|---|---|
+| Changli | 91,1 | ce l'hai già | ce l'hai già | ce l'hai già |
+| Jinhsi | 73,7 | ce l'hai già | ce l'hai già | quasi impossibile, 0,8 % (3,2 % senza mai fermarsi) |
+| Xiangli Yao | 63,9 | ce l'hai già | quasi impossibile, 0 % (0,3 %) | quasi impossibile, 0 % |
+| Yinlin | 62,7 | ce l'hai già | quasi impossibile: nessun set voluto si completa | come a 70 |
+| Camellya | 61,5 | ce l'hai già | **potenziando**, 100 %: un Echo da 4, 142.600 esperienza | quasi impossibile, 0 % (0,4 %) |
+| Cantarella | 55,8 | ce l'hai già | quasi impossibile, 0 % | quasi impossibile, 0 % |
+| Shorekeeper | 12,5 | quasi impossibile, 0 % (0,6 %) | quasi impossibile, 0 % | impossibile insieme a Energy Regen |
+| Zani | 7,4 | quasi impossibile, 0 % | quasi impossibile, 0 % | quasi impossibile, 0 % |
+
+Con i verdetti `--rapporto` dura 1,1 s in Wuthering Waves e 18,5 s in Star Rail (20 verdetti). In Star Rail una richiesta singola costa circa 0,3 s, quasi tutti di lettura dei file:
+i 18 s sono il calcolo degli scambi e delle prove, non i verdetti.
+
+### Totali calcolati sotto il livello massimo, O3 e O7a (2/1/2027, dev-server aarch64)
+
+Copie dei dati letti l'1/1; nel catalogo solo personaggi e armi rifatti dalle pagine in cache (Wuthering Waves 4.0.0, Star Rail 4.8.0): i valori al massimo non cambiano.
+
+- **Wuthering Waves, calcolabili 8 su 8** (prima 2); 21 su 26 fra tutti. La crescita è una retta fra un'ascensione e l'altra: scarto massimo 0,12 HP su 68 personaggi. La seconda statistica dell'arma sale ogni 5 livelli.
+- Totale letto contro calcolato dalla base letta, tolti i nodi che mancano: critici ed energia entro 0,1, DEF entro 1, HP entro 13, ATK entro 2 per 7 e **−2,4 per Jinhsi** (la tolleranza di O3 è 2).
+- Nodi che spiegano lo scarto: a tutti e 8 mancano due nodi da 4,2 % della statistica principale; a Yinlin, Zani e Cantarella anche due da 2,8 % di Crit. Rate, a Xiangli Yao due da 2,8 % di Crit. DMG.
+- **Star Rail, calcolabili 16 su 16** dei letti e 53 su 55. Dieci tornano entro 0,4 punti (ATK entro 2,2). Himeko, Clara, Welt e Sampo hanno nodi non presi; Jade un cono già asceso a 30/30. Tutti e cinque i casi sono fra i dubbi dichiarati.
+- Un nodo che al livello del personaggio è ancora chiuso non si conta più (solo Star Rail: la fonte di Wuthering Waves non dice quando si apre).
+- Peso: le basi passano da 45 a 224 kB in Wuthering Waves, da 338 a 378 in Star Rail.
+
+### `--farm` di Star Rail prima e dopo O31 (2/1/2027)
+
+Stessi dati, `45649a3` contro `5b371ae`: uscite di `--farm` e `--da-farmare` identiche. O31 usa la modalità in uso, ma in quei dati nessuno ne ha scelta una. Da fare: Path of Cavalier (Iron Cavalry,
+corpo con Outgoing Healing Boost a Lingsha e Gallagher), settimo per resa: passa davanti perché lì manca un pezzo che nessuno possiede, mentre per chi cerca solo valori migliori il conto dei tentativi è ancora «non lo so».
+
+### Resa dei domini in «Da farmare» (O15a, 2/1/2027)
+
+Stessi dati di Star Rail (copia dell'1/1), e4e37c1 contro O15a. Tutte le rese sono **stime**: pezzi a giro, posti e set vengono da siti senza campione, e la principale dal campione del proprietario (295 corpi, 293 piedi), mai da giri contati.
+
+| Riga | Dove | Giri in media | Energia |
+|---|---|---|---|
+| 1. Lingsha e 2. Gallagher, Corpo con Outgoing Healing Boost | Path of Cavalier | 40,4 | 1.617 |
+| 3. Silver Wolf LV.999, Mani | Path of Possession | 4,1 | 164 |
+| 4. Silver Wolf LV.999, Piedi con SPD | Path of Possession | 24,5 | 982 |
+
+- **Ordine delle righe e Caverna non cambiano**: `--farm` è identico, da fare resta Path of Cavalier. Nel consiglio c'è un luogo solo, perché Silver Wolf LV.999 non è in build, e la resa decide solo fra luoghi alla pari. Le righe stavano già nell'ordine giusto.
+- «Settimo su 17» è il posto di Cavalier nell'elenco delle migliorie (`farm::plans`), che non usa le rese. Nel rapporto, che le usa, è quarto (0,71 contro 1,87 del primo, Path of Jabbing Punch).
+- Path of Cavalier costa in media 1.617 energia, circa 6,7 giorni a 240 al giorno, per un pezzo che serve a due. Se convenga prima delle migliorie è una scelta: `handoff/obiettivi/PROSSIMO.md`, Domande.
+- **Wuthering Waves: nessuna resa**, `--da-farmare` identico. Il catalogo salvato non ha domini (`farm.domains` vuoto), quindi il luogo resta «non noto»; lo stesso per Zenless. Le rese ci sono, manca quale dominio dà quale set.

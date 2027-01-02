@@ -10,6 +10,7 @@ use ludus_proto::lan::Action;
 use ludus_proto::EventKind;
 use ludus_reflex::{Do, Engine, Outcome};
 
+use crate::held::Held;
 use crate::reflex_cli::load_rule;
 use crate::sound_cli::load_sample;
 
@@ -18,6 +19,14 @@ pub struct Armed {
     pub engine: Engine,
     /// Ombra: si annota `reflex.fired` con `shadow: true` e non si preme.
     pub shadow: bool,
+    /// Scatti che aspettano la lettura della schermata: stanno qui perché finiscano con l'armamento che li ha fatti.
+    pub held: Vec<Held>,
+}
+
+impl Armed {
+    pub fn new(engine: Engine, shadow: bool) -> Armed {
+        Armed { engine, shadow, held: Vec::new() }
+    }
 }
 
 /// `$LUDUS_WORKSPACE` (predefinito `~/ludus-workspace`, come l'harness): base dei percorsi di `--rules`.
@@ -34,21 +43,29 @@ pub fn workspace() -> PathBuf {
 pub fn load(ws: &Path, rules: &[String], t_ms: u64) -> Result<Engine, String> {
     let mut engine = Engine::new();
     for r in rules {
-        let (rule, sounds) = load_rule(&ws.join(r))?;
-        if !rule.assist {
-            return Err(format!("{r}: la regola «{}» non è assist: true, in assistenza non gira", rule.id));
-        }
-        let mut resolve = |name: &str| load_sample(&sounds.join(name)).map(|x| (x.pcm, x.params));
-        engine.add(rule, t_ms, &mut resolve).map_err(|e| format!("{r}: {e}"))?;
+        add(&mut engine, ws, r, t_ms)?;
+    }
+    if let Some(id) = engine.unknown_fired().first() {
+        return Err(format!("una condizione `fired` nomina «{id}», che non è fra le regole caricate"));
     }
     Ok(engine)
+}
+
+/// Una sola regola di `load`.
+pub fn add(engine: &mut Engine, ws: &Path, r: &str, t_ms: u64) -> Result<(), String> {
+    let (rule, sounds) = load_rule(&ws.join(r))?;
+    if !rule.assist {
+        return Err(format!("{r}: la regola «{}» non è assist: true, in assistenza non gira", rule.id));
+    }
+    let mut resolve = |name: &str| load_sample(&sounds.join(name)).map(|x| (x.pcm, x.params));
+    engine.add(rule, t_ms, &mut resolve).map_err(|e| format!("{r}: {e}"))
 }
 
 /// Cosa fare di un esito del motore.
 #[derive(Debug)]
 pub enum Step {
     /// Da premere: guardrail, poi mixer con priorità `reflex`; `reflex.fired` dopo il submit.
-    Press { rule: String, count: u32, action: Action, lan: String, signal_ms: f64 },
+    Press { rule: String, count: u32, action: Action, lan: String, signal_ms: f64, group: Option<String> },
     /// Solo un evento: scatto in ombra (o senza azione LAN) e `rule_suspended`.
     Event { kind: EventKind, wake_agent: bool },
 }
@@ -59,7 +76,7 @@ pub fn step(o: Outcome, shadow: bool, elapsed_ms: f64) -> Step {
         Outcome::Fired(f) => {
             let signal_ms = f.signal_ago_ms.map_or(0.0, f64::from);
             match (f.lan, f.act) {
-                (Some(action), Do::Lan(lan)) if !shadow => Step::Press { rule: f.rule, count: f.count, action, lan, signal_ms },
+                (Some(action), Do::Lan(lan)) if !shadow => Step::Press { rule: f.rule, count: f.count, action, lan, signal_ms, group: f.group },
                 _ => Step::Event { kind: fired(f.rule, f.count, signal_ms + elapsed_ms, true), wake_agent: f.wake_agent },
             }
         }

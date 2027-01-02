@@ -1,4 +1,5 @@
 use ludus_gear::GameProfile;
+use ludus_gear::choices::TeamStrength;
 use ludus_gear::teams::Team;
 use ludus_panel::data::{GameData, Loaded};
 use ludus_panel::squads::{SquadRow, SquadsView};
@@ -65,4 +66,41 @@ fn an_unreadable_team_list_is_said_at_once() {
     let mut panel = Panel::default();
     panel.open("prova", Ok(data));
     assert_eq!(panel.notice.as_deref(), Some("rotto"));
+}
+
+/// La forza delle squadre è una scelta come le altre: bozza, salvata, annullata.
+#[test]
+fn how_a_team_is_weighed_is_chosen_saved_and_undone() {
+    let mut profile = GameProfile::parse(include_str!("../fixtures/profile.json")).unwrap();
+    profile.squad = Some(serde_json::from_str(RULES).unwrap());
+    let mut data = demo::data(profile);
+    data.teams = Loaded::Ready(vec![team("a", &[&["r0"], &["r1"], &["r2"]])]);
+    data.book = Loaded::Missing;
+    let mut p = Panel::default();
+    p.open("prova", Ok(data));
+    let seen = |p: &Panel| {
+        let game = p.game.as_ref().unwrap();
+        let SquadsView::Rows { rows, .. } = game.squads_view() else { panic!() };
+        (game.team_strength(), rows[0].strength, rows[0].members.iter().map(|m| (m.main, m.strength)).collect::<Vec<_>>())
+    };
+    let compute = |p: &mut Panel| {
+        let outcome = p.job().unwrap().run();
+        if p.computed(outcome) {
+            p.save(|_, _| Ok(()));
+        }
+    };
+    let (by, half, members) = seen(&p);
+    assert_eq!((by, members.iter().map(|m| m.0).collect::<Vec<_>>()), (TeamStrength::MainHalf, vec![true, false, false]));
+    assert!((half - (members[0].1 + (members[1].1 + members[2].1) / 2.0) / 2.0).abs() < 1e-9);
+
+    p.set_team_strength(TeamStrength::Even);
+    compute(&mut p);
+    assert_eq!(seen(&p).0, TeamStrength::MainHalf, "finché è una bozza non cambia niente");
+    p.save(|_, _| Ok(()));
+    let (by, even, _) = seen(&p);
+    assert_eq!(by, TeamStrength::Even);
+    assert!((even - members.iter().map(|m| m.1).sum::<f64>() / 3.0).abs() < 1e-9 && even != half);
+    p.undo();
+    compute(&mut p);
+    assert_eq!(seen(&p), (TeamStrength::MainHalf, half, members));
 }

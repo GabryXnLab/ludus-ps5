@@ -18,11 +18,14 @@ impl Daemon {
     /// Libreria delle schermate: da qui ogni frame della sorgente può dare `screen.changed`/`unknown_screen`.
     pub fn attach_screens(&self, lib: Library) {
         *self.screens.lock().unwrap() = Some(Cascade::new(lib, Vec::new()));
+        self.guard.lock().unwrap().rois.clear();
         self.ocr_on.store(false, Ordering::Relaxed);
     }
 
     /// Come `attach_screens`, con l'OCR delle `rois` sulla schermata stabile.
     pub fn attach_screens_ocr(&self, lib: Library, engine: impl OcrEngine, rois: Vec<OcrRoi>, titles: Option<TitleRule>) {
+        // Tutte, anche quelle limitate a una schermata (oggi nessuna): altrove mancano, e un ✕ che le aspetta scade.
+        self.guard.lock().unwrap().rois = rois.iter().map(|r| r.name.clone()).collect();
         let mut cascade = Cascade::new(lib, Vec::new()).with_ocr(engine, rois);
         if let Some(rule) = titles {
             cascade = cascade.with_titles(rule);
@@ -43,6 +46,9 @@ impl Daemon {
         let Some(cascade) = screens.as_mut() else { return };
         let p = cascade.push(&gray);
         drop(screens);
+        if p.changed {
+            self.picture_changed(p.seq);
+        }
         for line in &p.title_log {
             eprintln!("ludusd: {line} frame={}", f.seq);
         }
@@ -75,6 +81,7 @@ impl Daemon {
         for r in p.ocr {
             self.observe_ocr(&r);
         }
+        self.picture_looked(f.at.saturating_duration_since(self.started).as_millis() as u64);
     }
 }
 

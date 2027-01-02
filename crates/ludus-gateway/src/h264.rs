@@ -2,13 +2,18 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::video::{HEIGHT, WIDTH};
+use ludus_proto::settings::{Held, Reader};
+use ludus_proto::Command as Ask;
+use serde_json::json;
+
+use crate::video::{ask, HEIGHT, WIDTH};
 
 /// Un'access unit H.264 in Annex-B (start code a 4 byte), con SPS/PPS davanti se è un IDR.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,14 +33,48 @@ pub trait VideoEncoder: Send {
 pub type EncoderFactory = Arc<dyn Fn() -> io::Result<Box<dyn VideoEncoder>> + Send + Sync>;
 
 /// Fabbrica da variabili d'ambiente: `LUDUS_GATEWAY_FFMPEG` (default `ffmpeg`),
-/// `LUDUS_GATEWAY_VAAPI_DEVICE` (default `/dev/dri/renderD128`), `LUDUS_GATEWAY_H264_BITRATE` (default `2M`).
-pub fn ffmpeg_factory(fps: u64) -> EncoderFactory {
+/// `LUDUS_GATEWAY_VAAPI_DEVICE` (default `/dev/dri/renderD128`). La qualità si chiede a `ludusd` a ogni collegamento ([`bitrate`]).
+pub fn ffmpeg_factory(fps: u64, sock: PathBuf) -> EncoderFactory {
     let program = std::env::var("LUDUS_GATEWAY_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
     let device = std::env::var("LUDUS_GATEWAY_VAAPI_DEVICE").unwrap_or_else(|_| "/dev/dri/renderD128".into());
-    let bitrate = std::env::var("LUDUS_GATEWAY_H264_BITRATE").unwrap_or_else(|_| "2M".into());
+    let var = std::env::var(BITRATE_VAR).ok();
     Arc::new(move || {
+        let bitrate = bitrate(&sock, var.as_deref());
         FfmpegEncoder::spawn(&program, &device, &bitrate, fps).map(|e| Box::new(e) as Box<dyn VideoEncoder>)
     })
+}
+
+const BITRATE: &str = "2M";
+const BITRATE_VAR: &str = "LUDUS_GATEWAY_H264_BITRATE";
+
+/// La qualità scelta dal proprietario (`video.mbit`), come la vuole `ffmpeg`. La variabile d'ambiente vince, e `ludusd` lo viene a sapere da
+/// qui. Se non risponde vale quella iniziale: un video meno nitido non fa danni.
+pub fn bitrate(sock: &Path, var: Option<&str>) -> String {
+    let held = var.map(|v| Held { setting: "video.mbit".into(), var: BITRATE_VAR.into(), value: mbit(v).map_or(json!(v), |n| json!(n)) });
+    let reply = ask(sock, Ask::SettingsList { by: Some(Reader::Gateway), held: held.into_iter().collect() });
+    if let Some(v) = var {
+        return v.to_owned();
+    }
+    let chosen = match reply {
+        Ok(r) => r.settings.ok_or_else(|| r.error.unwrap_or_default()),
+        Err(e) => Err(e.to_string()),
+    };
+    match chosen {
+        Ok(s) => s.rows.iter().find(|r| r.setting == "video.mbit").and_then(|r| r.value.as_f64()).map_or_else(|| BITRATE.into(), |n| format!("{}k", (n * 1000.0).round())),
+        Err(e) => {
+            eprintln!("ludus-gateway: qualità del video non letta, vale {BITRATE}: {e}");
+            BITRATE.into()
+        }
+    }
+}
+
+/// `2M`, `1500k` o `2000000` in Mbit/s.
+fn mbit(text: &str) -> Option<f64> {
+    let (number, scale) = match text.strip_suffix(['M', 'm']) {
+        Some(n) => (n, 1.0),
+        None => text.strip_suffix(['k', 'K']).map_or((text, 1e-6), |n| (n, 1e-3)),
+    };
+    number.parse::<f64>().ok().map(|n| n * scale)
 }
 
 /// Oltre questo tempo senza che `ffmpeg` prenda un frame, l'encoder è fermo.

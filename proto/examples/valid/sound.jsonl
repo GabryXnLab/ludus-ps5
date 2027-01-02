@@ -1,2 +1,3 @@
 {"id": "zzz_attack_cue", "duration_ms": 600, "prefix_ms": 120, "threshold": 0.8, "bands": [300, 8000]}
 {"id": "zzz_attack_cue", "duration_ms": 600, "prefix_ms": 120, "threshold": 0.8, "bands": [300, 8000], "calibrated": {"occurrences": 42, "false_per_hour": 0.5, "at": "2026-11-28T10:00:00+01:00"}}
+{"id": "attacco", "duration_ms": 350, "prefix_ms": 100, "threshold": 0.27, "bands": [1000, 7000], "method": "wave"}

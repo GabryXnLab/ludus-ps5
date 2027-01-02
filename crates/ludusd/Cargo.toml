@@ -21,11 +21,16 @@ serde.workspace = true
 serde_json.workspace = true
 ludus-life.workspace = true
 ludus-proto.workspace = true
+ludus-settings.workspace = true
 ludus-pad.workspace = true
 ludus-sense.workspace = true
 ludus-reflex.workspace = true
 ludus-rec.workspace = true
 # Stesso image di ludus-sense: i grigi della cascata per l'effetto delle azioni.
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
+tempfile = "3"

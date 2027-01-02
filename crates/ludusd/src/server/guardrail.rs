@@ -16,6 +16,14 @@ pub(super) struct Guarded {
     /// Ultima lettura di ogni ROI sulla schermata attuale: (frame, righe). Il titolo si rilegge da solo, quindi una
     /// ROI non dice niente su ciò che si legge nelle altre.
     pub(super) ocr: BTreeMap<String, (u64, Vec<String>)>,
+    /// Le ROI che la cascata legge; vuoto = OCR spento.
+    pub(super) rois: Vec<String>,
+    /// Ultimo frame della cascata in cui l'immagine è cambiata: una lettura più vecchia non descrive ciò che si vede.
+    changed_seq: u64,
+    /// Arrivo dell'ultimo frame di cui la cascata ha dato tutti gli esiti.
+    pub(super) looked_ms: Option<u64>,
+    /// Quanti cambi di schermata finora.
+    pub(super) screens: u64,
 }
 
 impl Guarded {
@@ -26,14 +34,36 @@ impl Guarded {
 
     /// `from`: primo frame della cascata già sulla schermata nuova; le letture da lì in poi restano valide.
     fn change_screen(&mut self, frame: u64, from: u64) {
+        self.screens += 1;
         self.screen_seq = from;
         self.guard.on_screen(frame);
         self.ocr.retain(|_, (f, _)| *f >= from);
         self.apply_ocr();
     }
+
+    /// Cosa manca perché la schermata sia letta. `None` = letta: ogni ROI ha dato del testo da quando l'immagine è ferma.
+    /// Il testo di pagamento può stare in una ROI sola, e una ROI muta non dice se è vuota o se l'OCR non risponde.
+    pub(super) fn unread(&self) -> Option<String> {
+        if self.rois.is_empty() {
+            return Some("OCR spento".into());
+        }
+        let read = |r: &String| self.ocr.get(r).is_some_and(|(f, _)| *f >= self.changed_seq);
+        let missing: Vec<_> = self.rois.iter().filter(|r| !read(r)).map(String::as_str).collect();
+        (!missing.is_empty()).then(|| format!("niente testo in: {}", missing.join(", ")))
+    }
 }
 
 impl Daemon {
+    /// L'immagine è cambiata al frame `seq` della cascata.
+    pub(super) fn picture_changed(&self, seq: u64) {
+        self.guard.lock().unwrap().changed_seq = seq;
+    }
+
+    /// La cascata ha finito col frame arrivato a `t_ms`: cambi e letture sono già nel guardrail.
+    pub(super) fn picture_looked(&self, t_ms: u64) {
+        self.guard.lock().unwrap().looked_ms = Some(t_ms);
+    }
+
     /// Schermata attuale per `status` e per il guardrail.
     #[doc(hidden)]
     pub fn observe_screen(&self, screen: Option<&str>) {
@@ -43,7 +73,8 @@ impl Daemon {
     /// Come `observe_screen`, col `Frame.seq` in cui il cambio è stato visto (serve a invalidare gli snap precedenti).
     #[doc(hidden)]
     pub fn observe_screen_at(&self, screen: Option<&str>, frame: u64) {
-        self.state.lock().unwrap().screen = screen.map(str::to_string);
+        let mut state = self.state.lock().unwrap();
+        state.screen = screen.map(str::to_string);
         // Un lock solo: con letture e scrittura separate, un OCR nel mezzo ricalcolava il guardrail senza le
         // letture già scartate, sbloccando ✕ prima del cambio di schermata.
         let mut g = self.guard.lock().unwrap();
@@ -54,7 +85,9 @@ impl Daemon {
 
     /// Cambio visto dalla cascata; per `from` vedi `Guarded::change_screen`.
     pub(super) fn screen_changed(&self, screen: Option<&str>, frame: u64, from: u64) {
-        self.state.lock().unwrap().screen = screen.map(str::to_string);
+        // `state` resta preso: chi legge la schermata e il numero del cambio li vede concordi.
+        let mut state = self.state.lock().unwrap();
+        state.screen = screen.map(str::to_string);
         self.guard.lock().unwrap().change_screen(frame, from);
     }
 

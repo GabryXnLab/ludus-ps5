@@ -2,6 +2,7 @@
 //! copertura elementale e sostituzioni, in ordine di forza e di debolezze aggiunte.
 
 use kosmos::prelude::*;
+use ludus_panel::sheet::Preview;
 use ludus_panel::squads::{Element, MemberRow, SquadRow, SquadsView};
 use ludus_panel::state::{Game, points};
 
@@ -31,6 +32,14 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
     };
 
     let view = game.squads_view();
+    // La barra salva/scarta deve restare anche quando non resta nessuna squadra da mostrare.
+    let preview = shell.panel.preview();
+    let weighing = if matches!(view, SquadsView::Rows { .. }) {
+        Some(super::strength::control(shell, shell_ent.clone()))
+    } else {
+        (preview != Preview::Nothing).then(|| super::preview_card(game, &preview, "", shell.panel.can_save(), shell_ent.clone()).into_any_element())
+    };
+    let teams = super::teams::section(studio, game, cx.entity(), cx);
     let body: AnyElement = match view {
         SquadsView::Unknown => state_card(
             EmptyState::new("Squadre non disponibili per questo gioco")
@@ -78,7 +87,9 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
                 ),
             )
         })
+        .when_some(weighing, |s, control| s.child(Frame::new().fixed().child(control)))
         .child(Frame::new().fixed().child(body))
+        .child(Frame::new().fixed().child(teams))
         .into_any_element()
 }
 
@@ -358,7 +369,10 @@ fn member_tile(game: &Game, rank: usize, idx: usize, m: &MemberRow, shell: Entit
                         )
                         .child(Frame::new().fixed().child(score_pill(Some(m.strength)))),
                 )
-                .when_some(mode_pill, |s, pill| s.child(Cluster::new().child(pill)))
+                .when(m.main || mode_pill.is_some(), |s| {
+                    let main = m.main.then(|| Pill::new("Attaccante principale").tone(Tone::Neutral).icon(IconName::Crosshair));
+                    s.child(Cluster::new().gap(Spacing::S1).when_some(main, |c, pill| c.child(pill)).when_some(mode_pill, |c, pill| c.child(pill)))
+                })
                 .when_some(instead_block, |s, block| s.child(block)),
         )
 }

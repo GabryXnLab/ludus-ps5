@@ -4,6 +4,7 @@ mod clock;
 mod stock;
 mod tour;
 mod databank;
+mod forge;
 mod planfill;
 mod plans;
 mod relabel;

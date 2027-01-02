@@ -411,8 +411,9 @@ NO_GUIDE = "la wiki non ha una guida"
 
 def with_alternatives(guides: list[dict], path: Path) -> list[dict]:
     """Aggiunge ciò che altre guide danno in più: `alternatives.json`, scritto a mano accanto alle guide e fuori da git, è una
-    lista di `{"role", "source", "mains"?: {slot: [combinazioni]}, "floors"?: {stat: minimo}}`. Le combinazioni vanno in coda a
-    quelle della wiki; una soglia vale solo dove la wiki non la dà, anche per chi lì non ha una guida."""
+    lista di `{"role", "source", "mains"?: {slot: [combinazioni]}, "floors"?: {stat: minimo}, "leads"?: [nomi del pezzo
+    principale], "lead_slot"?: slot}`. Le combinazioni vanno in coda a
+    quelle della wiki; una soglia vale solo dove la wiki non la dà, anche per chi lì non ha una guida; lo stesso i nomi."""
     try:
         found = json.loads(path.read_bytes())
     except FileNotFoundError:
@@ -434,7 +435,10 @@ def with_alternatives(guides: list[dict], path: Path) -> list[dict]:
         floors = more.get("floors", {}) | guide["floors"]
         missing = [m for m in guide["missing"] if m != FLOOR_MISSING or "energy" not in floors]
         source = f"{guide['source']}; alternative: {more['source']}"
-        by_role[more["role"]] = guide | {"mains": mains, "floors": floors, "missing": missing, "source": source}
+        if bool(more.get("leads")) != bool(more.get("lead_slot")):
+            raise ImportFailed(f"{path}: {more['role']}, i nomi vogliono il loro slot, e viceversa")
+        lead = {k: more[k] for k in ("leads", "lead_slot") if k in more and not guide.get("leads")}
+        by_role[more["role"]] = guide | {"mains": mains, "floors": floors, "missing": missing, "source": source} | lead
     return list(by_role.values())
 
 

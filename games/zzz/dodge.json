@@ -1,0 +1,12 @@
+{
+ "judge": "ludus.dodge_judge_zzz",
+ "button": "R1",
+ "lead": [160, 380],
+ "deaf_after_hit": 600,
+ "min_gap": 350,
+ "charges": 2,
+ "recharge": 1500,
+ "waited": 215,
+ "floor": {"cue": 110, "perfect": 230, "again": 230},
+ "general": {"cue": [110, 460], "perfect": [340, 690], "again": [340, 690]}
+}

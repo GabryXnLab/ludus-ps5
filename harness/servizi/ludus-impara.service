@@ -1,0 +1,12 @@
+[Unit]
+Description=Ludus: impara le schivate da ciò che ludusd ha raccolto
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=%h/.local/share/ludus/impara
+ExecStart=/usr/bin/env python3 -m ludus.dodge_service --games %h/.local/share/ludus/impara/games
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+MemoryMax=300M
+TimeoutStartSec=10min

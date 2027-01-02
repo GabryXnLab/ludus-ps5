@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use ludus_gear::goal::GoalGuide;
-use ludus_gear::labels::{Label, Wanted};
+use ludus_gear::labels::{Hint, Label, Wanted};
 use ludus_gear::{store, Book, Catalog, Choices, GameProfile, Gear, Inventory};
 use ludus_sense::cascade::ProcessOcr;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::partial::Partial;
 use crate::roster::{panel, parallel};
 use crate::shelf::{Page, ShelfScreens, Shot, Walk};
 use crate::sheet::Item;
@@ -46,16 +47,14 @@ impl Files {
         Screens::parse(&text(&self.games.join("screens.json"))?)
     }
 
-    /// Il verdetto sui pezzi liberi mai potenziati, da ciò che è già in memoria: (pezzo, etichetta, a chi serve). Non tocca il gioco.
-    pub fn classify(&self) -> Result<Vec<(Gear, Label, Vec<String>)>, String> {
-        let (profile, inventory, wanted) = self.wanted()?;
-        let name = self.namer(&inventory)?;
-        let fresh = inventory.gear.iter().filter(|g| g.equipped_by.is_none() && g.level == 0);
-        Ok(fresh.map(|g| (g.clone(), wanted.fresh(&profile, g), wanted.roles(g).map(&name).collect())).collect())
+    /// Il gioco con le scelte dell'utente. Se non si leggono ci si ferma, come per [`Files::choices`].
+    pub fn profile(&self) -> Result<GameProfile, String> {
+        let base = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        ludus_gear::tuning::tuned(&base, &ludus_settings::Edits::load(&self.data.join("settings.json"))?)
     }
 
     /// Il nome di un personaggio, e se non è posseduto lo dice.
-    fn namer(&self, inventory: &Inventory) -> Result<impl Fn(&String) -> String, String> {
+    pub(crate) fn namer(&self, inventory: &Inventory) -> Result<impl Fn(&String) -> String, String> {
         let catalog: Catalog = json(&self.data.join("catalog.json"))?;
         let others = catalog.roles.into_iter().map(|r| (r.id, format!("{} (non posseduto)", r.name)));
         let names: BTreeMap<String, String> = others.chain(inventory.roles.iter().map(|r| (r.id.clone(), r.name.clone()))).collect();
@@ -64,27 +63,33 @@ impl Files {
 
     /// Di un set, chi vuole cosa: (slot, principale, nomi).
     pub fn wants_of(&self, set: &str) -> Result<Vec<(String, String, Vec<String>)>, String> {
-        let (_, inventory, wanted) = self.wanted()?;
+        let (_, inventory, wanted, _) = self.wanted()?;
         let name = self.namer(&inventory)?;
         Ok(wanted.of_set(set).map(|(slot, main, roles)| (slot.to_owned(), main.to_owned(), roles.iter().map(&name).collect())).collect())
     }
 
     /// Le scelte del proprietario. Se non si leggono ci si ferma: dal solo calcolo uscirebbero blocchi e scarti che non vuole.
-    fn choices(&self) -> Result<Choices, String> {
+    pub(crate) fn choices(&self) -> Result<Choices, String> {
         Ok(Book::load(&self.data.join("choices.json"))?.unwrap_or_default().now)
     }
 
     /// Il catalogo con le guide che il proprietario vuole: lo usa tutto ciò che giudica o propone.
     pub(crate) fn chosen(&self) -> Result<Catalog, String> {
         let mut catalog: Catalog = json(&self.data.join("catalog.json"))?;
-        ludus_gear::floors::lend(&mut catalog.guides, &self.more()?);
+        ludus_gear::floors::lend(&self.profile()?.tuning, &mut catalog.guides, &self.more()?);
         Ok(self.choices()?.apply(catalog))
     }
 
     /// Le guide dell'altra fonte, calcolate.
     fn more(&self) -> Result<Vec<ludus_gear::RoleGuide>, String> {
+        let tuning = self.profile()?.tuning;
+        Ok(self.written()?.iter().map(|g| g.wants(&tuning)).collect())
+    }
+
+    /// Le guide scritte; vuoto = non ci sono, o l'utente non le vuole.
+    pub(crate) fn written(&self) -> Result<Vec<GoalGuide>, String> {
         let path = self.data.join("goal_guides.json");
-        Ok(if path.exists() { json::<Vec<GoalGuide>>(&path)?.iter().map(GoalGuide::wants).collect() } else { Vec::new() })
+        if path.exists() && self.profile()?.tuning.written_guides { json(&path) } else { Ok(Vec::new()) }
     }
 
     /// Dove calcolo e guida si contraddicono sulle secondarie, prima di combinarli.
@@ -103,11 +108,12 @@ impl Files {
 
     /// Proposte e squadre, con la modalità di ognuno scelta dalla squadra dove il proprietario non l'ha scelta.
     pub(crate) fn settled(&self, profile: &GameProfile, catalog: &mut Catalog, inventory: &Inventory) -> Result<(Vec<ludus_gear::build::Proposal>, Vec<ludus_gear::teams::Squad>), String> {
-        Ok(ludus_gear::teams::settle(profile, catalog, inventory, &self.teams()?, &self.choices()?.by_hand()))
+        Ok(ludus_gear::teams::settle(profile, catalog, inventory, &self.teams()?, &self.choices()?))
     }
 
-    fn wanted(&self) -> Result<(GameProfile, Inventory, Wanted), String> {
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+    /// L'ultimo elemento sono le guide da cui viene il giudizio, di tutte le fonti.
+    pub(crate) fn wanted(&self) -> Result<(GameProfile, Inventory, Wanted, Vec<ludus_gear::RoleGuide>), String> {
+        let profile = self.profile()?;
         let inventory = store::load(&self.data.join("inventory.json"))?.ok_or("nessun inventario: prima si leggono i personaggi")?;
         let catalog = self.chosen()?;
         let others = self.choices()?.others(&catalog, &inventory);
@@ -117,8 +123,12 @@ impl Files {
         if !found.is_empty() {
             guides.extend(self.choices()?.guides(&found));
         }
-        let wanted = Wanted::new(&profile, &guides, &inventory, &others);
-        Ok((profile, inventory, wanted))
+        let mut wanted = Wanted::new(&profile, &guides, &inventory, &others);
+        let path = self.data.join("hints.json");
+        if path.exists() {
+            wanted.hold(&guides, &inventory, &others, &json::<Vec<Hint>>(&path)?);
+        }
+        Ok((profile, inventory, wanted, guides))
     }
 
     /// Legge dalla lista del gioco i pezzi che la guida di `role` vorrebbe negli `slots`; i liberi vanno nell'inventario.
@@ -130,10 +140,22 @@ impl Files {
         self.asks_live(role, &asks, emit)
     }
 
+    /// Le prime voci del menu dei set di ognuno: il gioco mette per primo quello che gli consiglia. Sola lettura.
+    pub fn menus_live(&self, roles: &[&str], emit: &mut dyn FnMut(&str, &[String])) -> Result<(), String> {
+        let screens = self.screens()?;
+        let profile = self.profile()?;
+        let catalog: Catalog = json(&self.data.join("catalog.json"))?;
+        let (console, shot) = live(screens.size);
+        let mut tour = Tour { screens: &screens, profile: &profile, catalog: &catalog, console, player: None };
+        let end = roles.iter().try_for_each(|role| tour.set_menu(role).map(|lines| emit(role, &lines)));
+        let _ = std::fs::remove_file(&shot);
+        end
+    }
+
     /// Lo stesso con richieste qualsiasi: la lista è uguale per tutti, `role` è solo da dove ci si entra.
     pub fn asks_live(&self, role: &str, asks: &[Ask], emit: &mut dyn FnMut(&Stock)) -> Result<(), String> {
         let screens = self.screens()?;
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        let profile = self.profile()?;
         let catalog: Catalog = json(&self.data.join("catalog.json"))?;
         let path = self.data.join("inventory.json");
         let mut inventory = store::load(&path)?.unwrap_or_default();
@@ -150,20 +172,20 @@ impl Files {
 
     /// Le liste (set, slot) dove per l'inventario c'è un'etichetta da cambiare: dopo un'interruzione restano solo quelle da finire.
     pub fn to_tag(&self) -> Result<Vec<Ask>, String> {
-        let (profile, inventory, wanted) = self.wanted()?;
+        let (profile, inventory, wanted, _) = self.wanted()?;
         let wrong = |g: &&Gear| match wanted.fresh(&profile, g) {
             Label::Lock => true,
             Label::Discard => g.discarded == Some(false),
             Label::Keep | Label::Leave => false,
         };
         let lists: BTreeSet<(&String, &String)> = inventory.gear.iter().filter(wrong).map(|g| (&g.set, &g.slot)).collect();
-        Ok(lists.into_iter().map(|(set, slot)| Ask { slot: slot.clone(), set: set.clone(), mains: vec![], subs: vec![] }).collect())
+        Ok(lists.into_iter().map(|(set, slot)| Ask { slot: slot.clone(), set: set.clone(), mains: vec![], subs: vec![], name: None }).collect())
     }
 
     /// Le etichette ai pezzi di `asks` (senza `apply` dice solo quali). Nell'inventario va ciò che si è riletto a schermo.
     pub fn tag_live(&self, role: &str, asks: &[Ask], apply: bool, most: u32, seen: &mut dyn FnMut(&Tagged)) -> Result<(), String> {
         let screens = self.screens()?;
-        let (profile, mut inventory, wanted) = self.wanted()?;
+        let (profile, mut inventory, wanted, _) = self.wanted()?;
         let catalog: Catalog = json(&self.data.join("catalog.json"))?;
         let rule = Rule { wanted: &wanted, roles_complete: inventory.roles_complete, apply, most };
         let (console, shot) = live(screens.size);
@@ -178,8 +200,8 @@ impl Files {
 
     /// I piani da impostare nel gioco, e i pezzi dei set senza piano. Non tocca il gioco.
     pub fn plans(&self) -> Result<(Vec<crate::SetPlan>, usize), String> {
-        let (profile, inventory, wanted) = self.wanted()?;
-        Ok(crate::plans(&profile, &wanted, &inventory))
+        let (profile, inventory, wanted, _) = self.wanted()?;
+        Ok(crate::plans(&profile, &self.chosen()?, &wanted, &inventory))
     }
 
     /// I piani già impostati nel gioco. Sola lettura.
@@ -194,8 +216,8 @@ impl Files {
     /// Compila il piano di un set e lascia l'editor aperto, senza salvare.
     pub fn fill_live(&self, set: &str) -> Result<Vec<crate::Cell>, String> {
         let screens = crate::PlanScreens::parse(&text(&self.games.join("plans.json"))?)?;
-        let (profile, inventory, wanted) = self.wanted()?;
-        let (plans, _) = crate::plans(&profile, &wanted, &inventory);
+        let profile = self.profile()?;
+        let (plans, _) = self.plans()?;
         let plan = plans.iter().find(|p| p.set == set).ok_or_else(|| format!("nessun piano calcolato per «{set}»"))?;
         if plan.count.wrong > 0 {
             return Err(format!("il piano di «{set}» scarterebbe {} caselle che servono", plan.count.wrong));
@@ -209,8 +231,8 @@ impl Files {
     /// Compila, attiva e salva i piani calcolati non ancora attivi (solo quelli di `only`, se c'è). Rende i set che il gioco non elenca.
     pub fn fill_all_live(&self, only: &[&str], seen: &mut dyn FnMut(&str, &[crate::Cell])) -> Result<Vec<String>, String> {
         let screens = crate::PlanScreens::parse(&text(&self.games.join("plans.json"))?)?;
-        let (profile, inventory, wanted) = self.wanted()?;
-        let (mut plans, _) = crate::plans(&profile, &wanted, &inventory);
+        let profile = self.profile()?;
+        let (mut plans, _) = self.plans()?;
         if let Some(set) = only.iter().find(|set| !plans.iter().any(|p| p.set == **set)) {
             return Err(format!("nessun piano calcolato per «{set}»"));
         }
@@ -229,7 +251,7 @@ impl Files {
     pub fn relabel_live(&self, page: &str, (apply, most): (bool, u32), (undoubt, only_kept): (bool, bool), seen: &mut dyn FnMut(&crate::Visit)) -> Result<BTreeMap<String, usize>, String> {
         let screens = self.shelf()?;
         let page = screens.pages.iter().find(|p| p.id == page).ok_or_else(|| format!("pagina ignota «{page}»"))?;
-        let (profile, mut inventory, wanted) = self.wanted()?;
+        let (profile, mut inventory, wanted, _) = self.wanted()?;
         let sheets: Vec<Sheet> = json(&self.data.join("shelf.json"))?;
         let (mut places, mut known) = (Vec::new(), Vec::new());
         for sheet in sheets.iter().filter(|s| s.page == page.id) {
@@ -244,25 +266,29 @@ impl Files {
         if only_kept && (kept.is_empty() || !lost.is_empty()) {
             return Err(format!("{}: {}", path.display(), if kept.is_empty() { "nessun pezzo da tenere".into() } else { lost.join("; ") }));
         }
+        let (stop, visits) = (self.stop_path(), std::cell::RefCell::new(Vec::new()));
+        let done = || crate::enough(&visits.borrow(), most, &kept, only_kept);
         let photo = |at: usize| image::open(&places[at]).map(image::DynamicImage::into_rgb8).map_err(|e| format!("{}: {e}", places[at].display()));
-        let lap = crate::Lap { profile: &profile, wanted: &wanted, roles_complete: inventory.roles_complete, known: &known, photo: &photo, apply, most, undoubt, kept: &kept, only_kept };
+        let lap = crate::Lap { profile: &profile, wanted: &wanted, roles_complete: inventory.roles_complete, known: &known, photo: &photo, apply, most, undoubt, kept: &kept, only_kept, stop: &|| stop.exists() || done() };
         let (console, shot) = live(screens.size);
+        let _ = std::fs::remove_file(&stop);
         let mut console = console.tapping(screens.tap_ms);
-        let mut visits = Vec::new();
         let end = (|| {
             screens.follow(&mut console, &screens.enter)?;
             screens.open(&mut console, page)?;
             console.wait(Duration::from_millis(700));
-            Walk::new(&mut console, &screens, page)?.relabel(&lap, &mut |visit| {
+            let lap_end = Walk::new(&mut console, &screens, page)?.relabel(&lap, &mut |visit| {
                 seen(&visit);
-                visits.push(visit);
-            })?;
+                visits.borrow_mut().push(visit);
+            });
+            lap_end.map(|_| ()).or_else(|e| if e == crate::STOPPED && done() { Ok(()) } else { Err(e) })?;
             screens.follow(&mut console, &screens.leave)
         })();
         if end.is_err() {
             let _ = std::fs::copy(&shot, self.data.join("shelf").join("fermo.png"));
         }
         let _ = std::fs::remove_file(&shot);
+        let visits = visits.into_inner();
         crate::absorb(&mut inventory, &visits);
         store::save(&self.data.join("inventory.json"), &inventory)?;
         end.map(|()| crate::unlabeled(&wanted, &visits))
@@ -272,7 +298,7 @@ impl Files {
     /// Con `resume` si finisce un giro interrotto: chi è già in `reading.json` non si rilegge.
     pub fn read_live(&self, wanted: &[String], resume: bool, emit: &mut dyn FnMut(&RoleReport, &Inventory)) -> Result<Reading, String> {
         let screens = self.screens()?;
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        let profile = self.profile()?;
         let catalog: Catalog = json(&self.data.join("catalog.json"))?;
         let path = self.data.join("inventory.json");
         // Un inventario illeggibile ferma tutto qui: salvarci sopra cancellerebbe ciò che conteneva.
@@ -321,16 +347,16 @@ impl Files {
         ShelfScreens::parse(&text(&self.games.join("shelf.json"))?)
     }
 
-    /// Fino a `most` battaglie in `domain`, entro l'energia che si ricarica in un giorno. Rende perché ha smesso.
+    /// Fino a `most` battaglie in `domain`, entro l'energia che c'è e il tetto scelto in `choices.json`. Rende perché ha smesso.
     pub fn battle_live(&self, domain: &str, most: usize, emit: &mut dyn FnMut(&crate::Fight)) -> Result<String, String> {
         let screens = crate::BattleScreens::parse(&text(&self.games.join("battle.json"))?)?;
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        let limit = self.choices()?.energy_limit;
         let path = self.data.join("battles.json");
         let mut book: Vec<crate::Fight> = store::read(&path)?.unwrap_or_default();
         let (console, shot) = live(screens.size);
         let mut console = console.tapping(screens.tap_ms);
         let now = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let mut battle = crate::Battle { console: &mut console, screens: &screens, per_day: profile.stamina.per_day, now: &now };
+        let mut battle = crate::Battle { console: &mut console, screens: &screens, limit, now: &now };
         let end = battle.run(domain, most, &mut book, &mut |book| {
             book.last().into_iter().for_each(&mut *emit);
             store::write(&path, &book)
@@ -416,7 +442,7 @@ impl Files {
     /// Legge le foto con `workers` OCR in parallelo e scrive `shelf.json`: ogni pezzo coi suoi dubbi, nell'ordine del gioco.
     pub fn sheets(&self, workers: usize, again: bool) -> Result<Vec<Sheet>, String> {
         let screens = self.shelf()?;
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        let profile = self.profile()?;
         let catalog: Catalog = json(&self.data.join("catalog.json"))?;
         let mut jobs = Vec::new();
         for page in &screens.pages {
@@ -434,19 +460,32 @@ impl Files {
         let read_at = std::fs::metadata(&out).and_then(|m| m.modified()).ok().filter(|_| !again);
         let known: Vec<Sheet> = if read_at.is_some() { json(&out)? } else { Vec::new() };
         let known: BTreeMap<(String, usize), Sheet> = known.into_iter().map(|s| ((s.page.clone(), s.n), s)).collect();
+        let partial = Partial::open(&self.data.join("shelf.parziale.jsonl"), again)?;
         let all = parallel(&jobs, workers, |ocr, (page, path, shot)| {
-            let taken = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            let before = known.get(&(page.id.clone(), shot.n)).filter(|s| s.doubts.is_empty() && taken < read_at);
-            if let Some(before) = before {
-                return Ok(Sheet { same: shot.same, ..before.clone() });
+            let taken = std::fs::metadata(path).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", path.display()))?;
+            let before = known.get(&(page.id.clone(), shot.n)).filter(|s| s.doubts.is_empty() && Some(taken) < read_at);
+            let photo = || image::open(path).map(image::DynamicImage::into_rgb8).map_err(|e| format!("{}: {e}", path.display()));
+            if let Some(before) = before.or_else(|| partial.get(&page.id, shot.n, taken)) {
+                let mut sheet = Sheet { same: shot.same, ..before.clone() };
+                // Letto quando non si sapeva dove stanno le icone: bastano i pixel, senza rifare l'OCR.
+                if let Some(Item::Gear { gear, .. }) = sheet.item.as_mut().filter(|_| page.panel.locked.is_some()) {
+                    if gear.locked.is_none() || gear.discarded.is_none() {
+                        [gear.locked, gear.discarded] = page.panel.lamps(&photo()?);
+                        sheet.doubts.extend(crate::sheet::unlit(&page.panel, [gear.locked, gear.discarded]));
+                    }
+                }
+                return Ok(sheet);
             }
-            let image = image::open(path).map_err(|e| format!("{}: {e}", path.display()))?.into_rgb8();
+            let image = photo()?;
             let (item, doubts) = panel(ocr, page.kind, &page.panel, (&profile, &catalog), format!("{}#{}", page.id, shot.n), &image)?;
-            Ok(Sheet { page: page.id.clone(), n: shot.n, item, doubts, same: shot.same })
+            let sheet = Sheet { page: page.id.clone(), n: shot.n, item, doubts, same: shot.same };
+            partial.add(taken, &sheet)?;
+            Ok(sheet)
         })?;
         let written = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
         // La data è quella d'inizio: una foto fatta durante la lettura è più nuova.
         std::fs::write(&out, written).and_then(|()| std::fs::File::options().write(true).open(&out)?.set_modified(start)).map_err(|e| e.to_string())?;
+        partial.close()?;
         Ok(all)
     }
 }
@@ -527,7 +566,7 @@ mod tests {
         let role = ludus_gear::Role { id: "a".into(), name: "A".into(), tracks: Default::default(), weapon: None, filled: None };
         let piece = Gear { id: "1".into(), name: "N".into(), set: "S".into(), slot: "cost4".into(), rarity: 5, level: 0, main: "crit_rate".into(), subs: vec![], locked: Some(false), discarded: Some(false), equipped_by: None, pile: None };
         store::save(&files.data.join("inventory.json"), &Inventory { roles: vec![role], roles_complete: true, gear: vec![piece], ..Default::default() }).unwrap();
-        let label = || files.classify().map(|all| all[0].1.clone());
+        let label = || files.classify().map(|all| all[0].label);
         assert_eq!(label(), Ok(Label::Lock));
         let to_tag = || files.to_tag().map(|all| all.into_iter().map(|a| (a.set, a.slot)).collect::<Vec<_>>());
         assert_eq!(to_tag().unwrap().len(), 1, "la lista del pezzo da bloccare");
@@ -544,7 +583,7 @@ mod tests {
         let other = |id: &str| ludus_gear::catalog::CatalogRole { id: id.into(), name: "B".into(), ..Default::default() };
         let guides = vec![guide.clone(), ludus_gear::RoleGuide { role: "b".into(), ..guide.clone() }];
         store::write(&files.data.join("catalog.json"), &Catalog { roles: vec![other("b")], guides, ..Default::default() }).unwrap();
-        assert_eq!(files.classify().unwrap()[0].2, ["B (non posseduto)"]);
+        assert_eq!(files.classify().unwrap()[0].roles, ["B (non posseduto)"]);
         assert_eq!(label(), Ok(Label::Lock));
         let mut next = book.now.clone();
         next.scope = ludus_gear::choices::Scope::Owned;

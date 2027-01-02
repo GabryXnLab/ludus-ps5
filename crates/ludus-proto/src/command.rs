@@ -1,7 +1,9 @@
 //! Comandi e risposte sul socket (`proto/schemas/command.schema.json`).
 
+use crate::assist::{AssistAction, GameSwitches};
 use serde::{Deserialize, Serialize};
 
+use crate::settings::{Held, Reader, Settings};
 use crate::event::{Event, StreamState, SuspendReason};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,12 +62,26 @@ pub enum Command {
     DemoStop,
     /// Nota del proprietario nella demo in corso.
     DemoMark { text: String },
+    /// Un interruttore dell'assistenza di un gioco: si salva e vale subito (risposta in `Reply.status`).
+    AssistSet { game: String, action: AssistAction, on: bool },
     /// Regole dei riflessi caricate nel motore (risposta in `Reply.reflexes`).
     ReflexList,
     /// Riaccende la regola `rule` caricata (non toglie una sospensione).
     ReflexEnable { rule: String },
     /// Spegne la regola `rule`: resta caricata ma non scatta.
     ReflexDisable { rule: String },
+    /// Le impostazioni che ludusd custodisce (risposta in `Reply.settings`).
+    SettingsList {
+        /// Chi le legge per usarle.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<Reader>,
+        /// Le voci che a lui impone una variabile d'ambiente.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        held: Vec<Held>,
+    },
+    /// Solo il proprietario, mai l'harness.
+    SettingsSet { setting: String, value: serde_json::Value },
+    SettingsReset { setting: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -84,6 +100,9 @@ pub struct Reply {
     /// Risposta a `reflex_list`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflexes: Option<Vec<ReflexInfo>>,
+    /// Risposta a `settings_list`, `settings_set` e `settings_reset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Box<Settings>>,
 }
 
 /// Una regola nel motore dei riflessi.
@@ -99,7 +118,7 @@ pub struct ReflexInfo {
 
 impl Reply {
     pub fn ok(id: u64) -> Self {
-        Reply { id, ok: true, status: None, action_id: None, frame: None, error: None, reflexes: None }
+        Reply { id, ok: true, status: None, action_id: None, frame: None, error: None, reflexes: None, settings: None }
     }
 
     pub fn err(id: u64, error: impl Into<String>) -> Self {
@@ -135,6 +154,9 @@ pub struct Status {
     /// Assente = lettura del DualSense spenta (`LUDUS_OWNER=off`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<OwnerPresence>,
+    /// Interruttori dell'assistenza dei giochi che hanno regole; un gioco assente non ne ha.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assist: Vec<GameSwitches>,
 }
 
 /// Chi gioca (ARCHITETTURA §4, Modalità).
@@ -198,7 +220,7 @@ mod tests {
 
     #[test]
     fn requests_without_id_or_lan_are_rejected() {
-        for bad in [r#"{"id": 1, "cmd": "jump"}"#, r#"{"id": 1, "cmd": "act"}"#, r#"{"id": 1, "cmd": "snap"}"#, r#"{"id": 1, "cmd": "rec"}"#, r#"{"id": 1, "cmd": "goal"}"#, r#"{"cmd": "status"}"#, r#"{"id": 1, "cmd": "assist"}"#, r#"{"id": 1, "cmd": "demo", "scope": "games/hsr"}"#, r#"{"id": 1, "cmd": "demo_mark"}"#] {
+        for bad in [r#"{"id": 1, "cmd": "jump"}"#, r#"{"id": 1, "cmd": "act"}"#, r#"{"id": 1, "cmd": "snap"}"#, r#"{"id": 1, "cmd": "rec"}"#, r#"{"id": 1, "cmd": "goal"}"#, r#"{"cmd": "status"}"#, r#"{"id": 1, "cmd": "assist"}"#, r#"{"id": 1, "cmd": "demo", "scope": "games/hsr"}"#, r#"{"id": 1, "cmd": "demo_mark"}"#, r#"{"id": 1, "cmd": "settings_set", "setting": "agent.turns"}"#] {
             assert!(serde_json::from_str::<Request>(bad).is_err(), "{bad}");
         }
     }

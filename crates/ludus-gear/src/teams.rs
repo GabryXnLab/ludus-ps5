@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::build::{proposals, Proposal};
 use crate::catalog::Catalog;
+use crate::choices::{Choices, TeamStrength};
 use crate::farm::{growth, Duty, SquadRules};
 use crate::model::{Inventory, RoleGuide};
 use crate::profile::GameProfile;
+use crate::tuning::Tuning;
 
 /// Una squadra consigliata, da `teams.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -18,6 +20,23 @@ pub struct Team {
     pub source: String,
     /// Per posto, gli id dei personaggi: il consigliato, poi i sostituti dal migliore.
     pub seats: Vec<Vec<String>>,
+}
+
+/// La fonte di una squadra scritta o cambiata dall'utente.
+pub const BY_HAND: &str = "scelta tua";
+
+/// Riconosce una squadra consigliata anche dopo un aggiornamento che ne cambia i sostituti: i consigliati di ogni posto.
+pub fn key(seats: &[Vec<String>]) -> String {
+    seats.iter().filter_map(|s| s.first()).map(String::as_str).collect::<Vec<_>>().join("+")
+}
+
+/// Le squadre fra cui scegliere: le consigliate come l'utente le ha cambiate, poi le sue.
+pub fn chosen(told: &[Team], choices: &Choices) -> Vec<Team> {
+    let mine = |seats: &Vec<Vec<String>>| Team { source: BY_HAND.into(), seats: seats.clone() };
+    let keys: BTreeSet<String> = told.iter().map(|t| key(&t.seats)).collect();
+    let told = told.iter().map(|t| choices.teams.get(&key(&t.seats)).map_or_else(|| t.clone(), mine));
+    let own = choices.teams.iter().filter(|(k, _)| !keys.contains(*k)).map(|(_, seats)| mine(seats));
+    told.chain(own).filter(|t| !t.seats.is_empty()).collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -36,16 +55,14 @@ pub struct Member {
 pub struct Squad {
     pub source: String,
     pub members: Vec<Member>,
-    /// Media dei membri, 0-100.
+    /// 0-100, dai membri come dice [`TeamStrength`].
     pub strength: f64,
+    /// Il posto dell'attaccante principale: il primo, nell'ordine dei posti, fra chi attacca.
+    pub main: Option<usize>,
     /// Gli elementi di chi attacca: contro chi ne è debole la squadra va bene.
     pub hits: Vec<String>,
 }
 
-/// Quanto perde un sostituto per ogni posto dopo il consigliato: una stima, nessuna fonte lo misura.
-const SUBSTITUTE: f64 = 0.1;
-/// Chi non ha ancora niente resta scelto fra i posseduti, dopo tutti gli altri.
-const BARE: f64 = 1.0;
 /// Candidati guardati per posto: con questi c'è sempre qualcuno libero anche se gli altri posti prendono i primi.
 const TRIED: usize = 5;
 
@@ -54,13 +71,16 @@ struct Pool<'a> {
     catalog: &'a Catalog,
     /// Posseduti → (modalità, forza), quella in uso per prima.
     modes: BTreeMap<&'a str, Vec<(&'a str, f64)>>,
+    weighing: TeamStrength,
+    tuning: &'a Tuning,
 }
 
 /// La forza e la persona che occupa il posto: le forme di un personaggio non stanno insieme.
 type Candidate<'a> = (f64, &'a str, &'a str);
 
 impl<'a> Pool<'a> {
-    fn new(profile: &GameProfile, rules: &'a SquadRules, catalog: &'a Catalog, inventory: &'a Inventory, all: &'a [Proposal], by_hand: &BTreeSet<String>) -> Self {
+    fn new(profile: &'a GameProfile, rules: &'a SquadRules, catalog: &'a Catalog, inventory: &'a Inventory, all: &'a [Proposal], choices: &Choices) -> Self {
+        let by_hand = choices.by_hand();
         let modes = inventory.roles.iter().map(|role| {
             let growth = growth(profile, catalog, role);
             // L'ordine è quello delle guide: la prima è la modalità in uso.
@@ -75,7 +95,7 @@ impl<'a> Pool<'a> {
             }
             (role.id.as_str(), modes)
         });
-        Self { rules, catalog, modes: modes.collect() }
+        Self { rules, catalog, modes: modes.collect(), weighing: choices.team_strength, tuning: &profile.tuning }
     }
 
     fn does(&self, role: &str, mode: &str) -> Vec<&'a str> {
@@ -87,12 +107,18 @@ impl<'a> Pool<'a> {
         kind.into_iter().flatten().filter(fits).map(|d| d.does.as_str()).collect()
     }
 
+    /// Chi attacca è chi può stare nei posti che devono colpire la debolezza.
+    fn strikes(&self, does: &[impl AsRef<str>]) -> bool {
+        let duty = |d: &str| self.rules.seats.iter().any(|s| s.hits.is_some() && s.duties.iter().any(|s| s == d));
+        does.iter().any(|d| duty(d.as_ref()))
+    }
+
     /// I posseduti che possono stare nel posto, il migliore per primo.
     fn candidates(&self, seat: &'a [String]) -> Vec<Candidate<'a>> {
         let person = |id: &'a str| self.catalog.farm.traits.get(id).map_or(id, |t| t.person.as_str());
         let value = |(n, id): (usize, &'a String)| {
             let best = self.modes.get(id.as_str())?.iter().map(|m| m.1).fold(0.0, f64::max);
-            Some(((best + BARE) / (1.0 + SUBSTITUTE * n as f64), id.as_str(), person(id)))
+            Some(((best + self.tuning.bare) / (1.0 + self.tuning.substitute * n as f64), id.as_str(), person(id)))
         };
         let mut found: Vec<Candidate> = seat.iter().enumerate().filter_map(value).collect();
         found.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -138,7 +164,13 @@ impl<'a> Pool<'a> {
     fn line_up(&self, team: &'a Team) -> Option<Squad> {
         let options: Vec<Vec<Candidate>> = team.seats.iter().map(|s| self.candidates(s)).collect();
         let alone = |picked: &Vec<&Candidate>| picked.iter().map(|c| c.2).collect::<BTreeSet<_>>().len() == picked.len();
-        let total = |picked: &Vec<&Candidate>| picked.iter().map(|c| c.0).sum::<f64>();
+        // La modalità si sceglie dopo: qui attacca chi può farlo in una delle sue.
+        let attacks = |role: &str| self.modes[role].iter().any(|(mode, _)| self.strikes(&self.does(role, mode)));
+        let attackers: BTreeSet<&str> = options.iter().flatten().map(|c| c.1).filter(|r| attacks(r)).collect();
+        let total = |picked: &Vec<&Candidate>| {
+            let values: Vec<f64> = picked.iter().map(|c| c.0).collect();
+            self.weighing.of(&values, picked.iter().position(|c| attackers.contains(c.1)))
+        };
         let picked = combinations(&options).into_iter().filter(alone).reduce(|a, b| if total(&b) > total(&a) { b } else { a })?;
         let roles: Vec<&str> = picked.iter().map(|c| c.1).collect();
         if roles.is_empty() {
@@ -157,11 +189,18 @@ impl<'a> Pool<'a> {
                 does: does.into_iter().map(Into::into).collect(),
             })
             .collect();
-        // Chi attacca è chi può stare nei posti che devono colpire la debolezza.
-        let strikes = |d: &String| self.rules.seats.iter().any(|s| s.hits.is_some() && s.duties.contains(d));
-        let hits: BTreeSet<&String> = members.iter().filter(|m| m.does.iter().any(strikes)).filter_map(|m| Some(&self.catalog.farm.traits.get(&m.role)?.element)).collect();
+        let hits: BTreeSet<&String> = members.iter().filter(|m| self.strikes(&m.does)).filter_map(|m| Some(&self.catalog.farm.traits.get(&m.role)?.element)).collect();
         let hits = hits.into_iter().cloned().collect();
-        Some(Squad { source: team.source.clone(), strength: members.iter().map(|m| m.strength).sum::<f64>() / members.len() as f64, members, hits })
+        let main = members.iter().position(|m| self.strikes(&m.does));
+        Some(Squad { source: team.source.clone(), strength: 0.0, main, members, hits }.weighed(self.weighing))
+    }
+}
+
+impl Squad {
+    fn weighed(mut self, by: TeamStrength) -> Self {
+        let members: Vec<f64> = self.members.iter().map(|m| m.strength).collect();
+        self.strength = by.of(&members, self.main);
+        self
     }
 }
 
@@ -171,10 +210,10 @@ fn combinations<T>(options: &[Vec<T>]) -> Vec<Vec<&T>> {
 
 /// La squadra più forte, poi solo quelle che colpiscono una debolezza ancora scoperta, dalla più forte.
 /// Vuoto se il profilo non dice chi sa fare cosa.
-pub fn squads(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory, teams: &[Team], all: &[Proposal], by_hand: &BTreeSet<String>) -> Vec<Squad> {
+pub fn squads(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory, teams: &[Team], all: &[Proposal], choices: &Choices) -> Vec<Squad> {
     let Some(rules) = &profile.squad else { return Vec::new() };
-    let pool = Pool::new(profile, rules, catalog, inventory, all, by_hand);
-    let mut found: Vec<Squad> = teams.iter().filter_map(|t| pool.line_up(t)).filter(|s| !s.hits.is_empty()).collect();
+    let pool = Pool::new(profile, rules, catalog, inventory, all, choices);
+    let mut found: Vec<Squad> = chosen(teams, choices).iter().filter_map(|t| pool.line_up(t)).filter(|s| !s.hits.is_empty()).collect();
     found.sort_by(|a, b| b.strength.total_cmp(&a.strength));
     let mut covered = BTreeSet::new();
     found.retain(|s| s.hits.iter().filter(|e| covered.insert((*e).clone())).count() > 0);
@@ -183,9 +222,9 @@ pub fn squads(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory, t
 
 /// Le proposte e le squadre insieme. Dove una squadra chiede un'altra modalità, quella passa in uso (la sua guida va per
 /// prima nel catalogo) e le proposte si rifanno: chi è in uso sceglie i pezzi prima.
-pub fn settle(profile: &GameProfile, catalog: &mut Catalog, inventory: &Inventory, teams: &[Team], by_hand: &BTreeSet<String>) -> (Vec<Proposal>, Vec<Squad>) {
+pub fn settle(profile: &GameProfile, catalog: &mut Catalog, inventory: &Inventory, teams: &[Team], choices: &Choices) -> (Vec<Proposal>, Vec<Squad>) {
     let all = proposals(profile, catalog, inventory);
-    let found = squads(profile, catalog, inventory, teams, &all, by_hand);
+    let found = squads(profile, catalog, inventory, teams, &all, choices);
     // Chi sta in più squadre segue la più forte.
     let mut wanted: BTreeMap<&str, &str> = BTreeMap::new();
     for member in found.iter().flat_map(|s| &s.members) {
@@ -208,13 +247,13 @@ pub fn settle(profile: &GameProfile, catalog: &mut Catalog, inventory: &Inventor
     // Una volta sola: la forza cambia di poco, e rifare la scelta potrebbe non fermarsi mai.
     let again = proposals(profile, catalog, inventory);
     let strength: BTreeMap<(&str, &str), f64> = again.iter().map(|p| ((p.role.as_str(), p.mode.as_str()), p.then)).collect();
-    let mut found = found;
-    for squad in &mut found {
+    let weigh = |mut squad: Squad| {
         for m in &mut squad.members {
             let Some(role) = inventory.roles.iter().find(|r| r.id == m.role) else { continue };
             m.strength = strength.get(&(m.role.as_str(), m.mode.as_str())).copied().unwrap_or(0.0) * growth(profile, catalog, role);
         }
-        squad.strength = squad.members.iter().map(|m| m.strength).sum::<f64>() / squad.members.len() as f64;
-    }
+        squad.weighed(choices.team_strength)
+    };
+    let found = found.into_iter().map(weigh).collect();
     (again, found)
 }

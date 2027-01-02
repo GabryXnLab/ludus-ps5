@@ -2,8 +2,9 @@
 //! Il socket sta in `socket.rs`, lo smistamento dei comandi in `dispatch.rs`; ogni altro modulo dichiara in testa
 //! la sua responsabilità.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::thread;
 use std::time::Instant;
@@ -17,6 +18,7 @@ use ludus_sense::cascade::Cascade;
 use ludus_sense::source::FrameSource;
 
 use crate::{demo, reflex};
+use crate::clips::Clips;
 use crate::config::LifeConfig;
 use crate::effect::EffectTracker;
 use crate::owner::{Gate, Policy};
@@ -28,25 +30,30 @@ use tracks::mixer_loop;
 
 mod act;
 mod assist;
+mod clip_feed;
 mod control;
 mod demo_session;
 mod dispatch;
 mod events;
 mod guardrail;
+mod held;
 mod home_nav;
+mod learned;
 mod life;
 mod owner_input;
 mod recording;
 mod reflex_feed;
 mod screens;
+mod settings;
 mod socket;
 mod sources;
 mod status;
+mod switches;
 mod tracks;
 #[cfg(test)]
 mod test_support;
 
-pub use recording::RecLimits;
+pub use recording::{RecLimits, RecVideo};
 pub use socket::{bind, run};
 
 pub struct State {
@@ -64,6 +71,8 @@ pub struct Daemon {
     subscribers: Mutex<Vec<Subscriber>>,
     mixer: Mutex<Mixer>,
     next_action: AtomicU64,
+    /// Gruppo di regole → ultima azione mandata al mixer (`Rule::group`).
+    reflex_groups: Mutex<HashMap<String, String>>,
     life_cfg: Option<LifeConfig>,
     life: Mutex<Option<Life>>,
     clock: Arc<SystemClock>,
@@ -74,6 +83,9 @@ pub struct Daemon {
     /// Un avvio di registrazione alla volta, senza tenere `rec` durante la rotazione (vedi `rec_start`).
     rec_starting: Mutex<()>,
     rec_limits: Mutex<RecLimits>,
+    rec_video: Mutex<RecVideo>,
+    /// Le impostazioni; `None` finché non le si attacca.
+    settings: Mutex<Option<crate::settings::Desk>>,
     /// Radice delle demo; `None` = `LUDUS_DEMO_DIR` o la predefinita (vedi `demo_dir`).
     demo_base: Mutex<Option<PathBuf>>,
     screens: Mutex<Option<Cascade>>,
@@ -93,10 +105,16 @@ pub struct Daemon {
     demo: Mutex<Option<demo::DemoRec>>,
     /// `CLOCK_MONOTONIC` in ms all'avvio: converte i tempi degli eventi evdev nell'orologio del demone.
     mono_origin_ms: u64,
-    /// Riflessi dell'assistenza (DB.6): lock proprio, preso senza tenere gli altri.
+    /// Riflessi dell'assistenza (DB.6). Ordine dei lock: `mixer`, `reflex`, `guard`; `guard` si prende anche sotto `state`.
     reflex: Mutex<Option<reflex::Armed>>,
     /// Schermata ed eventi già passati ai riflessi; si prende prima di `reflex` e `state`.
     reflex_feed: Mutex<Option<reflex_feed::Feed>>,
+    /// Anello di immagini e ritagli attorno ai fatti; vuoto = raccolta spenta (`clip_feed`).
+    clips: OnceLock<Arc<Clips>>,
+    /// Interruttori dell'assistenza; `None` finché non li si attacca. Si prende prima di ogni altro lock.
+    switches: Mutex<Option<switches::Switches>>,
+    /// Fine dell'ultimo blocco audio, per dire «senza audio» invece di «acceso».
+    last_audio: AtomicU64,
     /// Per i callback che non ricevono l'`Arc` (audio).
     me: Weak<Daemon>,
 }
@@ -125,7 +143,10 @@ impl Daemon {
         Arc::new_cyclic(|me| Daemon {
             me: me.clone(),
             reflex: Mutex::new(None),
+            clips: OnceLock::new(),
             reflex_feed: Mutex::new(None),
+            switches: Mutex::new(None),
+            last_audio: AtomicU64::new(0),
             started: Instant::now(),
             screens: Mutex::new(None),
             ocr_on: AtomicBool::new(false),
@@ -135,6 +156,7 @@ impl Daemon {
             subscribers: Mutex::new(Vec::new()),
             mixer: Mutex::new(Mixer::new()),
             next_action: AtomicU64::new(1),
+            reflex_groups: Mutex::default(),
             life_cfg,
             life: Mutex::new(None),
             clock: Arc::new(SystemClock::new()),
@@ -144,6 +166,8 @@ impl Daemon {
             rec: Arc::new(Mutex::new(None)),
             rec_starting: Mutex::new(()),
             rec_limits: Mutex::new(RecLimits::default()),
+            rec_video: Mutex::default(),
+            settings: Mutex::new(None),
             demo_base: Mutex::new(None),
             paused: AtomicBool::new(false),
             stops: AtomicU64::new(0),

@@ -2,8 +2,10 @@
 //! `proto/schemas/rule.schema.json`) e si caricano in `Engine`, puro e deterministico: lo innesta `ludusd` (DB.6) e lo
 //! usa `ludus reflex test` su una sessione registrata.
 
+mod cross;
 pub mod engine;
 pub mod rule;
+pub mod taught;
 
 pub use engine::{Engine, Fire, Outcome, SoundResolver};
 pub use rule::{Condition, Do, Leaf, Owner, Rule};
@@ -42,12 +44,12 @@ mod tests {
     #[test]
     fn examples_follow_the_schema() {
         let valid = examples("valid");
-        assert_eq!(valid.len(), 7);
+        assert_eq!(valid.len(), 10);
         for v in &valid {
             Rule::from_value(v).unwrap_or_else(|e| panic!("{v}: {e}"));
         }
         let invalid = examples("invalid");
-        assert_eq!(invalid.len(), 13);
+        assert_eq!(invalid.len(), 20);
         for v in &invalid {
             assert!(Rule::from_value(&v["doc"]).is_err(), "accettato: {}", v["why"]);
         }
@@ -75,6 +77,10 @@ mod tests {
             base(r#"{"event":"goal.failed","stable_ms":10}"#, ""),
             base(r#"{"not":{"screen":"a"},"hold_frames":2}"#, ""),
             base(r#"{"color":[1,2],"roi":[0,0,1,1]}"#, ""),
+            base(r#"{"color":[1,2,3],"roi":[0,0,1,1],"min_share":0}"#, ""),
+            base(r#"{"color":[1,2,3],"roi":[0,0,1,1],"min_share":1.01}"#, ""),
+            base(r#"{"color":[1,2,3],"roi":[0,0,1,1],"min_share":"0.2"}"#, ""),
+            base(r#"{"screen":"a","min_share":0.2}"#, ""),
             base(r#"{"hash":"F0E1D2C3B4A59687","roi":[0,0,1,1]}"#, ""),
             base(r#"{"screen":"Game"}"#, ""),
             base(r#"{"all":[]}"#, ""),
@@ -249,7 +255,7 @@ mod tests {
         let sample = chirp();
         let mut sounds = |name: &str| {
             assert_eq!(name, "cue");
-            Ok((sample.clone(), SoundParams { prefix_ms: 100, threshold: 0.99, bands: [200.0, 8000.0] }))
+            Ok((sample.clone(), SoundParams { prefix_ms: 100, threshold: 0.99, bands: [200.0, 8000.0], method: ludus_sense::sound::Method::Mel }))
         };
         let rule = r#"{"id":"dodge","owner":"owner","assist":true,"scope":"game.zzz","when":{"audio":"cue","threshold":0.6},"do":"R1","cooldown_ms":400,"max_fires":10}"#;
         let mut e = Engine::new();
@@ -291,6 +297,42 @@ mod tests {
     fn huge_ttl_does_not_overflow() {
         let mut e = engine(&[r#"{"id":"t","owner":"agent","scope":"shared","when":{"event":"x"},"do":"O","ttl_s":18446744073709551615,"max_fires":5}"#]);
         assert_eq!(fired(&e.on_event(1000, "x")).len(), 1);
+    }
+
+    /// Frame 1920×1080 nero con un quadrato `side`×`side` rosso in (`x`, `y`).
+    fn flash(x: usize, y: usize, side: usize) -> Vec<u8> {
+        let mut f = vec![0u8; 1920 * 1080 * 4];
+        for row in y..y + side {
+            f[(row * 1920 + x) * 4..(row * 1920 + x + side) * 4].copy_from_slice(&[30, 30, 200, 255].repeat(side));
+        }
+        f
+    }
+
+    fn red_rule(extra: &str) -> Engine {
+        engine(&[&format!(
+            r#"{{"id":"c","owner":"system","scope":"ps5","when":{{"color":[200,30,30],"roi":[0,0,1280,720]{extra}}},"do":"O"}}"#
+        )])
+    }
+
+    #[test]
+    fn min_share_finds_a_small_flash_anywhere() {
+        // 24×24 su 1920×1080 = 0,028% dello schermo, fuori dalla griglia rada di passo 23.
+        for (x, y) in [(1, 1), (967, 541), (1890, 1050)] {
+            let frame = flash(x, y, 24);
+            assert!(fired(&red_rule("").on_frame(0, 1920, 1080, &frame)).is_empty(), "senza min_share serve metà roi");
+            assert_eq!(fired(&red_rule(r#","min_share":0.0002"#).on_frame(0, 1920, 1080, &frame)).len(), 1, "({x}, {y})");
+            assert!(fired(&red_rule(r#","min_share":0.001"#).on_frame(0, 1920, 1080, &frame)).is_empty(), "quota sotto soglia");
+        }
+    }
+
+    #[test]
+    fn min_share_is_inclusive_and_defaults_to_half() {
+        // 2 pixel su 4.
+        let half = [[30, 30, 200, 255], [30, 30, 200, 255], [0; 4], [0; 4]].concat();
+        for (extra, n) in [("", 1), (r#","min_share":0.5"#, 1), (r#","min_share":0.51"#, 0), (r#","min_share":1"#, 0)] {
+            let mut e = engine(&[&format!(r#"{{"id":"c","owner":"system","scope":"ps5","when":{{"color":[200,30,30],"roi":[0,0,1280,720]{extra}}},"do":"O"}}"#)]);
+            assert_eq!(fired(&e.on_frame(0, 4, 1, &half)).len(), n, "{extra}");
+        }
     }
 
     #[test]

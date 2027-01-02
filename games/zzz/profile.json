@@ -232,34 +232,43 @@
     {
      "to": 3,
      "cost": {
-      "disc_exp": 2400
+      "disc_exp": 2400,
+      "credits": 3600
      }
     },
     {
      "to": 6,
      "cost": {
-      "disc_exp": 5280
+      "disc_exp": 5280,
+      "credits": 7920
      }
     },
     {
      "to": 9,
      "cost": {
-      "disc_exp": 8160
+      "disc_exp": 8160,
+      "credits": 12240
      }
     },
     {
      "to": 12,
      "cost": {
-      "disc_exp": 12720
+      "disc_exp": 12720,
+      "credits": 19080
      }
     },
     {
      "to": 15,
      "cost": {
-      "disc_exp": 19440
+      "disc_exp": 19440,
+      "credits": 29160
      }
     }
-   ]
+   ],
+   "odds": {
+    "source": "misurate sui primi 604 tuoi dischi (1/1/2027)",
+    "full_start": 0.2
+   }
   },
   {
    "id": 3,
@@ -270,25 +279,29 @@
     {
      "to": 3,
      "cost": {
-      "disc_exp": 2010
+      "disc_exp": 2010,
+      "credits": 3015
      }
     },
     {
      "to": 6,
      "cost": {
-      "disc_exp": 4430
+      "disc_exp": 4430,
+      "credits": 6645
      }
     },
     {
      "to": 9,
      "cost": {
-      "disc_exp": 6860
+      "disc_exp": 6860,
+      "credits": 10290
      }
     },
     {
      "to": 12,
      "cost": {
-      "disc_exp": 10700
+      "disc_exp": 10700,
+      "credits": 16050
      }
     }
    ],
@@ -364,19 +377,22 @@
     {
      "to": 3,
      "cost": {
-      "disc_exp": 1200
+      "disc_exp": 1200,
+      "credits": 1800
      }
     },
     {
      "to": 6,
      "cost": {
-      "disc_exp": 2640
+      "disc_exp": 2640,
+      "credits": 3960
      }
     },
     {
      "to": 9,
      "cost": {
-      "disc_exp": 4160
+      "disc_exp": 4160,
+      "credits": 6240
      }
     }
    ],
@@ -673,6 +689,7 @@
   "5": "Disco 5",
   "6": "Disco 6",
   "disc_exp": "Esperienza dischi",
+  "credits": "Dennies",
   "damage": "attacco",
   "stun": "stordimento",
   "support": "supporto",
@@ -686,11 +703,10 @@
   "lumiflux": "lumiflux"
  },
  "estimates": [
-  "subs.weight (uguali per tutte)",
   "rarities 2-3 (tiri, da una fonte sola, e secondarie iniziali)",
   "stamina.per_day",
   "arrotondamento a schermo dei valori (truncated)",
-  "costi in Dennies dei potenziamenti (assenti)",
+  "costi in Dennies dei potenziamenti (1,5 per punto esperienza, mai visti in gioco)",
   "builds: valore di 2+2+2",
   "squad (posti e compiti)"
  ]

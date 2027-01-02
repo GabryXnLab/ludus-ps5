@@ -1,7 +1,7 @@
 //! Cambiare ciò che Ludus vuole da un personaggio. Ogni modifica è una bozza: si calcola cosa cambierebbe fuori dal filo della
 //! finestra ([`Job`]), e solo dopo si può salvare. Annulla e ripeti passano dallo stesso calcolo.
 
-use ludus_gear::choices::{BASE, Field, Scope, Value};
+use ludus_gear::choices::{BASE, Field, Scope, TeamStrength, Value};
 use ludus_gear::effect::{Effect, Side, effect};
 use ludus_gear::{Book, Choices, RoleGuide};
 
@@ -43,6 +43,10 @@ pub enum Kind {
 impl Draft {
     pub fn choices(&self) -> &Choices {
         &self.next.now
+    }
+
+    pub(crate) fn book(&self) -> &Book {
+        &self.next
     }
 
     pub fn kind(&self) -> Kind {
@@ -121,7 +125,7 @@ impl Panel {
     }
 
     /// Cambia la bozza. Un cambio rifiutato lascia tutto com'era e dice perché.
-    fn change<T>(&mut self, act: impl FnOnce(&mut Choices, &Game) -> Result<T, String>) -> Option<T> {
+    pub(crate) fn change<T>(&mut self, act: impl FnOnce(&mut Choices, &Game) -> Result<T, String>) -> Option<T> {
         let game = self.game.as_ref()?;
         // Un annulla in corso si perderebbe sotto la modifica nuova.
         if self.edit.draft.as_ref().is_some_and(|d| d.kind == Kind::Turn) {
@@ -144,6 +148,7 @@ impl Panel {
     fn start(&mut self, draft: Option<(Book, Kind)>) {
         self.edit.turn += 1;
         self.edit.draft = draft.map(|(next, kind)| Draft { next, kind, asked: false, outcome: None });
+        self.aims_changed();
     }
 
     /// Il personaggio aperto e la modalità che si guarda.
@@ -184,6 +189,14 @@ impl Panel {
     pub fn set_scope(&mut self, scope: Scope) {
         self.change(|c, _| {
             c.scope = scope;
+            Ok(())
+        });
+    }
+
+    /// Come la forza dei membri fa quella della squadra.
+    pub fn set_team_strength(&mut self, by: TeamStrength) {
+        self.change(|c, _| {
+            c.team_strength = by;
             Ok(())
         });
     }
@@ -311,8 +324,9 @@ impl Panel {
             self.edit.draft = Some(draft).filter(|d| d.kind == Kind::Change);
             return;
         }
-        let limits = game.limits.clone();
+        let (limits, settings, kept) = (game.limits.clone(), game.data.settings.clone(), game.data.kept.clone());
         self.game = draft.outcome.map(|o| Game { limits, ..o.game });
+        self.game.iter_mut().for_each(|g| (g.data.settings, g.data.kept) = (settings.clone(), kept.clone()));
         self.edit.turn += 1;
         self.moved_on();
         self.reopen();

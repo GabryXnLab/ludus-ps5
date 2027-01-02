@@ -1,7 +1,7 @@
 //! Le regole delle etichette che stanno nei dati del gioco: rarità sempre a scarto, principali che servono a una soglia, e i piani
 //! automatici che ne discendono.
 
-use ludus_gear::labels::{auto_plans, review, Doubt, Label, Roster, Wanted};
+use ludus_gear::labels::{auto_plans, review, Doubt, Hint, Label, Roster, Use, Wanted};
 use ludus_gear::{GameProfile, Gear, RoleGuide};
 
 use super::build::{gear, strings};
@@ -84,4 +84,38 @@ fn the_game_plan_follows_the_same_rules_and_says_what_it_cannot_tell() {
     let both = plans(&[attacker("a", Some(110.0)), nameless], &["a", "b"]);
     assert!(both.len() == 2 && both.iter().all(|p| p.unknown.contains("cost4")));
     assert_eq!(plans(&[attacker("a", None)], &["a", "manca"]), [], "manca la guida di un posseduto");
+}
+
+#[test]
+fn a_piece_born_with_subs_is_judged_and_a_grown_one_is_only_locked() {
+    let mut p = super::boost();
+    p.labels.discard_is_label = true;
+    let (slot, main, other) = (p.slots[0].id.clone(), p.slots[0].mains[0].clone(), "altra".to_owned());
+    let guide = super::guide("a", "S", &[(&slot, &[main.as_str()])], &[("atk_pct", 1.0)]);
+    let bag = owning(&["a"], vec![]);
+    let w = Wanted::new(&p, &[guide], &bag, &[]);
+    let born = |main: &String, level| Gear { slot: slot.clone(), main: main.clone(), level, ..super::echo("x", 0, &[("atk_pct", 4.0), ("crit_dmg", 5.0), ("def", 20.0)]) };
+    assert_eq!((w.fresh(&p, &born(&main, 0)), w.fresh(&p, &born(&other, 0))), (Label::Lock, Label::Discard));
+    assert_eq!((w.fresh(&p, &born(&main, 3)), w.fresh(&p, &born(&other, 3))), (Label::Leave, Label::Leave));
+    p.labels.lock_grown = true;
+    assert_eq!((w.fresh(&p, &born(&main, 3)), w.fresh(&p, &born(&other, 3))), (Label::Lock, Label::Leave));
+}
+
+#[test]
+fn a_main_the_guide_prizes_as_a_sub_or_another_source_suggests_is_not_discarded() {
+    let mut p = game();
+    let bag = owning(&["a"], vec![]);
+    let mut a = attacker("a", Some(110.0));
+    a.weights.insert("atk_pct".into(), 0.7);
+    let judge = |p: &GameProfile, hints: &[Hint], main: &str| {
+        let mut w = Wanted::new(p, &[a.clone()], &bag, &[]);
+        w.hold(&[a.clone()], &bag, &[], hints);
+        w.judge(&fresh("cost3", main))
+    };
+    let held = Use::Unsure(Doubt::Main(strings(&["a"])));
+    assert_eq!(judge(&p, &[], "atk_pct"), Use::Useless);
+    let hint = |role: &str| Hint { role: role.into(), source: "altra".into(), mains: [("cost3".to_owned(), strings(&["def_pct"]))].into() };
+    assert_eq!((judge(&p, &[hint("a")], "def_pct"), judge(&p, &[hint("non conta")], "def_pct")), (held.clone(), Use::Useless));
+    p.labels.prized = Some(0.7);
+    assert_eq!((judge(&p, &[], "atk_pct"), judge(&p, &[], "def_pct"), judge(&p, &[], "fusion")), (held, Use::Useless, Use::Wanted));
 }

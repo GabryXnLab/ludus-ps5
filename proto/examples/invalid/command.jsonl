@@ -25,3 +25,11 @@
 {"why": "modalità fuori enum", "doc": {"id": 1, "ok": true, "status": {"version": "0.1.0", "uptime_s": 1, "console": "ready", "stream": "up", "mode": "auto"}}}
 {"why": "reflex_enable senza rule", "doc": {"id": 1, "cmd": "reflex_enable"}}
 {"why": "rule su un comando che non la prende", "doc": {"id": 1, "cmd": "reflex_list", "rule": "zzz_dodge"}}
+{"why": "assist_set senza gioco", "doc": {"id": 1, "cmd": "assist_set", "action": "dodge", "on": true}}
+{"why": "assist_set con azione sconosciuta", "doc": {"id": 1, "cmd": "assist_set", "game": "game.zzz", "action": "jump", "on": true}}
+{"why": "action fuori da assist_set", "doc": {"id": 1, "cmd": "assist", "on": true, "action": "dodge"}}
+{"why": "settings_set senza valore", "doc": {"id": 1, "cmd": "settings_set", "setting": "agent.turns"}}
+{"why": "value fuori da settings_set", "doc": {"id": 1, "cmd": "settings_reset", "setting": "agent.turns", "value": 3}}
+{"why": "held senza chi legge", "doc": {"id": 1, "cmd": "settings_list", "held": [{"setting": "agent.walks", "var": "LUDUS_WALK", "value": true}]}}
+{"why": "held con una variabile che non è di Ludus", "doc": {"id": 1, "cmd": "settings_list", "by": "agent", "held": [{"setting": "agent.walks", "var": "HOME", "value": "x"}]}}
+{"why": "settings_set di un elenco", "doc": {"id": 1, "cmd": "settings_set", "setting": "agent.turns", "value": [1]}}

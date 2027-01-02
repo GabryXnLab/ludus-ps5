@@ -85,7 +85,7 @@ pub struct Status {
 
 impl From<p::Status> for Status {
     fn from(s: p::Status) -> Self {
-        let p::Status { version, uptime_s, console, stream, screen, frames, rec, paused, goal, stream_error, mode, owner } = s;
+        let p::Status { version, uptime_s, console, stream, screen, frames, rec, paused, goal, stream_error, mode, owner, assist: _ } = s;
         Status {
             version,
             uptime_s,

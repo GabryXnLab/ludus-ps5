@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::model::{Gear, Inventory, RoleGuide};
+use crate::pins::Pins;
 use crate::profile::GameProfile;
 use crate::{score, upgrade};
 
@@ -40,11 +41,14 @@ pub struct Roster<'a> {
     /// Falso se manca un personaggio o la guida di uno: non si può escludere che un pezzo gli serva.
     complete: bool,
     others: &'a [String],
+    /// Anche di chi non conta: l'utente l'ha scelto.
+    pins: Pins,
 }
 
 impl<'a> Roster<'a> {
     /// `others`: i personaggi non posseduti che contano ([`crate::Choices::others`]).
     pub fn new(profile: &GameProfile, guides: &'a [RoleGuide], inventory: &'a Inventory, others: &'a [String]) -> Self {
+        let pins = Pins::new(guides, &inventory.gear);
         let guides: Vec<&RoleGuide> = guides.iter().filter(|g| counts(inventory, others, &g.role)).collect();
         let (mut weakest, mut open) = (BTreeMap::new(), BTreeSet::new());
         for guide in &guides {
@@ -60,7 +64,11 @@ impl<'a> Roster<'a> {
         }
         let known = |id: &String| guides.iter().any(|g| g.role == *id && !g.sets.is_empty());
         let complete = inventory.roles_complete && inventory.roles.iter().map(|r| &r.id).chain(others).all(known);
-        Self { guides, weakest, open, complete, others }
+        Self { guides, weakest, open, complete, others, pins }
+    }
+
+    pub(crate) fn pinned(&self, gear: &Gear) -> bool {
+        self.pins.has(gear)
     }
 
     /// Le guide che `other` non ha uguali; `None` se i due elenchi non sono completi allo stesso modo.
@@ -124,9 +132,23 @@ fn nameless(others: &[String], role: &String, own_set: bool) -> bool {
     own_set || !others.contains(role)
 }
 
+/// L'etichetta di un pezzo imposto da qualcuno: l'ha scelto l'utente, e nessuna regola la cambia. `None` = non è imposto.
+fn imposed(profile: &GameProfile, pins: &Pins, gear: &Gear) -> Option<Label> {
+    pins.has(gear).then(|| match gear.locked {
+        _ if gear.equipped_by.is_some() => Label::Keep,
+        None => Label::Leave,
+        Some(true) => Label::Keep,
+        Some(false) if profile.labels.lock => Label::Lock,
+        Some(false) => Label::Leave,
+    })
+}
+
 /// Un pezzo già al massimo ha probabilità 0 o 1: la stessa regola vale per i drop nuovi e per gli avanzi.
 pub fn review(profile: &GameProfile, roster: &Roster, gear: &Gear, min_chance: f64) -> Verdict {
     let verdict = |label, useful_for| Verdict { gear: gear.id.clone(), label, useful_for };
+    if let Some(label) = imposed(profile, &roster.pins, gear) {
+        return verdict(label, roster.pins.roles(gear).map(|r| (r.clone(), 1.0)).collect());
+    }
     if profile.is_junk(gear) && gear.equipped_by.is_none() {
         return verdict(if gear.locked.is_none() { Label::Leave } else { Label::Discard }, Vec::new());
     }
@@ -141,9 +163,9 @@ pub fn review(profile: &GameProfile, roster: &Roster, gear: &Gear, min_chance: f
     useful.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut seen = BTreeSet::new();
     useful.retain(|u| seen.insert(u.0.clone()));
-    let unknown = !roster.complete || gear.locked.is_none() || roster.guides.iter().any(|g| roster.silent(profile, g, gear));
+    let unknown = !roster.complete || !roster.pins.lost(gear).is_empty() || gear.locked.is_none() || roster.guides.iter().any(|g| roster.silent(profile, g, gear));
     let label = match useful.first() {
-        Some(_) if gear.locked == Some(false) => Label::Lock,
+        Some(_) if gear.locked == Some(false) && profile.labels.lock => Label::Lock,
         Some(_) => Label::Leave,
         None if unknown || !profile.labels.discard_is_label => Label::Leave,
         None => Label::Discard,
@@ -162,8 +184,11 @@ pub struct Wanted {
     unsure: BTreeSet<(String, String, String)>,
     /// Set → i personaggi per cui le fonti non concordano ([`crate::model::Dissent`]).
     disputed: BTreeMap<String, BTreeSet<String>>,
+    /// (set, slot, principale) → chi potrebbe volerla, anche se la sua guida non la nomina ([`Self::hold`]).
+    held: BTreeMap<(String, String, String), BTreeSet<String>>,
     /// Il posto principale di ognuno, dove conta anche il nome: uno per personaggio e modalità.
     leads: Vec<LeadAsk>,
+    pins: Pins,
     complete: bool,
 }
 
@@ -181,6 +206,29 @@ pub enum Doubt {
     Floor,
     /// Non si sa quale pezzo serve nel posto principale di questi personaggi (id).
     Lead(Vec<String>),
+    /// La guida di questi personaggi (id) non nomina la principale, ma potrebbe servirgli: vedi [`Wanted::hold`].
+    Main(Vec<String>),
+    /// Un pezzo così è imposto a questi personaggi (id) e non si trova più: può essere questo, letto male.
+    Imposed(Vec<String>),
+}
+
+/// Cosa si pensa di un pezzo da set, slot, principale e nome, qualunque etichetta abbia e qualunque gioco sia.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Use {
+    Wanted,
+    /// Nessuno lo vuole, ma non si può escludere: non si scarta.
+    Unsure(Doubt),
+    Useless,
+}
+
+/// Principali che un'altra fonte consiglia a un personaggio e che nessuno ha approvato: la sua guida non cambia, ma quei pezzi non si scartano.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hint {
+    pub role: String,
+    pub source: String,
+    pub mains: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -214,6 +262,7 @@ impl Wanted {
     pub fn new(profile: &GameProfile, guides: &[RoleGuide], inventory: &Inventory, others: &[String]) -> Self {
         let (mut by, mut silent) = (BTreeMap::<_, BTreeSet<String>>::new(), BTreeSet::new());
         let mut unsure = BTreeSet::new();
+        let mut held = BTreeMap::<_, BTreeSet<String>>::new();
         let mut leads = Vec::new();
         let mut complete = inventory.roles_complete;
         complete &= inventory.roles.iter().map(|r| &r.id).chain(others).all(|id| guides.iter().any(|g| g.role == *id && !g.sets.is_empty()));
@@ -252,21 +301,42 @@ impl Wanted {
                 }
                 let missing = profile.labels.thresholds.iter().filter(|t| def.mains.contains(t) && !own().any(|g| g.floors.contains_key(*t)));
                 unsure.extend(missing.map(|t| (set.clone(), slot.clone(), t.clone())));
+                let prized = |main: &&String| profile.labels.prized.is_some_and(|least| own().any(|g| g.weight(main) >= least));
+                for main in def.mains.iter().filter(prized) {
+                    held.entry((set.clone(), slot.clone(), main.clone())).or_default().insert(role.clone());
+                }
                 for main in mains.chain(own().flat_map(|g| g.floor_mains(def))) {
                     by.entry((set.clone(), slot.clone(), main.clone())).or_default().insert(role.clone());
                 }
             }
         }
-        Self { by, silent, unsure, disputed, leads, complete }
+        Self { by, silent, unsure, disputed, held, leads, pins: Pins::new(guides, &inventory.gear), complete }
     }
 
-    /// Chi vuole un pezzo con questo set, slot e principale, e nel posto principale con questo nome.
+    /// Non scartare ciò che `hints` consiglia, nei set che le guide danno a quel personaggio. Chi non conta non ferma niente.
+    pub fn hold(&mut self, guides: &[RoleGuide], inventory: &Inventory, others: &[String], hints: &[Hint]) {
+        for hint in hints.iter().filter(|h| counts(inventory, others, &h.role)) {
+            for set in guides.iter().filter(|g| g.role == hint.role).flat_map(|g| &g.sets) {
+                for (slot, main) in hint.mains.iter().flat_map(|(slot, mains)| mains.iter().map(move |m| (slot, m))) {
+                    self.held.entry((set.clone(), slot.clone(), main.clone())).or_default().insert(hint.role.clone());
+                }
+            }
+        }
+    }
+
+    /// Chi vuole un pezzo con questo set, slot e principale, e nel posto principale con questo nome; o proprio questo, perché è imposto.
     pub fn roles<'a>(&'a self, gear: &'a Gear) -> impl Iterator<Item = &'a String> {
         let named = move |role: &&String| {
             let mut own = self.leads.iter().filter(|a| a.role == **role).peekable();
             own.peek().is_none() || own.any(|a| a.wants(gear))
         };
-        self.by.get(&(gear.set.clone(), gear.slot.clone(), gear.main.clone())).into_iter().flatten().filter(named)
+        let by = self.by.get(&(gear.set.clone(), gear.slot.clone(), gear.main.clone()));
+        by.into_iter().flatten().filter(named).chain(self.pins.roles(gear)).collect::<BTreeSet<_>>().into_iter()
+    }
+
+    /// L'ha scelto l'utente per qualcuno: si tiene, comunque valga.
+    pub fn pinned(&self, gear: &Gear) -> bool {
+        self.pins.has(gear)
     }
 
     /// Il primo motivo per non scartare un pezzo che nessuno vuole. `None` = si può.
@@ -280,8 +350,12 @@ impl Wanted {
             Some(Doubt::Slot)
         } else if self.unsure.contains(&(gear.set.clone(), gear.slot.clone(), gear.main.clone())) {
             Some(Doubt::Floor)
+        } else if !leads.is_empty() {
+            Some(Doubt::Lead(leads))
+        } else if let lost @ [_, ..] = self.pins.lost(gear).as_slice() {
+            Some(Doubt::Imposed(lost.to_vec()))
         } else {
-            (!leads.is_empty()).then_some(Doubt::Lead(leads))
+            self.held.get(&(gear.set.clone(), gear.slot.clone(), gear.main.clone())).map(|roles| Doubt::Main(roles.iter().cloned().collect()))
         }
     }
 
@@ -295,22 +369,40 @@ impl Wanted {
         self.by.iter().filter(move |((s, ..), _)| s == set).map(|((_, slot, main), roles)| (slot.as_str(), main.as_str(), roles))
     }
 
-    /// Il verdetto su un pezzo mai potenziato; per gli altri c'è [`review`], che guarda le secondarie. Un'etichetta messa a mano
+    pub fn judge(&self, gear: &Gear) -> Use {
+        if self.roles(gear).next().is_some() {
+            return Use::Wanted;
+        }
+        self.doubt(gear).map_or(Use::Useless, Use::Unsure)
+    }
+
+    /// Il verdetto su un pezzo mai potenziato; per gli altri c'è [`review`], che guarda le secondarie, e qui al più si bloccano
+    /// (`lock_grown`). Un'etichetta messa a mano
     /// si rivede come le altre (proprietario, 2026-12-30): un blocco che non serve a nessuno diventa scarto, uno scarto che serve blocco.
     pub fn fresh(&self, profile: &GameProfile, gear: &Gear) -> Label {
+        if let Some(label) = imposed(profile, &self.pins, gear) {
+            return label;
+        }
         if gear.equipped_by.is_some() {
             return Label::Keep;
         }
         if profile.is_junk(gear) {
             return if gear.locked.is_none() { Label::Leave } else { Label::Discard };
         }
-        if gear.locked.is_none() || gear.level > 0 || !gear.subs.is_empty() || profile.rarity(gear.rarity).is_none() {
+        // Dove i pezzi nascono con delle secondarie, averle non vuol dire essere stato potenziato.
+        let rarity = profile.rarity(gear.rarity);
+        let born = rarity.is_some_and(|r| gear.level == 0 && gear.subs.len() <= r.initial_subs);
+        let grown = rarity.is_some() && gear.level > 0 && profile.labels.lock_grown && self.roles(gear).next().is_some();
+        if gear.locked.is_none() || !born && !grown {
             return Label::Leave;
         }
-        if self.roles(gear).next().is_some() {
-            return if gear.locked == Some(true) { Label::Keep } else { Label::Lock };
+        match self.judge(gear) {
+            Use::Wanted if gear.locked == Some(true) => Label::Keep,
+            Use::Wanted if profile.labels.lock => Label::Lock,
+            Use::Wanted => Label::Leave,
+            Use::Useless if profile.labels.discard_is_label => Label::Discard,
+            Use::Useless | Use::Unsure(_) => Label::Leave,
         }
-        if self.doubt(gear).is_some() || !profile.labels.discard_is_label { Label::Leave } else { Label::Discard }
     }
 }
 

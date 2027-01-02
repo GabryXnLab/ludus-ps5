@@ -4,17 +4,23 @@ use std::collections::BTreeMap;
 
 use ludus_gear::catalog::{Arms, CatalogRole};
 use ludus_gear::choices::{BASE, Value};
-use ludus_gear::cost::{Cost, Source, Step};
+use ludus_gear::cost::{Cost, Source, Step, add};
 use ludus_gear::farm::{Domain, FarmData, Traits};
+use ludus_gear::need::{Place, PlaceKind, Play};
+use ludus_tour::Hunt;
 use ludus_gear::goal::{Base, Bases, SetBase};
 use ludus_gear::teams::Team;
+use ludus_gear::improve::Move;
+use ludus_gear::raise::{Act, End, Journal, Moved, Spent};
 use ludus_gear::{Book, Catalog, Gear, GameProfile, Inventory, Role, RoleGuide, Sub, Weapon};
+use ludus_proto::settings::{Held, Safeguard, SettingRow, Settings};
 use ludus_proto::{ConsoleState, Status, StreamState};
+use ludus_tour::Start;
 
 use crate::command::{Command, Executor, Update};
 use crate::data::{GameData, Loaded, default_limits};
 use crate::ludusd::Daemon;
-use crate::state::{Activity, Attempt, Outcome, Panel, Search};
+use crate::state::{Activity, Panel};
 
 const NAMES: [&str; 5] = ["Personaggio A", "Personaggio B", "Personaggio C", "Personaggio D", "Personaggio E"];
 const SETS: [&str; 4] = ["Set uno", "Set due", "Set tre", "Set quattro"];
@@ -132,7 +138,14 @@ pub fn data(profile: GameProfile) -> GameData {
     });
     debug_assert!(made.is_ok());
     book.commit(choices);
-    GameData { profile, dir: Default::default(), catalog: Loaded::Ready(catalog), inventory: Loaded::Ready(inventory), limits: Loaded::Missing, book: Loaded::Ready(book), more: Loaded::Missing, teams: Loaded::Ready(teams()) }
+    GameData { base: profile.clone(), told: Vec::new(), kept: Loaded::Missing, noticed: Loaded::Missing, profile, dir: Default::default(), catalog: Loaded::Ready(catalog), inventory: Loaded::Ready(inventory), limits: Loaded::Missing, settings: Loaded::Missing, journal: Loaded::Missing, missing: Default::default(), whole: None, hunt: Ok(hunt()), ground: Ok(Default::default()), book: Loaded::Ready(book), more: Loaded::Missing, teams: Loaded::Ready(teams()) }
+}
+
+/// Inventario letto per intero, e per un solo nome si sa dove andare.
+fn hunt() -> Hunt {
+    let place = |id: &str, name: &str, kind, energy, play, verified| Place { kind, id: id.into(), name: name.into(), energy, play, yields: None, source: "guida di prova".into(), verified };
+    let places = vec![place("arena", "Arena di prova", PlaceKind::World, None, Play::Owner, false), place("d0", "Caverna di prova", PlaceKind::Domain, Some(40), Play::Auto, true)];
+    Hunt { layouts: BTreeMap::new(), places: [("Capo di prova".to_owned(), places)].into(), unread: Some(Vec::new()), fights: true, drops: None }
 }
 
 /// Una squadra intera e una col sostituto di chi non è cresciuto.
@@ -176,6 +189,28 @@ fn farm(profile: &GameProfile) -> FarmData {
     }
 }
 
+/// I tre stati delle risorse insieme, per le catture: la prima col suo tetto, la seconda senza, le altre non dichiarate. Dove un posto si
+/// ripete (wuwa) i pezzi indossati si completano con copie: senza, «Migliora» non propone niente.
+pub fn caps(panel: &mut Panel) {
+    let role = panel.detail.as_ref().map(|d| d.row.id.clone());
+    if let Some(game) = &mut panel.game
+        && let Loaded::Ready(inventory) = &mut game.data.inventory
+    {
+        let worn: Vec<Gear> = inventory.gear.iter().filter(|g| role.is_some() && g.equipped_by == role).cloned().collect();
+        let missing = game.data.profile.pieces.saturating_sub(worn.len());
+        let copies = worn.iter().rev().cycle().take(missing).enumerate();
+        inventory.gear.extend(copies.map(|(n, g)| Gear { id: format!("{}-copia{n}", g.id), ..g.clone() }));
+    }
+    let ids: Vec<String> = panel.game.iter().flat_map(|g| g.caps()).map(|r| r.id).collect();
+    panel.edit_limits(
+        |l| {
+            ids.iter().skip(1).take(1).for_each(|id| crate::limits::set_cap(l, id, None));
+            ids.iter().skip(2).for_each(|id| crate::limits::undeclare(l, id));
+        },
+        |_| Ok(()),
+    );
+}
+
 /// Una bozza sul personaggio aperto, per le catture: un altro set e la prima secondaria che non conta più.
 pub fn draft(panel: &mut Panel) {
     let Some(sheet) = panel.sheet() else { return };
@@ -185,22 +220,34 @@ pub fn draft(panel: &mut Panel) {
     stat.into_iter().for_each(|s| panel.set(Value::Weight(s, 0.0)));
 }
 
-/// La ricerca finta in corso sul pezzo più debole.
-pub fn search(panel: &Panel) -> Activity {
-    let Some((game, weak)) = panel.game.as_ref().and_then(|g| Some((g, g.weakest.first()?))) else { return Activity::Idle };
-    let limits = game.limits.clone();
-    let quota = [0.42, 0.86, 0.2];
-    let spent = limits.budget.iter().zip(quota.iter().cycle()).map(|((k, max), q)| (k.clone(), (*max as f64 * q) as u64)).collect();
-    Activity::Search(Box::new(Search {
-        role: weak.role.clone(),
-        slot: weak.slot.clone(),
-        target: weak.score + 5.0,
-        piece: Some(Attempt { name: "Pezzo nuovo".into(), to: 15, chance: 0.31 }),
-        spent,
-        touched: 4,
-        limits,
-        outcome: None,
-    }))
+/// Come sarebbe l'ordine proposto sul personaggio aperto, a metà o finito: i primi due pezzi salgono coi costi del profilo.
+pub fn journal(panel: &Panel, done: bool) -> Option<Journal> {
+    let (Some(Command::Improve { start: Start::New(order), .. }), Some((Ok(offer), _))) = (panel.improve(false), panel.offer()) else { return None };
+    let game = panel.game.as_ref()?;
+    let (profile, gear) = (&game.data.profile, &game.data.inventory.ready()?.gear);
+    let mut journal = Journal::new(order, offer.now);
+    for (n, t) in offer.tries.iter().take(offer.fit.min(2)).enumerate() {
+        let mut now = gear.iter().find(|g| g.id == t.id)?.clone();
+        let steps = &profile.rarity(now.rarity)?.steps;
+        let most = if n == 0 || done { steps.len() } else { 2 };
+        for step in steps.iter().take(most).filter(|s| s.to > t.level) {
+            let before = now.clone();
+            now.level = step.to;
+            let new = profile.subs.iter().find(|s| now.subs.iter().all(|o| o.stat != s.stat) && s.stat != now.main);
+            now.subs.extend(new.filter(|_| now.subs.len() < 5).map(|s| Sub { stat: s.stat.clone(), value: s.tiers[s.tiers.len() / 2].0 }));
+            add(&mut journal.spent, &step.cost);
+            journal.steps.push(Spent { at: None, act: Act::Level(step.to), cost: step.cost.clone(), before, after: now.clone() });
+        }
+        if let Some(post) = journal.order.posts.iter().find(|p| done && n == 0 && p.slot == now.slot && p.worn.as_ref() != Some(&now.id)) {
+            let instead_of = gear.iter().find(|g| Some(&g.id) == post.worn.as_ref()).cloned();
+            let to = Move { role: journal.order.role.clone(), gear: now.id.clone(), slot: now.slot.clone(), replaces: post.worn.clone(), from: None };
+            journal.moved.push(Moved { to, gear: now, instead_of });
+        }
+    }
+    if done {
+        (journal.after, journal.end) = (Some(offer.now + offer.tries.iter().take(1).map(|t| t.gain).sum::<f64>()), Some(End::Limit));
+    }
+    Some(journal)
 }
 
 pub fn status(paused: bool) -> Daemon {
@@ -217,13 +264,34 @@ pub fn status(paused: bool) -> Daemon {
         stream_error: None,
         mode: None,
         owner: None,
+        assist: Vec::new(),
     }))
+}
+
+/// Le impostazioni di un ludusd di prova, coi valori del catalogo e `mine` sopra.
+pub fn settings(mine: &std::collections::BTreeMap<String, serde_json::Value>) -> Settings {
+    let rows = ludus_settings::catalog().into_iter().filter(|s| s.place == ludus_settings::Place::Daemon).map(|s| {
+        let start = s.start.unwrap_or_else(|| if s.id == "ps5.host" { "192.0.2.10" } else { "PS5-Salotto" }.into());
+        let chosen = mine.get(&s.id).filter(|v| **v != start);
+        let held = (s.id == "agent.walks").then(|| Held { setting: s.id.clone(), var: "LUDUS_WALK".into(), value: true.into() });
+        SettingRow { setting: s.id, value: chosen.unwrap_or(&start).clone(), mine: chosen.is_some(), start: chosen.map(|_| start), advice_was: None, refused: None, held }
+    });
+    let guard = |name: &str, value: &str, why: &str| Safeguard { name: name.into(), value: value.into(), why: why.into() };
+    Settings {
+        rows: rows.collect(),
+        safeguards: vec![
+            guard("Acquisti", "mai senza la tua approvazione", "Sulle schermate di pagamento il tasto X resta bloccato finché non approvi."),
+            guard("Riposi della PS5", "almeno 30 minuti fra uno e l'altro, al più 6 in 24 ore", "Accenderla e spegnerla di continuo la consuma."),
+        ],
+    }
 }
 
 /// Risponde senza toccare nulla.
 #[derive(Default)]
 pub struct DemoExecutor {
     paused: std::sync::atomic::AtomicBool,
+    order: std::sync::Mutex<Option<(String, Journal)>>,
+    settings: std::sync::Mutex<std::collections::BTreeMap<String, serde_json::Value>>,
 }
 
 impl Executor for DemoExecutor {
@@ -236,18 +304,32 @@ impl Executor for DemoExecutor {
                 self.paused.store(true, Relaxed);
                 emit(Update::Activity(Activity::Idle));
             }
-            Command::Search { role, slot, target, limits, .. } => emit(Update::Activity(Activity::Search(Box::new(Search {
-                role,
-                slot,
-                target,
-                piece: None,
-                spent: Cost::new(),
-                touched: 0,
-                limits,
-                outcome: Some(Outcome::NoCandidate),
-            })))),
+            // Nessun gioco dietro: l'ordine comincia, e allo stop risulta fermato.
+            Command::Improve { game, start: Start::New(order), .. } => {
+                let journal = Journal::new(order, 50.0);
+                *self.order.lock().unwrap_or_else(|e| e.into_inner()) = Some((game.clone(), journal.clone()));
+                emit(Update::Activity(Activity::Improving { stopping: false }));
+                emit(Update::Journal { game, journal: Some(Box::new(journal)) });
+            }
+            Command::Improve { .. } => emit(Update::Refused("Dati di prova: non c'è niente da riprendere".into())),
+            Command::CloseOrder { game } => emit(Update::Journal { game, journal: None }),
+            Command::Halt => {
+                emit(Update::Activity(Activity::Idle));
+                if let Some((game, mut journal)) = self.order.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    journal.end = Some(End::Stopped);
+                    emit(Update::Journal { game, journal: Some(Box::new(journal)) });
+                }
+            }
             Command::ReadAll { .. } => emit(Update::Activity(Activity::Reading { done: 2, total: Some(5) })),
             Command::Status => {}
+            Command::Setting { setting, value } => {
+                let mut mine = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+                match value {
+                    Some(value) => drop(mine.insert(setting, value)),
+                    None => drop(mine.remove(&setting)),
+                }
+                return emit(Update::Settings(Ok(Box::new(settings(&mine)))));
+            }
         }
         emit(Update::Daemon(status(self.paused.load(Relaxed))));
     }

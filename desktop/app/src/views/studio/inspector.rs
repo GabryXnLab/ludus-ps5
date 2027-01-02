@@ -3,13 +3,16 @@
 use kosmos::prelude::*;
 use ludus_gear::choices::Scope;
 use ludus_panel::build::BuildView;
+use ludus_panel::quality::RankRow;
 use ludus_panel::sheet::{BuildChange, EffectView, Preview};
 use ludus_panel::state::{Game, PieceRow, RoleDetail, points};
 
 use super::scope::scope_label;
 use crate::shell::Shell;
 use crate::studio::Studio;
-use crate::views::{score_pill, tagged, thumb};
+use crate::views::{
+    luck_meaning_popover, luck_pill_with_why, quality_pill, shown_game, tagged, thumb,
+};
 
 pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
     let shell_ent = studio.shell.clone();
@@ -42,6 +45,8 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
     let worn = shell.panel.worn();
     let drafted = matches!(preview, Preview::Ready(_));
     let current_role = detail.row.id.as_str();
+    let active_game = shown_game(&shell.panel).unwrap_or(game);
+    let weakest = active_game.quality.weakest_of(current_role);
 
     // L'anteprima della bozza resta fissa in alto sopra lo scroll così non viene mai schiacciata né persa di vista.
     Stack::new()
@@ -56,7 +61,17 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
                 .no_min_h()
                 .gap(Spacing::S3)
                 .child(Frame::new().fixed().child(build_card(game, build.as_ref(), drafted)))
-                .child(Frame::new().fixed().child(worn_card(studio, game, detail, &worn, this))),
+                .child(Frame::new().fixed().child(worn_card(
+                    studio,
+                    game,
+                    active_game,
+                    &shell.panel,
+                    detail,
+                    &worn,
+                    weakest,
+                    shell_ent,
+                    this,
+                ))),
         )
         .into_any_element()
 }
@@ -287,7 +302,7 @@ fn build_card(game: &Game, build: Option<&BuildView>, drafted: bool) -> impl Int
                     let title = if gap.unsure { "Pezzo principale incerto" } else { "Pezzo principale mancante" };
                     s.child(Callout::warning(gap.text()).title(title))
                 })
-                .children(b.changes.iter().enumerate().map(|(i, p)| compact_piece(game, "prop", i, p)))
+                .children(b.changes.iter().enumerate().map(|(i, p)| compact_piece(game, "prop", i, p, None, None)))
                 .into_any_element()
         }
     };
@@ -301,7 +316,18 @@ fn build_card(game: &Game, build: Option<&BuildView>, drafted: bool) -> impl Int
 }
 
 /// Equipaggiamento attualmente indossato (arma + pezzi dal peggiore), collassabile per non appesantire l'ispettore.
-fn worn_card(studio: &Studio, game: &Game, detail: &RoleDetail, pieces: &[PieceRow], this: Entity<Studio>) -> impl IntoElement {
+#[allow(clippy::too_many_arguments)]
+fn worn_card(
+    studio: &Studio,
+    game: &Game,
+    active_game: &Game,
+    panel: &ludus_panel::Panel,
+    detail: &RoleDetail,
+    pieces: &[PieceRow],
+    weakest: Option<&RankRow>,
+    shell_ent: Entity<Shell>,
+    this: Entity<Studio>,
+) -> impl IntoElement {
     let open = studio.worn_open;
     let count = pieces.len();
     let junk_count = pieces.iter().filter(|p| p.junk).count();
@@ -321,6 +347,15 @@ fn worn_card(studio: &Studio, game: &Game, detail: &RoleDetail, pieces: &[PieceR
             });
         });
 
+    let header_actions = Row::new()
+        .gap(Spacing::S1)
+        .items(Items::Center)
+        .child(luck_meaning_popover(
+            SharedString::from(format!("insp-lk-info-{}", detail.row.id)),
+            &active_game.quality.sources,
+        ))
+        .child(toggle);
+
     let junk_banner = (junk_count > 0).then(|| {
         let text = if junk_count == 1 {
             "Indossa 1 pezzo di una rarità che va sempre scartata.".to_owned()
@@ -334,12 +369,19 @@ fn worn_card(studio: &Studio, game: &Game, detail: &RoleDetail, pieces: &[PieceR
         .gap(Spacing::S2)
         .pad_top(Spacing::S2)
         .when(pieces.is_empty(), |s| s.child(Text::caption("Nessun pezzo letto.").ink(Ink::Fg3)))
-        .children(pieces.iter().enumerate().map(|(i, p)| compact_piece(game, "worn", i, p)));
+        .children(pieces.iter().enumerate().map(|(i, p)| {
+            let weak_match = weakest.filter(|w| w.id == p.id);
+            let search = weak_match.map(|w| (w.role.clone(), shell_ent.clone()));
+            compact_piece(game, "worn", i, p, weak_match, search)
+        }));
 
     Card::new().level(Level::Surface).child(
         Stack::new()
             .gap(Spacing::S2)
-            .child(SectionHeader::new("Pezzi indossati").eyebrow("Dal peggiore").action(toggle))
+            .child(SectionHeader::new("Pezzi indossati").eyebrow("Qualità e fortuna · dal peggiore").action(header_actions))
+            .when(active_game.quality.sources.is_empty(), |s| {
+                s.child(Text::caption("Questo gioco non ha probabilità per le secondarie: la fortuna non si stima.").ink(Ink::Fg3))
+            })
             .when_some(junk_banner, |s, banner| s.child(banner))
             .when_some(detail.weapon.as_ref(), |s, (id, name)| {
                 s.child(
@@ -353,7 +395,14 @@ fn worn_card(studio: &Studio, game: &Game, detail: &RoleDetail, pieces: &[PieceR
     )
 }
 
-fn compact_piece(game: &Game, prefix: &'static str, idx: usize, p: &PieceRow) -> impl IntoElement {
+fn compact_piece(
+    game: &Game,
+    prefix: &'static str,
+    idx: usize,
+    p: &PieceRow,
+    weak: Option<&RankRow>,
+    search: Option<(String, Entity<Shell>)>,
+) -> impl IntoElement {
     let key = |what: &str| SharedString::from(format!("{prefix}-{what}-{idx}-{}", p.id));
     let level = p.max_level.map_or("—".to_owned(), |max| max.to_string());
     let subs: Vec<String> = p
@@ -385,18 +434,46 @@ fn compact_piece(game: &Game, prefix: &'static str, idx: usize, p: &PieceRow) ->
                             .gap(Spacing::S0)
                             .child(Text::body(p.name.clone()).weight(Weight::Medium).lines(1))
                             .child(Text::caption(format!("{} · liv. {}/{level}", p.slot, p.level)).ink(Ink::Fg3).lines(1)),
-                    )
-                    .child(score_pill(p.score)),
+                    ),
+            )
+            .child(
+                Row::new()
+                    .gap(Spacing::S1_5)
+                    .items(Items::Center)
+                    .child(quality_pill(p.score))
+                    .child(luck_pill_with_why(key("luck"), p.luck))
+                    .child(Spacer::new())
+                    .when_some(search, |r, (who, sh)| {
+                        r.child(
+                            Button::new(key("srch"), "Migliora")
+                                .size(ButtonSize::Sm)
+                                .icon(IconName::Sparkles)
+                                .on_click(move |_, _, cx| {
+                                    sh.update(cx, |s, cx| s.improve_role(&who, cx));
+                                }),
+                        )
+                    }),
             )
             .child(
                 Cluster::new()
                     .gap(Spacing::S1)
+                    .when(weak.is_some(), |c| {
+                        c.child(Pill::new("1° da sostituire").tone(Tone::Warn).icon(IconName::Target))
+                    })
+                    .when(weak.is_some_and(|w| w.stopgap), |c| {
+                        c.child(Pill::new("Ripiego").tone(Tone::Err).icon(IconName::TriangleAlert))
+                    })
                     .when(p.junk, |c| {
                         c.child(Pill::new("Rarità da scartare").tone(Tone::Err).icon(IconName::TriangleAlert))
                     })
                     .child(tagged(key("main"), game.icon(|ic| &ic.stats, &p.main_id), &p.main, check(&p.main, p.main_ok)))
                     .child(tagged(key("set"), game.icon(|ic| &ic.sets, &p.set), &p.set, check(&p.set, p.set_ok))),
             )
-            .child(Text::caption(if subs.is_empty() { "secondarie —".to_owned() } else { subs.join(" · ") }).ink(Ink::Fg2)),
+            .child(Text::caption(if subs.is_empty() { "secondarie —".to_owned() } else { subs.join(" · ") }).ink(Ink::Fg2))
+            .when(p.luck.points.is_none(), |s| {
+                s.when_some(p.luck.why, |s, why| {
+                    s.child(Text::caption(format!("Fortuna — · {why}")).ink(Ink::Fg3))
+                })
+            }),
     )
 }

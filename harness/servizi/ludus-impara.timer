@@ -1,0 +1,11 @@
+[Unit]
+Description=Ludus: un giro al minuto di ludus-impara
+
+[Timer]
+OnStartupSec=2min
+# Dalla fine del giro prima: due giri non si accavallano mai.
+OnUnitInactiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

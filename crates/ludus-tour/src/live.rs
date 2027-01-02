@@ -54,6 +54,9 @@ impl Times {
     }
 }
 
+/// Quanto dura al massimo un tocco, in millisecondi.
+const LONGEST: u32 = 200;
+
 impl Live {
     pub fn new(ludusd: Ludusd, ocr: ProcessOcr, shot: PathBuf, size: [u32; 2]) -> Self {
         Self { ludusd, ocr, shot, size, tap_ms: 150, known: HashMap::new(), seen: None, times: Times::new() }
@@ -145,7 +148,9 @@ impl Console for Live {
 }
 
 /// Un tocco nel linguaggio delle azioni, dove L2 e R2 non sono tasti ma grilletti.
+/// Mai più di [`LONGEST`]: in Wuthering Waves □ tenuto sulla lista apre Data Merge, che distrugge i pezzi.
 fn tap(button: &str, ms: u32) -> String {
+    let ms = ms.min(LONGEST);
     if matches!(button, "L2" | "R2") { format!("{button} 1 {ms}") } else { format!("{button}:{ms}") }
 }
 
@@ -164,6 +169,7 @@ mod tests {
     fn every_button_is_a_valid_action() {
         for button in ["X", "O", "Q", "T", "L1", "R1", "L2", "R2", "L3", "R3", "UP", "DN", "LT", "RT", "OPT"] {
             assert!(ludus_proto::lan::parse(&tap(button, 60)).is_ok(), "{button}");
+            assert_eq!(tap(button, 5000), tap(button, LONGEST), "{button} non si tiene premuto");
         }
     }
 

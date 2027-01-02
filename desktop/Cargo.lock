@@ -3897,14 +3897,33 @@ dependencies = [
  "ludus-gear",
  "ludus-panel",
  "ludus-proto",
+ "ludus-settings",
+ "serde_json",
 ]
 
 [[package]]
 name = "ludus-gear"
 version = "0.1.0"
 dependencies = [
+ "ludus-settings",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ludus-life"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "ludus-proto",
+]
+
+[[package]]
+name = "ludus-pad"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "ludus-proto",
 ]
 
 [[package]]
@@ -3913,7 +3932,9 @@ version = "0.1.0"
 dependencies = [
  "ludus-gear",
  "ludus-proto",
+ "ludus-settings",
  "ludus-tour",
+ "ludusd",
  "serde",
  "serde_json",
  "tempfile",
@@ -3924,6 +3945,24 @@ name = "ludus-proto"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ludus-rec"
+version = "0.1.0"
+dependencies = [
+ "ludus-pad",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ludus-reflex"
+version = "0.1.0"
+dependencies = [
+ "ludus-proto",
+ "ludus-sense",
  "serde_json",
 ]
 
@@ -3939,6 +3978,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ludus-settings"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ludus-tour"
 version = "0.1.0"
 dependencies = [
@@ -3946,6 +3993,24 @@ dependencies = [
  "ludus-gear",
  "ludus-proto",
  "ludus-sense",
+ "ludus-settings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ludusd"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libc",
+ "ludus-life",
+ "ludus-pad",
+ "ludus-proto",
+ "ludus-rec",
+ "ludus-reflex",
+ "ludus-sense",
+ "ludus-settings",
  "serde",
  "serde_json",
 ]

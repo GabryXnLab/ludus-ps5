@@ -17,5 +17,8 @@ mod reflex_cli;
 #[cfg(unix)]
 mod screens;
 #[cfg(unix)]
+mod settings;
+#[cfg(unix)]
 mod socket;
 mod sound_cli;
+mod sound_find;

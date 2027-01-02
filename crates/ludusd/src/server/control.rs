@@ -36,9 +36,10 @@ impl Daemon {
 
     pub(super) fn stop_all(&self, id: u64) -> Reply {
         self.stops.fetch_add(1, Ordering::Relaxed);
+        self.switches_stop();
         // I riflessi si disarmano prima: uno scatto già uscito dal motore arriva al mixer e non li trova più.
         self.owner.lock().unwrap().assist_off();
-        *self.reflex.lock().unwrap() = None;
+        self.reflex_disarm();
         self.stop_tracks(None);
         self.emit(EventKind::Safety { reason: SafetyReason::Stop, detail: None }, true);
         Reply::ok(id)
@@ -59,7 +60,7 @@ mod tests {
     #[test]
     fn stop_disarms_the_reflexes_before_clearing_the_mixer() {
         let d = Daemon::new();
-        *d.reflex.lock().unwrap() = Some(reflex::Armed { engine: Default::default(), shadow: false });
+        *d.reflex.lock().unwrap() = Some(reflex::Armed::new(Default::default(), false));
         let mixer = d.mixer.lock().unwrap();
         let t = thread::spawn({
             let d = Arc::clone(&d);

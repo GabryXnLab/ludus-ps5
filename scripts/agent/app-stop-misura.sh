@@ -62,7 +62,7 @@ if [ "${LUDUS_SALTA_BUILD:-0}" != 1 ]; then
   LUDUS_REMOTO_SOLO=1 timeout 1700 scripts/agent/remoto.sh -- cargo build --release -q -p ludus-gateway >&2 \
     || { log "build del gateway fallita"; exit 3; }
 fi
-GW='$HOME/.cache/ludus-remoto/target/release/ludus-gateway'
+GW="\$HOME/$(scripts/agent/remoto.sh --target)/release/ludus-gateway"
 oh "test -x $GW" || { log "ludus-gateway non c'è su ludus-pc"; exit 3; }
 oh 'test -x $HOME/.local/bin/ludusd' || { log "ludusd non installato su ludus-pc"; exit 3; }
 

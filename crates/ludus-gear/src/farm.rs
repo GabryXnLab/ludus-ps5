@@ -9,7 +9,7 @@ use crate::build::{proposals, Proposal};
 use crate::catalog::{Catalog, CatalogRole};
 use crate::model::{Inventory, Role};
 use crate::profile::GameProfile;
-use crate::score::{self, WRONG_LEAD, WRONG_SET};
+use crate::score;
 
 /// La parte del catalogo che serve al farm.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -115,7 +115,7 @@ pub fn plans_for(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory
     for domain in &catalog.farm.domains {
         let mut needs: Vec<(f64, &str)> = all
             .iter()
-            .map(|p| (need(catalog, inventory, domain, p) * growth.get(p.role.as_str()).copied().unwrap_or(0.0), p.role.as_str()))
+            .map(|p| (need(profile, catalog, inventory, domain, p) * growth.get(p.role.as_str()).copied().unwrap_or(0.0), p.role.as_str()))
             .filter(|n| n.0 > 0.0)
             .collect();
         needs.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -140,19 +140,19 @@ pub(crate) fn growth(profile: &GameProfile, catalog: &Catalog, role: &Role) -> f
 }
 
 /// Quanto resta da migliorare nei posti del dominio dopo la proposta, per la probabilità che esca un set voluto. Il primo set
-/// della guida conta per intero, il secondo metà, e così via.
-fn need(catalog: &Catalog, inventory: &Inventory, domain: &Domain, proposal: &Proposal) -> f64 {
+/// della guida conta per intero, gli altri come dice [`crate::tuning::Tuning`].
+fn need(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory, domain: &Domain, proposal: &Proposal) -> f64 {
     let Some(guide) = catalog.guides.iter().find(|g| g.role == proposal.role && g.mode == proposal.mode) else { return 0.0 };
-    let place = |set: &String| guide.sets.iter().position(|s| s == set).map(|n| 1.0 / (n + 1) as f64);
+    let place = |set: &String| guide.sets.iter().position(|s| s == set).map(|n| profile.tuning.nth_set(n));
     let wanted: f64 = domain.sets.iter().filter_map(place).sum();
     let set = |id: &str| inventory.gear.iter().find(|g| g.id == id).map(|g| &g.set);
     let missing = |slot: &String| {
         let own = || proposal.picks.iter().filter(|p| p.slot == *slot);
         let pick = own().find(|p| p.lead.is_some()).or_else(|| own().next());
         // Un ripiego nel posto principale lascia quasi tutto da migliorare.
-        let lead = if pick.is_some_and(|p| p.lead == Some(false)) { WRONG_LEAD } else { 1.0 };
+        let lead = if pick.is_some_and(|p| p.lead == Some(false)) { profile.tuning.wrong_lead } else { 1.0 };
         let right = pick.and_then(|p| p.gear.as_deref()).and_then(set).is_some_and(|s| guide.sets.contains(s));
-        1.0 - pick.map_or(0.0, |p| p.score * lead * if right { 1.0 } else { WRONG_SET }).clamp(0.0, 100.0) / 100.0
+        1.0 - pick.map_or(0.0, |p| p.score * lead * if right { 1.0 } else { profile.tuning.wrong_set }).clamp(0.0, 100.0) / 100.0
     };
     let slots = domain.slots.len().max(1) as f64;
     wanted / domain.sets.len().max(1) as f64 * domain.slots.iter().map(missing).sum::<f64>() / slots

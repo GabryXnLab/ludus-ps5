@@ -4,38 +4,50 @@
 #
 #   scripts/agent/remoto.sh -- cargo test --workspace                     # dalla radice di un checkout/worktree
 #   scripts/agent/remoto.sh --riporta target-out -- cargo …               # riporta un percorso relativo (ripetibile)
-#   scripts/agent/remoto.sh --chiudi <nome>                               # toglie la copia remota (worktree chiusa)
+#   scripts/agent/remoto.sh --chiudi <nome>                               # toglie la copia remota e la sua target (worktree chiusa)
+#   scripts/agent/remoto.sh --target                                      # dov'è di là la target di questa copia, da ~
 #   LUDUS_LOCALE=1 scripts/agent/remoto.sh -- …                          # forza l'esecuzione qui
 #
 # Perché: dev-server ha 4 core ARM e un disco condiviso con CI e servizi; ludusd e i banchi di misura vanno
-# provati sull'x86 di ludus-pc, accanto a chiaki-ng. ludus-pc compila con la sua target (~/.cache/ludus-remoto/target).
+# provati sull'x86 di ludus-pc, accanto a chiaki-ng. Di là ogni copia ha la sua target (~/.cache/ludus-remoto/target-<nome>): in una
+# comune cargo, che conosce i crate del workspace per percorso relativo e data, riusava quelli di un'altra worktree. Oltre
+# LUDUS_REMOTO_TETTO_GB (8) in tutto, o a disco scarso, si tolgono le target ferme da più tempo.
 # ludus-pc è il PC di casa: se è spento lo sveglia (WoL dal router), e se non risponde o ha poco disco il
 # comando gira in locale — ludus-pc non è mai un punto di rottura.
 #
 # Copia: rsync dei file non ignorati da .gitignore (niente .git, target/, .claude/worktrees), con --delete
 # che toglie i file cancellati qui ma non tocca gli ignorati di là. Il .cargo/config.toml (ignorato) si riscrive
 # con la target di ludus-pc. Gli output restano su ludus-pc: ciò che serve qui si riporta con --riporta.
-# Variabili: LUDUS_REMOTO_HOST, LUDUS_SVEGLIA, LUDUS_REMOTO_MIN_GB, LUDUS_REMOTO_SOLO, LUDUS_LOCALE, LUDUS_REMOTO_MAX_S.
+# Variabili: LUDUS_REMOTO_HOST, LUDUS_SVEGLIA, LUDUS_REMOTO_MIN_GB, LUDUS_REMOTO_TETTO_GB, LUDUS_REMOTO_SOLO, LUDUS_LOCALE, LUDUS_REMOTO_MAX_S.
 set -uo pipefail
 
 . "$(dirname "$0")/local.sh"
 HOST=$LUDUS_REMOTO_HOST
 SVEGLIA=$LUDUS_SVEGLIA
-# Sotto L3 di igiene/soglie.env (la soglia comune del disco) di là non si compila; LUDUS_REMOTO_MIN_GB la sostituisce per un lancio.
+# Di là devono restare liberi L3 GB di igiene/soglie.env (la soglia comune del disco): se ne chiedono 3 in più, ciò che può scrivere una build.
+# LUDUS_REMOTO_MIN_GB li sostituisce per un lancio.
 soglie=${IGIENE_SOGLIE:-$HOME/repos/agent-skills/igiene/soglie.env}
 [ -r "$soglie" ] && . "$soglie"
-MIN_GB=${LUDUS_REMOTO_MIN_GB:-${IGIENE_L3_GB:-}}
+MIN_GB=${LUDUS_REMOTO_MIN_GB:-${IGIENE_L3_GB:+$((IGIENE_L3_GB + 3))}}
+TETTO_GB=${LUDUS_REMOTO_TETTO_GB:-8}
 SOLO=${LUDUS_REMOTO_SOLO:-0}
 LOCALE=${LUDUS_LOCALE:-0}
 base='ludus-remoto'
-rtarget='.cache/ludus-remoto/target'
+cache='.cache/ludus-remoto'
 ssh_opts=(-o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=15)
 
 if [ "${1:-}" = --chiudi ]; then
   nome=${2:?uso: remoto.sh --chiudi <nome>}
-  ssh "${ssh_opts[@]}" "$HOST" "rm -rf ~/$base/$(printf %q "$nome")" 2>/dev/null || true
+  ssh "${ssh_opts[@]}" "$HOST" "rm -rf ~/$base/$(printf %q "$nome") ~/$cache/target-$(printf %q "$nome")" 2>/dev/null || true
   exit 0
 fi
+
+root=$(git rev-parse --show-toplevel) || exit 2
+rel=$(git rev-parse --show-prefix)
+# La copia remota si chiama come la worktree, o come il checkout principale (main).
+case "$root" in */.claude/worktrees/*) nome=$(basename "$root") ;; *) nome=main ;; esac
+rtarget=$cache/target-$nome
+[ "${1:-}" = --target ] && { echo "$rtarget"; exit 0; }
 
 riporta=()
 while [ $# -gt 0 ]; do
@@ -47,10 +59,6 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || { echo "uso: remoto.sh [--riporta <percorso>]… -- <comando…>" >&2; exit 2; }
 
-root=$(git rev-parse --show-toplevel) || exit 2
-rel=$(git rev-parse --show-prefix)
-# La copia remota si chiama come la worktree, o come il checkout principale (main).
-case "$root" in */.claude/worktrees/*) nome=$(basename "$root") ;; *) nome=main ;; esac
 cmd=$(printf '%q ' "$@")
 qui=$PWD
 
@@ -69,6 +77,19 @@ if ! ssh "${ssh_opts[@]}" "$HOST" true 2>/dev/null; then
   echo "[remoto] $HOST non risponde: lo sveglio" >&2
   "$SVEGLIA" wake >/dev/null 2>&1 || locale "$HOST spento o irraggiungibile"
 fi
+
+# Solo target fatte da qui (`.copia`, che ne tiene anche l'ultimo uso), mai la propria o una in uso.
+ssh "${ssh_opts[@]}" "$HOST" "bash -s -- $(printf %q "$rtarget") $TETTO_GB $MIN_GB" <<'REMOTO' >&2 || locale "pulizia delle target su $HOST fallita"
+mkdir -p ~/"$1" && touch ~/"$1/.copia" && cd ~/.cache/ludus-remoto || exit 1
+ls -tr target-*/.copia 2>/dev/null | while read -r f; do
+  d=${f%/.copia}
+  usati=$(du -scm target target-* 2>/dev/null | tail -1 | cut -f1); liberi=$(df --output=avail -BG ~ | tail -1 | tr -dc 0-9)
+  [ "$usati" -le $(($2 * 1024)) ] && [ "$liberi" -ge "$3" ] && break
+  [ "$d" = "$(basename "$1")" ] && continue
+  (flock -n 8 && rm -rf -- "$d" && echo "[remoto] tolta $d: target a $usati MB, $liberi GB liberi") 8>"${d#target-}.lock"
+done
+exit 0
+REMOTO
 
 # ludus-pc è NixOS senza rustup: senza un cargo che risponda (l'involucro di build-kit c'è anche da solo) il comando gira nel devShell di flake.nix (toolchain comune di build-kit).
 libero=$(ssh "${ssh_opts[@]}" "$HOST" "PATH=\$HOME/.cargo/bin:\$PATH; if cargo --version >/dev/null 2>&1; then echo cargo; elif command -v nix >/dev/null; then echo nix; else echo SENZA_CARGO; fi; echo \$(df --output=avail -BG ~ | tail -1 | tr -dc 0-9) \$HOME") ||

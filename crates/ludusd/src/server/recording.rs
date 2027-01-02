@@ -10,10 +10,34 @@ use ludus_sense::audio;
 
 use super::Daemon;
 
-/// Video ridotto della registrazione v0: raw RGB a 320x180 e 10 fps fa ~1,7 MB/s (~6 GB/ora).
-pub(super) const REC_W: u32 = 320;
-pub(super) const REC_H: u32 = 180;
-const REC_FPS: u32 = 10;
+/// Video ridotto della registrazione (`LUDUS_REC_VIDEO=<L>x<A>@<fps>`). RGB non compresso: il predefinito 320x180@10
+/// fa ~1,7 MB/s (~6 GB/ora), 640x360@30 ~21 MB/s e il tetto di sessione arriva in ~17 minuti.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecVideo {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+impl Default for RecVideo {
+    fn default() -> Self {
+        Self { width: 320, height: 180, fps: 10 }
+    }
+}
+
+impl std::str::FromStr for RecVideo {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        let within = |v: &str, max: u32| v.parse().ok().filter(|n| (1..=max).contains(n));
+        s.split_once('@')
+            .and_then(|(size, fps)| {
+                let (w, h) = size.split_once('x')?;
+                Some(Self { width: within(w, 1920)?, height: within(h, 1080)?, fps: within(fps, 60)? })
+            })
+            .ok_or(format!("«{s}»: atteso <L>x<A>@<fps>, al più 1920x1080@60"))
+    }
+}
 
 /// Tetti di disco delle registrazioni (ARCHITETTURA §10): per sessione e per la cartella madre.
 #[derive(Clone, Copy)]
@@ -48,6 +72,11 @@ impl Daemon {
         *self.rec_limits.lock().unwrap() = limits;
     }
 
+    /// Vale dalla prossima registrazione.
+    pub fn set_rec_video(&self, video: RecVideo) {
+        *self.rec_video.lock().unwrap() = video;
+    }
+
     /// Una cartella che contiene già una sessione non si riusa: la registrazione la sovrascriverebbe.
     pub(super) fn rec_start(&self, id: u64, path: &str) -> Reply {
         self.rec_start_if(id, path, || true)
@@ -64,12 +93,13 @@ impl Daemon {
         if Path::new(path).join("meta.json").exists() {
             return Reply::err(id, format!("rec: {path} contiene già una sessione"));
         }
+        let video = *self.rec_video.lock().unwrap();
         let cfg = RecConfig {
             clock: "ludusd_monotonic_ms".into(),
             start_ms: self.now_ms(),
-            width: REC_W,
-            height: REC_H,
-            fps: REC_FPS,
+            width: video.width,
+            height: video.height,
+            fps: video.fps,
             sample_rate: audio::RATE,
             channels: audio::CHANNELS,
         };
@@ -86,7 +116,11 @@ impl Daemon {
         }
         match Recorder::start(Path::new(path), cfg) {
             Ok(recorder) => {
-                let recorder = recorder.with_max_bytes(limits.session_bytes);
+                let mut recorder = recorder.with_max_bytes(limits.session_bytes);
+                // Il predefinito resta com'era; chi chiede una cadenza la vuole anche con arrivi irregolari.
+                if video != RecVideo::default() {
+                    recorder = recorder.with_steady_fps();
+                }
                 *self.rec.lock().unwrap() = Some(Recording { path: path.to_string(), recorder });
                 if !wanted() {
                     self.rec_close(path);
@@ -126,6 +160,15 @@ mod tests {
 
     use ludus_proto::Command;
     use super::super::test_support::call;
+
+    #[test]
+    fn rec_video_parses_or_says_why() {
+        assert_eq!("640x360@30".parse(), Ok(RecVideo { width: 640, height: 360, fps: 30 }));
+        assert_eq!("320x180@10".parse(), Ok(RecVideo::default()));
+        for bad in ["", "640x360", "640@30", "0x360@30", "640x360@0", "640x360@61", "1921x1080@10", "640x360@30.5", "640X360@30", "-1x2@3"] {
+            assert!(bad.parse::<RecVideo>().unwrap_err().contains("atteso"), "{bad}");
+        }
+    }
 
     #[test]
     fn rotation_does_not_hold_the_recording_lock() {

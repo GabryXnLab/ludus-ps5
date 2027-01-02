@@ -39,6 +39,7 @@ fn steady_inputs_do_not_allocate() {
     let mut e = Engine::new();
     let whens = [
         format!(r#"{{"all":[{{"screen":"a"}},{RED},{{"audio":"c"}}]}}"#),
+        r#"{"red_cross":[640,460],"roi":[440,260,400,400],"threshold":0.57}"#.to_string(),
         r#"{"any":[{"event":"goal.failed"},{"screen":"zzz"}]}"#.to_string(),
     ];
     for (i, when) in whens.iter().enumerate() {

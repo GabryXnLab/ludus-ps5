@@ -39,6 +39,8 @@ pub struct Lap<'a> {
     pub kept: &'a [Kept],
     /// Solo i tenuti: le altre caselle si leggono e basta.
     pub only_kept: bool,
+    /// Si guarda prima di ogni casella: vero = ci si ferma lì. Rilanciando si riparte dall'inizio, e ciò che è già giusto non si tocca.
+    pub stop: &'a dyn Fn() -> bool,
 }
 
 /// Una casella del giro: quale dei pezzi noti è, e cosa se ne è fatto.
@@ -52,6 +54,8 @@ pub struct Visit {
 
 /// Di quanti pixel il riquadro del cursore pulsa sulla stessa casella: 6 dal vivo il 31/12. La riga accanto sta a 141.
 const SWAY: u32 = 12;
+/// L'errore di un giro fermato a richiesta.
+pub const STOPPED: &str = "fermato su richiesta: rilanciando si finisce ciò che manca";
 /// Attese prima di dire che sotto il cursore non c'è più il pezzo riconosciuto.
 const SETTLE: usize = 10;
 /// Somma dei canali sopra cui un pixel è scritta o icona, non sfondo.
@@ -70,6 +74,9 @@ impl<C: Console> Walk<'_, C> {
         let zones: Vec<Zone> = zones.iter().map(|z| self.inside(*z)).collect();
         let (mut left, mut next, mut names) = (lap.most, 0, Vec::new());
         self.each(&[], &mut |walk, shot: Shot, photo| {
+            if (lap.stop)() {
+                return Err(STOPPED.into());
+            }
             let Some(at) = find(lap, &zones, next, &photo, &mut names)? else {
                 seen(Visit { n: shot.n, known: None, tagged: None });
                 return Ok(());
@@ -79,15 +86,16 @@ impl<C: Console> Walk<'_, C> {
             let mut gear = known.gear.clone();
             let now = walk.lights(&walk.frame);
             [gear.locked, gear.discarded] = now;
-            // Un pezzo potenziato non sta in una pila.
-            if gear.level > 0 {
+            // Un pezzo potenziato non sta in una pila, e dove il gioco non ne fa nessuno.
+            if gear.level > 0 || walk.page.panel.pile.is_none() {
                 gear.pile = Some(1);
             }
             let kept = lap.kept.iter().any(|k| k.is(&gear));
             let label = if kept { Label::Leave } else { lap.wanted.fresh(lap.profile, &gear) };
             let mut outcome = if lap.only_kept && !kept { Outcome::Nothing } else { verdict(&label, &gear, known.clear) };
             let doubtful = lap.undoubt && !lap.only_kept && gear.level == 0 && lap.wanted.doubt(&gear).is_some();
-            let undo = (kept || doubtful) && label == Label::Leave && gear.equipped_by.is_none() && now == [Some(false), Some(true)];
+            // Di uno indossato si toglie lo scarto solo se è nominato: resta di chi lo indossa.
+            let undo = (kept || doubtful && gear.equipped_by.is_none()) && label == Label::Leave && now == [Some(false), Some(true)];
             if undo && outcome == Outcome::Nothing && known.clear {
                 outcome = Outcome::Would;
             }
@@ -222,6 +230,13 @@ fn find(lap: &Lap, zones: &[Zone], from: usize, photo: &RgbImage, names: &mut Ve
         }
     }
     Ok(None)
+}
+
+/// Il giro può finire prima del fondo: le etichette chieste sono messe, o i tenuti si sono visti tutti.
+pub fn enough(visits: &[Visit], most: u32, kept: &[Kept], only_kept: bool) -> bool {
+    let seen = || visits.iter().filter_map(|v| v.tagged.as_ref());
+    let put: u32 = seen().filter(|t| t.outcome == Outcome::Done).map(|t| t.gear.pile.unwrap_or(1)).sum();
+    put >= most || only_kept && kept.iter().all(|k| seen().any(|t| k.is(&t.gear)))
 }
 
 /// Porta nell'inventario ciò che si è riletto. Più caselle possono avere gli stessi pezzi: ognuna ne aggiorna uno diverso, per

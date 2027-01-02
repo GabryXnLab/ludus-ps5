@@ -1,15 +1,35 @@
 //! Le stesse prove girano su due giochi con regole di crescita diverse: è ciò che tiene generico il nucleo.
 
+mod aim;
+mod conflict;
+mod aims;
 mod build;
 mod choices;
 mod farm;
+mod forecast;
 mod goal;
+mod improve;
 mod labels;
 mod lead;
+mod limits;
+mod luck;
+mod need;
+mod pins;
+mod queue;
 mod read;
+mod report;
+mod several;
 mod six;
+mod search;
+mod swaps;
+mod taste;
 mod teams;
+mod total;
+mod tries;
+mod tuning;
 mod weigh;
+mod words;
+mod yields;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -60,7 +80,7 @@ fn echo(id: &str, level: u32, subs: &[(&str, f64)]) -> Gear {
 }
 
 fn limits(exp: u64, pieces: usize) -> Limits {
-    Limits { budget: Cost::from([("echo_exp".into(), exp)]), max_pieces: pieces, min_chance: 0.02 }
+    Limits { budget: Cost::from([("echo_exp".into(), exp)]), max_pieces: pieces, min_chance: 0.02, ..Default::default() }
 }
 
 const PERFECT: &[(&str, f64)] = &[("crit_rate", 10.5), ("crit_dmg", 21.0), ("atk_pct", 11.6), ("energy", 12.4), ("basic", 11.6)];

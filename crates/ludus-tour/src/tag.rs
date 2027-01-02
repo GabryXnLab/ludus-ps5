@@ -2,6 +2,8 @@
 //!
 //! I due tasti sono interruttori: uno di troppo toglie ciò che il primo ha messo. Ogni dubbio dopo una pressione ferma tutto.
 
+use std::ops::ControlFlow;
+
 use image::RgbImage;
 use ludus_gear::labels::{Label, Wanted};
 use ludus_gear::Gear;
@@ -72,7 +74,7 @@ impl<C: Console> Tour<'_, C> {
                 outcome = Outcome::Done;
             }
             seen(&Tagged { gear: gear.clone(), label, outcome });
-            Ok(())
+            Ok(ControlFlow::Continue(()))
         }, emit)
     }
 

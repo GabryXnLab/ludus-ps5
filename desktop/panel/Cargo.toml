@@ -14,7 +14,10 @@ serde.workspace = true
 serde_json.workspace = true
 ludus-gear.workspace = true
 ludus-proto.workspace = true
+ludus-settings.workspace = true
 ludus-tour.workspace = true
 
 [dev-dependencies]
+# Le risposte di un demone vero, non di uno finto.
+ludusd = { path = "../../crates/ludusd" }
 tempfile = "3"

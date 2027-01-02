@@ -5,7 +5,7 @@ use ludus_pad::owner::Activity;
 use ludus_pad::PadState;
 use ludus_proto::command::{Mode, OwnerPresence};
 
-/// `LUDUS_OWNER`: `off` non legge il DualSense, `observe` (predefinito) registra soltanto,
+/// `owner.policy` nelle impostazioni, o `LUDUS_OWNER`: `off` non legge il DualSense, `observe` (predefinito) registra soltanto,
 /// `precedence` dà al proprietario la precedenza in `agent`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
@@ -15,12 +15,12 @@ pub enum Policy {
 }
 
 impl Policy {
-    pub fn from_env(v: Option<&str>) -> Result<Policy, String> {
+    pub fn parse(v: &str) -> Result<Policy, String> {
         match v {
-            None | Some("observe") => Ok(Policy::Observe),
-            Some("off") => Ok(Policy::Off),
-            Some("precedence") => Ok(Policy::Precedence),
-            Some(other) => Err(format!("LUDUS_OWNER={other}: atteso off|observe|precedence")),
+            "observe" => Ok(Policy::Observe),
+            "off" => Ok(Policy::Off),
+            "precedence" => Ok(Policy::Precedence),
+            other => Err(format!("{other}: atteso off|observe|precedence")),
         }
     }
 }
@@ -32,7 +32,8 @@ pub const ASSIST_TTL_S: u64 = 7200;
 pub struct Assist {
     pub rules: Vec<String>,
     pub shadow: bool,
-    pub until_ms: u64,
+    /// `None` = accesa dagli interruttori, senza scadenza.
+    pub until_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -111,7 +112,7 @@ impl Gate {
     pub fn poll(&mut self, t_ms: u64) -> Change {
         let p = self.activity.poll(t_ms);
         let mut c = self.change(p);
-        if self.assist.as_ref().is_some_and(|a| t_ms >= a.until_ms) {
+        if self.assist.as_ref().and_then(|a| a.until_ms).is_some_and(|end| t_ms >= end) {
             self.assist = None;
             c.assist_expired = true;
         }
@@ -134,7 +135,7 @@ impl Gate {
         if self.demo.is_some() {
             return Err("assist: demo in corso (demo_stop prima)".into());
         }
-        let until_ms = now_ms + ttl_s.unwrap_or(ASSIST_TTL_S).min(ASSIST_TTL_S) * 1000;
+        let until_ms = ttl_s.map(|s| now_ms + s.min(ASSIST_TTL_S) * 1000);
         self.assist = Some(Assist { rules, shadow, until_ms });
         Ok(())
     }
@@ -170,10 +171,10 @@ mod tests {
     }
 
     #[test]
-    fn policy_from_env() {
-        assert_eq!(Policy::from_env(None), Ok(Policy::Observe));
-        assert_eq!(Policy::from_env(Some("precedence")), Ok(Policy::Precedence));
-        assert!(Policy::from_env(Some("si")).is_err());
+    fn policy_from_text() {
+        assert_eq!(Policy::parse("observe"), Ok(Policy::Observe));
+        assert_eq!(Policy::parse("precedence"), Ok(Policy::Precedence));
+        assert!(Policy::parse("si").is_err());
     }
 
     #[test]
@@ -223,7 +224,7 @@ mod tests {
         for ttl in [ASSIST_TTL_S + 1, u64::MAX] {
             let mut g = Gate::new(Policy::Observe);
             g.assist_on(5_000, vec![], false, Some(ttl)).unwrap();
-            assert_eq!(g.assist().unwrap().until_ms, 5_000 + ASSIST_TTL_S * 1000);
+            assert_eq!(g.assist().unwrap().until_ms, Some(5_000 + ASSIST_TTL_S * 1000));
         }
     }
 }

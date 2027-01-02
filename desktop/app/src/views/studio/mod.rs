@@ -2,11 +2,16 @@
 
 mod farm;
 mod inspector;
+mod kept;
 mod lead;
+mod need;
+mod ranking;
 mod roster;
 mod scope;
 mod sheet;
 mod squads;
+mod strength;
+mod teams;
 mod verdicts;
 
 pub(in crate::views) use inspector::preview_card;
@@ -15,11 +20,15 @@ pub(in crate::views) use sheet::{disambiguated_stat, format_stat, mode_pills, we
 use kosmos::prelude::*;
 use ludus_gear::choices::Field;
 use ludus_panel::sheet::{Origin, Preview};
+use ludus_panel::state::Activity;
 
 use crate::shell::Shell;
 use crate::studio::Studio;
+use crate::views::tone;
 
-const STUDIO_TABS: [&str; 3] = ["Personaggi", "Piano di farm", "Squadre"];
+/// La scheda con «Da farmare».
+const FARM: usize = 1;
+const STUDIO_TABS: [&str; 6] = ["Personaggi", "Piano di farm", "Squadre", "Classifica", "Impostazioni", "Limiti"];
 
 pub fn view(studio: &Studio, window: &mut Window, cx: &mut Context<Studio>) -> AnyElement {
     let shell_ent = studio.shell.clone();
@@ -27,9 +36,14 @@ pub fn view(studio: &Studio, window: &mut Window, cx: &mut Context<Studio>) -> A
     let tab = shell.studio_tab;
     let notice = shell.panel.notice.clone();
 
+    let call = crate::views::calls::banner(&shell.panel, shell_ent.clone(), |s, _, _| s.studio_tab = FARM);
+
     let body = match tab {
-        1 => farm::view(studio, cx),
+        FARM => farm::view(studio, cx),
         2 => squads::view(studio, cx),
+        3 => ranking::view(studio, cx),
+        4 => crate::views::settings::studio_view(studio, window, cx),
+        5 => crate::views::limits::studio_view(studio, cx),
         _ => workspace(studio, window, cx),
     };
 
@@ -47,6 +61,7 @@ pub fn view(studio: &Studio, window: &mut Window, cx: &mut Context<Studio>) -> A
             });
             s.child(Inset::new().pad_x(Spacing::S4).pad_top(Spacing::S2).child(Callout::error(text).action(close)))
         })
+        .when_some(call, |s, call| s.child(Inset::new().pad_x(Spacing::S4).pad_top(Spacing::S2).child(call)))
         .child(Frame::new().grow().no_min_h().child(body))
         .into_any_element()
 }
@@ -60,7 +75,9 @@ fn topbar(studio: &Studio, cx: &mut Context<Studio>) -> impl IntoElement {
     let can_undo = shell.panel.can_undo();
     let can_redo = shell.panel.can_redo();
     let has_any_choices = shell.panel.choices() != Default::default();
-    let game_name = shell.panel.headline().game;
+    let headline = shell.panel.headline();
+    let game_name = headline.game;
+    let search_badge = matches!(shell.panel.activity, Activity::Improving { .. }).then_some((headline.text, tone(headline.mood)));
     let tab = shell.studio_tab.min(STUDIO_TABS.len() - 1);
 
     let games_bar = (shell.panel.games.len() > 1).then(|| {
@@ -74,8 +91,10 @@ fn topbar(studio: &Studio, cx: &mut Context<Studio>) -> impl IntoElement {
         })
     });
 
+    let missing = shell.panel.game.as_ref().map_or(0, |g| g.needs.rows.len());
+    let names = STUDIO_TABS.iter().enumerate().map(|(n, name)| if n == FARM && missing > 0 { format!("{name} ({missing})") } else { (*name).to_owned() });
     let tab_shell = shell_ent.clone();
-    let tabs = Segmented::new("studio-tabs", STUDIO_TABS, tab).on_select(move |i, _, cx| {
+    let tabs = Segmented::new("studio-tabs", names, tab).wrap(true).on_select(move |i, _, cx| {
         tab_shell.update(cx, |s, cx| {
             s.studio_tab = i;
             cx.notify();
@@ -126,6 +145,9 @@ fn topbar(studio: &Studio, cx: &mut Context<Studio>) -> impl IntoElement {
                 .when(has_draft, |r| {
                     r.child(Pill::new("Bozza attiva").tone(Tone::Accent).icon(IconName::Sparkles))
                 })
+                .when_some(search_badge, |r, (text, t)| {
+                    r.child(Pill::new(text).tone(t).icon(IconName::Sparkles))
+                })
                 .child(Spacer::new())
                 .child(Row::new().gap(Spacing::S1).items(Items::Center).child(undo).child(redo))
                 .child(reset_all)
@@ -145,7 +167,7 @@ fn workspace(studio: &Studio, window: &mut Window, cx: &mut Context<Studio>) -> 
         .pad_bottom(Spacing::S4)
         .pad_top(Spacing::S2)
         .gap(Spacing::S4)
-        .child(Frame::new().w(Extent::Units(74)).fixed().fill_h().child(roster::view(studio, cx)))
+        .child(Frame::new().w(Extent::Units(78)).fixed().fill_h().child(roster::view(studio, cx)))
         .child(Frame::new().grow().no_min_w().fill_h().child(sheet::view(studio, window, cx)))
         .when(show_inspector, |r| {
             r.child(Frame::new().w(Extent::Units(98)).fixed().fill_h().child(inspector::view(studio, cx)))

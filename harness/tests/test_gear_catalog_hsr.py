@@ -15,7 +15,7 @@ def point(anchor, levels, skill=None, properties=()):
         "anchor": anchor,
         "max_level": len(levels),
         "level_up_skills": [{"id": skill}] if skill else [],
-        "levels": [{"properties": list(properties), "materials": m} for m in levels],
+        "levels": [{"promotion": 0, "level": 1, "properties": list(properties), "materials": m} for m in levels],
     }
 
 
@@ -28,6 +28,8 @@ def tables():
     # Al livello 80 si sommano 79 passi.
     grows = {s: {"base": 100, "step": 10} for s in ("hp", "atk", "def")} | {"spd": {"base": 100, "step": 0}}
     grows |= {"crit_rate": {"base": 0.05, "step": 0}, "crit_dmg": {"base": 0.5, "step": 0}}
+    # Ogni ascensione riparte da un valore suo e cresce col passo suo.
+    passes = [{s: {"base": 10 * n, "step": n} for s in ("hp", "atk", "def")} for n in range(1, 7)] + [grows]
     return {
         "info": {"version": "9.9"},
         "characters": {
@@ -37,7 +39,7 @@ def tables():
             "8001": role("8001", "{NICKNAME}", "A"),
             "8002": role("8002", "{NICKNAME}", "A"),
         },
-        "character_promotions": {k: {"materials": caps, "values": [{}] * 6 + [grows]} for k in ("1", "2", "3", "8001", "8002")},
+        "character_promotions": {k: {"materials": caps, "values": passes} for k in ("1", "2", "3", "8001", "8002")},
         "character_skills": {"s1": {"type": "Normal"}},
         "character_skill_trees": {
             "t1": point("Point01", [[], [CREDIT]], "s1"),
@@ -47,7 +49,7 @@ def tables():
             "t4": point("Point09", [[CREDIT]], properties=[{"type": "HPAddedRatio", "value": 0.04}, {"type": "SpeedDelta", "value": 2}]),
         },
         "light_cones": {"20": {"id": "20", "name": "Cone", "path": "A", "rarity": 4, "icon": "icon/20.png"}},
-        "light_cone_promotions": {"20": {"materials": caps, "values": [{}] * 6 + [grows]}},
+        "light_cone_promotions": {"20": {"materials": caps, "values": passes}},
         "light_cone_ranks": {"20": {"properties": [[{"type": "BaseSpeed", "value": 12}, {"type": "CriticalChanceBase", "value": 0.18}], [{"type": "BaseSpeed", "value": 14}, {"type": "CriticalChanceBase", "value": 0.21}]]}},
         "relics": {
             "1": {"name": "Hat", "set_id": "101", "icon": "icon/hat.png"},
@@ -57,7 +59,10 @@ def tables():
             "101": {"name": "Four", "icon": "icon/4.png", "desc": ["a", "b"], "properties": [[{"type": "SpeedAddedRatio", "value": 0.06}], []]},
             "301": {"name": "Two", "icon": "icon/2.png", "desc": [""], "properties": [[]]},
         },
-        "relic_main_affixes": {f"5{n}": {"affixes": {"1": {"property": "SpeedDelta", "base": 4.032, "step": 1.4}}} for n in range(1, 7)},
+        "relic_main_affixes": {
+            f"{rarity}{n}": {"affixes": {"1": {"property": "SpeedDelta", "base": base, "step": step}, "2": {"property": "AttackAddedRatio", "base": base / 100, "step": step / 100}}}
+            for rarity, base, step in ((5, 4.032, 1.4), (4, 3.2256, 1.1), (3, 2.4, 1), (2, 1.6, 1)) for n in range(1, 7)
+        },
         "items": {k: {"name": f"Item {k}", "icon": f"icon/i{k}.png", "come_from": ["Here"]} for k in ("2", "50", "213", "223")},
         "paths": {"A": {"name": "Alpha"}, "B": {"name": "Beta"}},
         "elements": {"Thunder": {"icon": "icon/thunder.png"}},
@@ -160,10 +165,44 @@ def test_bases_are_the_values_at_the_top(tmp_path):
     assert (cone["base"]["spd"], cone["bonus"]) == (12, {"passiva di grado 1": {"crit_rate": 18}}), "la velocità base non è un bonus"
     assert [(r["base"].get("spd"), r["bonus"]) for r in cone["ranks"]] == [(14, {"passiva di grado 2": {"crit_rate": 21}})]
     assert bases["sets"]["Four"] == {"steps": [{"pieces": 2, "bonus": {"spd_pct": 6}}, {"pieces": 4, "bonus": {}}], "unknown": []}
-    assert bases["mains"]["feet"] == {"spd": 25.032}
+    assert bases["mains"]["feet"] == {"spd": 25.032, "atk_pct": 25.032}
     # Un set senza testo non è ancora uscito: «nessun bonus» sarebbe inventato.
     assert bases["sets"]["Two"] == {"steps": [], "unknown": ["effetto da 2 pezzi"]}
     assert any("Two" in w for w in warnings)
+
+
+def test_growth_has_one_step_per_ascension(tmp_path):
+    _, catalog, _ = run(tmp_path, tables())
+    role, cone = catalog["bases"]["roles"]["1"], catalog["bases"]["weapons"]["20"]
+    for entry in (role, cone):
+        assert [c["to"] for c in entry["climb"]] == [20, 30, 40, 50, 60, 70, 80]
+        assert entry["climb"][1] == {"to": 30, "first": {"hp": 20, "atk": 20, "def": 20}, "each": {"hp": 2, "atk": 2, "def": 2}}
+        last = entry["climb"][-1]
+        assert last["first"]["hp"] + last["each"]["hp"] * 79 == entry["base"]["hp"], "al massimo la crescita dà il valore del massimo"
+    assert all("climb" not in rank for rank in cone["ranks"]), "i gradi non cambiano la crescita"
+
+
+def test_every_node_says_from_which_level_it_can_be_taken():
+    from ludus.gear_bases_hsr import needed
+
+    asked = [(0, 1), (2, 0), (6, 0), (0, 75), (0, 80)]
+    assert [needed({"promotion": p, "level": n}) for p, n in asked] == [1, 30, 70, 75, 80]
+
+
+def test_growth_with_a_missing_ascension_stops_the_import(tmp_path):
+    pages = tables()
+    pages["character_promotions"]["1"]["values"] = pages["character_promotions"]["1"]["values"][1:]
+    with pytest.raises(gc.ImportFailed):
+        run(tmp_path, pages)
+
+
+def test_mains_have_their_start_and_every_lower_rarity(tmp_path):
+    _, catalog, _ = run(tmp_path, tables())
+    bases = catalog["bases"]
+    assert bases["starts"]["feet"] == {"spd": 4.032, "atk_pct": 4.032}
+    # Il massimo è tre livelli per stella: +12, +9 e +6.
+    feet = {rarity: (grade["starts"]["feet"]["spd"], grade["mains"]["feet"]["spd"]) for rarity, grade in bases["lesser"].items()}
+    assert feet == {"4": (3.2256, 16.4256), "3": (2.4, 11.4), "2": (1.6, 7.6)}
 
 
 def test_two_versions_that_differ_are_not_guessed(tmp_path):
@@ -173,6 +212,14 @@ def test_two_versions_that_differ_are_not_guessed(tmp_path):
     _, catalog, _ = run(tmp_path, pages)
     roles = catalog["bases"]["roles"]
     assert (len(roles["1"]["unknown"]), roles["2"]["unknown"]) == (1, [])
+
+
+def test_a_bonus_to_all_damage_is_a_bonus_to_every_element(tmp_path):
+    pages = tables()
+    pages["light_cone_ranks"]["20"]["properties"][0] += [{"type": "IceAddedRatio", "value": 0.1}, {"type": "AllDamageTypeAddedRatio", "value": 0.2}]
+    _, catalog, _ = run(tmp_path, pages)
+    given = catalog["bases"]["weapons"]["20"]["bonus"]["passiva di grado 1"]
+    assert given == {"crit_rate": 18, "ice": 30} | dict.fromkeys(("physical", "fire", "lightning", "wind", "quantum", "imaginary"), 20)
 
 
 def test_an_unknown_bonus_is_said(tmp_path):

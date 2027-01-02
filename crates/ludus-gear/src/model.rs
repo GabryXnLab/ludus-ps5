@@ -112,6 +112,9 @@ pub struct RoleGuide {
     /// L'altra fonte vuole un set principale che questa non nomina: vale questa, finché l'utente non sceglie i set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dissent: Option<Dissent>,
+    /// I pezzi che l'utente ha scelto a mano per lui ([`crate::pins`]). Una guida letta non ne ha.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gear: Vec<crate::pins::Pin>,
 }
 
 /// I set secondo un'altra fonte, dove le due non concordano su quello da più pezzi.

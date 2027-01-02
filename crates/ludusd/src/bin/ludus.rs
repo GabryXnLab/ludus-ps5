@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use ludus_proto::{socket_path, to_line, Command, ServerLine};
 use ludusd::client::Client;
 
-const USAGE: &str = "uso: ludus <status [--json] | events | act \"<lan>\" [--look <frame> --expect \"<testo>\"] | snap <file.png> | rec <cartella> | rec-stop | up | down | stop | pause | resume | goal \"<testo>\" | assist on [--rules <r1,r2>] [--shadow] [--ttl <s>] | assist off | demo <scope> <nome> | demo-stop | demo-mark \"<testo>\" | screen learn <etichetta> [<file.png>] | sound cut <sessione> <t_ms> <nome> [--ms 2000] | sound scan <campione> <sessione> | sound tune <campione> <sessione>... [--marks t1,t2,…] | reflex test <regola> <sessione> [--marks t1,t2,…] | reflex list | reflex enable <id> | reflex disable <id> | version>";
+const USAGE: &str = "uso: ludus <status [--json] | events | act \"<lan>\" [--look <frame> --expect \"<testo>\"] | snap <file.png> | rec <cartella> | rec-stop | up | down | stop | pause | resume | goal \"<testo>\" | assist on [--rules <r1,r2>] [--shadow] [--ttl <s>] | assist off | assist set <game.zzz> <dodge|parry|assist> <on|off> | demo <scope> <nome> | demo-stop | demo-mark \"<testo>\" | screen learn <etichetta> [<file.png>] | sound cut <sessione> <t_ms> <nome> [--ms 2000] | sound scan <campione> <sessione> | sound tune <campione> <sessione>... [--marks t1,t2,…] | sound find <sessione>... --out <nome> [--mark-text barra] [--buttons R1] [--before 1200] [--len 150] | reflex test <regola> <sessione> [--marks t1,t2,…] | reflex listen <clips.json> <sessione> | settings | settings set <voce> <valore> | settings reset <voce> | reflex list | reflex enable <id> | reflex disable <id> | version>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -36,6 +36,13 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        ["assist", "set", game, action, on @ ("on" | "off")] => match serde_json::from_value(serde_json::Value::from(*action)) {
+            Ok(action) => simple(Command::AssistSet { game: game.to_string(), action, on: *on == "on" }),
+            Err(_) => {
+                eprintln!("{USAGE}");
+                ExitCode::from(2)
+            }
+        },
         ["assist", "off"] => simple(Command::Assist { on: false, rules: None, shadow: None, ttl_s: None }),
         ["demo", scope, name] => simple(Command::Demo { scope: scope.to_string(), name: name.to_string() }),
         ["demo-stop"] => simple(Command::DemoStop),
@@ -43,13 +50,49 @@ fn main() -> ExitCode {
         ["screen", "learn", class] => learn(class, None),
         ["screen", "learn", class, png] => learn(class, Some(png)),
         ["sound", rest @ ..] => sound(rest),
+        ["settings"] => settings(Command::SettingsList { by: None, held: vec![] }),
+        // Un numero o acceso/spento si scrive come in JSON; il resto è testo.
+        ["settings", "set", id, value] => settings(Command::SettingsSet { setting: id.to_string(), value: serde_json::from_str(value).unwrap_or_else(|_| (*value).into()) }),
+        ["settings", "reset", id] => settings(Command::SettingsReset { setting: id.to_string() }),
         ["reflex", "list"] => reflex_list(),
         ["reflex", "enable", id] => simple(Command::ReflexEnable { rule: id.to_string() }),
         ["reflex", "disable", id] => simple(Command::ReflexDisable { rule: id.to_string() }),
+        #[cfg(unix)]
+        ["reflex", "listen", config, session] => reflex_listen(config, session),
         ["reflex", "test", rule, session, rest @ ..] => reflex_test(rule, session, rest),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// Il diario che `ludusd` scriverebbe giocando quella sessione, su stdout; il costo su stderr.
+#[cfg(unix)]
+fn reflex_listen(config: &str, session: &str) -> ExitCode {
+    use ludusd::listen::replay;
+    use std::path::Path;
+    use std::io::Write;
+    let run = || {
+        let cfg = ludusd::clips::load(Path::new(config))?.and_then(|c| c.listen).ok_or(format!("{config}: manca, o senza «listen»"))?;
+        let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+        let mut wrote = Ok(());
+        let cost = replay(&cfg, &ludusd::reflex::workspace(), Path::new(session), |n| {
+            if wrote.is_ok() {
+                wrote = serde_json::to_string(&n).map_err(std::io::Error::other).and_then(|l| writeln!(out, "{l}"));
+            }
+        })?;
+        wrote.and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+        Ok::<_, String>(cost)
+    };
+    match run() {
+        Ok(c) => {
+            eprintln!("{} immagini, {:.2} ms di CPU l'una; audio {:.0} s, {:.1} ms di CPU al secondo", c.frames, c.frame_ms / c.frames.max(1) as f64, c.audio_s, c.audio_ms / c.audio_s);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("ludus: {e}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -79,6 +122,28 @@ fn reflex_test(rule: &str, session: &str, rest: &[&str]) -> ExitCode {
     }
 }
 
+/// `settings`: una riga per voce, e le sicurezze che non si cambiano.
+fn settings(cmd: Command) -> ExitCode {
+    let Some(mut client) = connect() else { return ExitCode::FAILURE };
+    let (report, error) = match client.call(cmd) {
+        Ok(reply) => (reply.settings, reply.error.unwrap_or_default()),
+        Err(e) => (None, e.to_string()),
+    };
+    let Some(report) = report else {
+        eprintln!("ludus: {error}");
+        return ExitCode::FAILURE;
+    };
+    for r in report.rows {
+        let whose = if r.mine { format!("scelta tua, iniziale {}", r.start.unwrap_or_default()) } else { "iniziale".into() };
+        let held = r.held.map(|h| format!("  comanda {}={}", h.var, h.value)).unwrap_or_default();
+        println!("{}  {}  ({whose}){held}{}", r.setting, r.value, r.refused.map(|why| format!("  {why}")).unwrap_or_default());
+    }
+    for s in report.safeguards {
+        println!("[non si cambia] {}: {}", s.name, s.value);
+    }
+    ExitCode::SUCCESS
+}
+
 /// `reflex list`: una riga per regola nel motore del demone.
 fn reflex_list() -> ExitCode {
     let Some(mut client) = connect() else { return ExitCode::FAILURE };
@@ -105,7 +170,7 @@ fn reflex_list() -> ExitCode {
     }
 }
 
-/// `sound cut|scan|tune`: lavorano offline su una sessione registrata, senza demone (logica in `ludusd::sound_cli`).
+/// `sound cut|scan|tune|find`: lavorano offline su una sessione registrata, senza demone (logica in `ludusd::sound_cli` e `sound_find`).
 fn sound(args: &[&str]) -> ExitCode {
     use ludusd::sound_cli as sc;
     use std::path::{Path, PathBuf};
@@ -139,6 +204,32 @@ fn sound(args: &[&str]) -> ExitCode {
                 return Err(USAGE.to_string());
             }
             print!("{}", sc::format_tune(&sc::tune(Path::new(sample), &sessions, &marks)?));
+            Ok(())
+        })(),
+        ["find", rest @ ..] => (|| {
+            use ludusd::sound_find as sf;
+            let (mut sessions, mut out, mut o) = (Vec::new(), None, sf::Options::default());
+            let mut it = rest.iter();
+            while let Some(a) = it.next() {
+                if !a.starts_with("--") {
+                    sessions.push(PathBuf::from(a));
+                    continue;
+                }
+                let v = it.next().ok_or_else(|| format!("{a} senza valore"))?;
+                match *a {
+                    "--out" => out = Some(PathBuf::from(v)),
+                    "--mark-text" => o.mark_text = v.to_string(),
+                    "--buttons" => o.buttons = sf::parse_buttons(v)?,
+                    "--before" => o.before_ms = v.parse().map_err(|_| format!("--before {v}"))?,
+                    "--len" => o.len_ms = v.parse().map_err(|_| format!("--len {v}"))?,
+                    _ => return Err(USAGE.to_string()),
+                }
+            }
+            let Some(out) = out.filter(|_| !sessions.is_empty()) else { return Err(USAGE.to_string()) };
+            sc::sample_id(&out)?;
+            let report = sf::find(&sessions, &o)?;
+            print!("{}", sf::format(&report, &sessions));
+            sf::write(&report, &out)?.iter().for_each(|p| println!("{}", p.display()));
             Ok(())
         })(),
         _ => Err(USAGE.to_string()),
