@@ -203,6 +203,17 @@ fn cross_is_refused_on_a_payment_screen() {
     assert!(presses(&f.pad).is_empty());
 }
 
+/// La decisione di aspettare la lettura vale per schermata e colore: un suono non aspetta, nemmeno con l'OCR spento.
+#[test]
+fn cross_from_a_sound_does_not_wait_for_the_ocr() {
+    let mut f = fixture("cross-audio");
+    let r = rule(&f.triggers, "cross", |r| r["do"] = "X".into());
+    assert!(assist(&mut f.client, vec![r], false, None).ok);
+    assert_eq!(feed(&f.daemon, &f.session, false).1, 1);
+    let seen = until(&mut f.client, |k| matches!(k, EventKind::Safety { .. } | EventKind::ReflexFired { .. }));
+    assert!(matches!(seen.last(), Some(EventKind::ReflexFired { shadow: false, .. })), "{seen:?}");
+}
+
 #[test]
 fn ttl_turns_assistance_and_reflexes_off() {
     let mut f = fixture("ttl");
@@ -250,4 +261,50 @@ fn list_enable_disable_control_the_loaded_rules() {
 #[test]
 fn step_gap_is_the_same_in_engine_and_mixer() {
     assert_eq!(u64::from(ludus_reflex::engine::STEP_GAP_MS), ludus_pad::mixer::STEP_GAP_MS);
+}
+
+/// Due scatti dello stesso gruppo: il secondo toglie dal mixer ciò che il primo non ha ancora premuto.
+#[test]
+fn a_new_fire_cancels_what_its_group_still_has_to_press() {
+    let mut f = fixture("group");
+    let r = rule(&f.triggers, "dodge", |r| {
+        r["do"] = "[O; +600 R1]".into();
+        r["group"] = "dodge".into();
+        r["cooldown_ms"] = 0.into();
+    });
+    assert!(assist(&mut f.client, vec![r], false, None).ok);
+    assert_eq!(feed(&f.daemon, &f.session, false).1 + feed(&f.daemon, &f.session, false).1, 2);
+    let seen = until(&mut f.client, |k| matches!(k, EventKind::ActionCancelled(_)));
+    let first = seen.iter().find_map(|k| if let EventKind::ActionStarted(a) = k { Some(&a.action_id) } else { None });
+    let Some(EventKind::ActionCancelled(c)) = seen.last() else { unreachable!() };
+    assert_eq!(Some(&c.action_id), first, "si annulla la prima, non la seconda");
+    until(&mut f.client, |k| matches!(k, EventKind::ActionDone(_)));
+    assert_eq!(presses(&f.pad).iter().filter(|p| p.1 == Button::R1).count(), 1);
+}
+
+/// Come sopra fra regole diverse: il segnale d'attacco e poi la perfetta (piano di schivata imparato).
+#[test]
+fn another_rule_of_the_group_cancels_too() {
+    let mut f = fixture("group-two");
+    let of = |id: &str, lan: &str| {
+        rule(&f.triggers, id, |r| {
+            r["id"] = id.into();
+            r["do"] = lan.into();
+            r["group"] = "dodge".into();
+        })
+    };
+    let rules = vec![of("cue", "[+50 O; +510 R1]"), of("perfect", "[+265 L1]")];
+    assert!(assist(&mut f.client, rules, false, None).ok);
+    assert_eq!(feed(&f.daemon, &f.session, false).1, 2, "lo stesso suono fa scattare tutte e due");
+    until(&mut f.client, |k| matches!(k, EventKind::ActionDone(_)));
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(presses(&f.pad).iter().map(|p| p.1).collect::<Vec<_>>(), [Button::L1], "resta solo l'ultima");
+}
+
+#[test]
+fn a_fired_condition_on_a_rule_not_loaded_is_refused() {
+    let mut f = fixture("fired");
+    let r = rule(&f.triggers, "dodge", |r| r["when"] = serde_json::json!({"all": [r["when"].clone(), {"fired": "zzz_dogde", "within_ms": 1500}]}));
+    let reply = assist(&mut f.client, vec![r], false, None);
+    assert!(!reply.ok && reply.error.as_deref().unwrap_or_default().contains("zzz_dogde"), "{reply:?}");
 }

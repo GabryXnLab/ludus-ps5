@@ -96,7 +96,7 @@ fn a_boost_beside_a_short_name_is_not_its_value() {
 fn sources(told: &[(&str, usize)]) -> (RoleGuide, RoleGuide) {
     let mains = MAINS.iter().enumerate().map(|(n, m)| ((n + 1).to_string(), vec![strings(&[m])])).collect();
     let sets = told.iter().map(|(s, n)| (s.to_string(), *n)).collect();
-    (guide(&[("W", 4), ("T", 2)]), GoalGuide { role: "a".into(), source: "wiki".into(), sets, mains, ..Default::default() }.wants())
+    (guide(&[("W", 4), ("T", 2)]), GoalGuide { role: "a".into(), source: "wiki".into(), sets, mains, ..Default::default() }.wants(&Default::default()))
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn where_the_sources_disagree_on_the_main_set_the_game_wins_and_nothing_of_it_is
     };
     let (own, told) = sources(&[("X", 4), ("T", 2)]);
     let mut lent = [own.clone()];
-    floors::lend(&mut lent, &[told]);
+    floors::lend(&Default::default(), &mut lent, &[told]);
     let dissent = lent[0].dissent.clone().unwrap();
     assert_eq!((dissent.source.as_str(), dissent.disputed), ("wiki", strings(&["W", "X"])));
     assert_eq!((&lent[0].sets, lent[0].pieces.get("X")), (&own.sets, Some(&4)), "vale il gioco; scelto l'altro, si sa quanti pezzi");
@@ -129,7 +129,7 @@ fn where_the_sources_disagree_on_the_main_set_the_game_wins_and_nothing_of_it_is
     // Basta un set da quattro in comune; e dove il gioco non distingue i set non c'è disaccordo.
     let (own, told) = sources(&[("W", 4), ("X", 2)]);
     let mut same = [own.clone(), RoleGuide { pieces: Default::default(), ..own }];
-    floors::lend(&mut same[..1], &[told]);
-    floors::lend(&mut same[1..], &[sources(&[("X", 4)]).1]);
+    floors::lend(&Default::default(), &mut same[..1], &[told]);
+    floors::lend(&Default::default(), &mut same[1..], &[sources(&[("X", 4)]).1]);
     assert_eq!((same[0].dissent.clone(), same[1].dissent.clone(), same[1].pieces.len()), (None, None, 0));
 }

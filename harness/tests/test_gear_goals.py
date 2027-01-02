@@ -146,7 +146,13 @@ def test_alternatives_of_other_guides_follow_the_wiki_ones(tmp_path):
     new = gg.with_alternatives([silent], path)[1]
     assert (new["role"], new["floors"], new["mains"], new["missing"]) == ("9", {"energy": 120.0}, {}, [gg.NO_GUIDE])
 
-    for wrong in ({"role": "9"}, {"mains": {"cost3": [["energy"]]}}, {"mains": {"cost3": [["aero", "inventata"]]}}):
+    # Il pezzo principale: a chi non ne ha uno, mai sopra quello della wiki.
+    named = {"source": "altra", "leads": ["Adam"], "lead_slot": "cost4"}
+    path.write_text(json.dumps([{"role": role, **named} for role in ("1", "2")]))
+    one, two = gg.with_alternatives([silent, told | {"leads": ["Eva"], "lead_slot": "cost4"}], path)
+    assert (one["leads"], one["lead_slot"], two["leads"]) == (["Adam"], "cost4", ["Eva"])
+
+    for wrong in ({"role": "9"}, {"leads": ["Adam"]}, {"mains": {"cost3": [["energy"]]}}, {"mains": {"cost3": [["aero", "inventata"]]}}):
         path.write_text(json.dumps([{"role": "1", **extra, **wrong}]))
         with pytest.raises(gg.ImportFailed):
             gg.with_alternatives([silent], path)

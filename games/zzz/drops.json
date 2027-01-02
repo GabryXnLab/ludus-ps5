@@ -1,0 +1,161 @@
+{
+ "game": "zzz",
+ "rarity": 4,
+ "farms": [
+  {
+   "id": "routine_cleanup",
+   "energy": {
+    "value": 60,
+    "source": "https://sportskeeda.com/esports/zenless-zone-zero-routine-cleanup-guide",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "pieces": {
+    "p": {
+     "2": 0.5,
+     "3": 0.5
+    },
+    "source": "https://zenless-zone-zero.fandom.com/wiki/Area_Patrol (2-3 dischi S a giro, campione non detto): la ripartizione è ipotizzata",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "slots": {
+    "p": {
+     "1": 0.1667,
+     "2": 0.1667,
+     "3": 0.1667,
+     "4": 0.1667,
+     "5": 0.1666,
+     "6": 0.1666
+    },
+    "source": "nessuna fonte: posti ipotizzati alla pari",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "sets": {
+    "p": [
+     0.5,
+     0.5
+    ],
+    "source": "nessuna fonte: due set per nemico, ipotizzati alla pari",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   }
+  }
+ ],
+ "mains": {
+  "4": {
+   "p": {
+    "hp_pct": 0.1429,
+    "atk_pct": 0.2714,
+    "def_pct": 0.1571,
+    "crit_rate": 0.1857,
+    "crit_dmg": 0.1,
+    "proficiency": 0.1429
+   },
+   "source": "primi 604 dei 2.193 dischi S del proprietario (lettura dell'1/1/2027); ordine del magazzino, non un campione casuale; primi dischi del magazzino, ordine non casuale: stima",
+   "sample": 70,
+   "verified": false,
+   "estimate": true
+  },
+  "5": {
+   "p": {
+    "hp_pct": 0.1444,
+    "atk_pct": 0.2333,
+    "def_pct": 0.2556,
+    "pen_ratio": 0.0667,
+    "physical": 0.0556,
+    "fire": 0.0556,
+    "ice": 0.1222,
+    "electric": 0.0444,
+    "ether": 0.0222,
+    "wind": 0.0
+   },
+   "source": "primi 604 dei 2.193 dischi S del proprietario (lettura dell'1/1/2027); ordine del magazzino, non un campione casuale; primi dischi del magazzino, ordine non casuale: stima",
+   "sample": 90,
+   "verified": false,
+   "estimate": true
+  },
+  "6": {
+   "p": {
+    "hp_pct": 0.1885,
+    "atk_pct": 0.1639,
+    "def_pct": 0.1721,
+    "mastery_pct": 0.1967,
+    "impact_pct": 0.1394,
+    "energy_pct": 0.1394
+   },
+   "source": "primi 604 dei 2.193 dischi S del proprietario (lettura dell'1/1/2027); ordine del magazzino, non un campione casuale; primi dischi del magazzino, ordine non casuale: stima",
+   "sample": 122,
+   "verified": false,
+   "estimate": true
+  }
+ },
+ "credits": {
+  "per_exp": 1.5,
+  "rarities": {
+   "4": [
+    {
+     "to": 3,
+     "credits": 3600
+    },
+    {
+     "to": 6,
+     "credits": 7920
+    },
+    {
+     "to": 9,
+     "credits": 12240
+    },
+    {
+     "to": 12,
+     "credits": 19080
+    },
+    {
+     "to": 15,
+     "credits": 29160
+    }
+   ],
+   "3": [
+    {
+     "to": 3,
+     "credits": 3015
+    },
+    {
+     "to": 6,
+     "credits": 6645
+    },
+    {
+     "to": 9,
+     "credits": 10290
+    },
+    {
+     "to": 12,
+     "credits": 16050
+    }
+   ],
+   "2": [
+    {
+     "to": 3,
+     "credits": 1800
+    },
+    {
+     "to": 6,
+     "credits": 3960
+    },
+    {
+     "to": 9,
+     "credits": 6240
+    }
+   ]
+  },
+  "source": "https://zenless-zone-zero.fandom.com/wiki/Drive_Disc (72.000 Dennies per 48.000 esperienza in S, letto nel riassunto della ricerca, non nella pagina); sotto il grado S si suppone lo stesso rapporto",
+  "sample": null,
+  "verified": false,
+  "estimate": true
+ }
+}

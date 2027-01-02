@@ -11,3 +11,10 @@
 {"why": "assist senza max_fires", "doc": {"id": "r", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"audio": "c"}, "do": "R1", "cooldown_ms": 400}}
 {"why": "assist senza cooldown_ms", "doc": {"id": "r", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"audio": "c"}, "do": "R1", "max_fires": 20}}
 {"why": "assist con una macro invece del testo LAN", "doc": {"id": "r", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"audio": "c"}, "do": {"macro": "m"}, "cooldown_ms": 400, "max_fires": 20}}
+{"why": "min_share zero", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"color": [1, 2, 3], "roi": [0, 0, 10, 10], "min_share": 0}, "do": "X"}}
+{"why": "min_share oltre 1", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"color": [1, 2, 3], "roi": [0, 0, 10, 10], "min_share": 1.5}, "do": "X"}}
+{"why": "red_cross senza soglia", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"red_cross": [640, 460], "roi": [0, 0, 10, 10]}, "do": "X"}}
+{"why": "red_cross fuori schermo", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"red_cross": [1280, 460], "roi": [0, 0, 10, 10], "threshold": 0.5}, "do": "X"}}
+{"why": "tilt oltre 45", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"red_cross": [640, 460], "roi": [0, 0, 10, 10], "threshold": 0.5, "tilt": [0, 46]}, "do": "X"}}
+{"why": "fired senza within_ms", "doc": {"id": "r", "owner": "system", "scope": "ps5", "when": {"all": [{"event": "x"}, {"fired": "a"}]}, "do": "X"}}
+{"why": "group con maiuscole", "doc": {"id": "r", "owner": "system", "scope": "ps5", "group": "Dodge", "when": {"event": "x"}, "do": "X"}}

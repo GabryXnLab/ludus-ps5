@@ -4,10 +4,12 @@ use kosmos::prelude::*;
 use ludus_panel::Loaded;
 use ludus_panel::state::RoleRow;
 
+use crate::shell::RoleSort;
 use crate::studio::{RoleFilter, Studio};
-use crate::views::{score_pill, tagged, thumb};
+use crate::views::{compare_roles, luck_pill, quality_pill, thumb};
 
 const FILTERS: [&str; 3] = ["Tutti", "Modificati", "Senza guida"];
+const SORTS: [&str; 2] = ["Qualità", "Fortuna"];
 
 pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
     let shell_ent = studio.shell.clone();
@@ -58,10 +60,17 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
                 })
                 .collect();
 
-            // Se si cerca per nome, priorità a chi inizia con la query.
-            if !query.is_empty() {
-                filtered.sort_by_key(|(r, _, _)| !r.name.to_lowercase().starts_with(&query));
-            }
+            // Ordine per qualità o fortuna nei due versi; con una ricerca testuale, prima chi inizia col testo.
+            let sort = studio.role_sort;
+            let best_first = studio.role_best_first;
+            filtered.sort_by(|(a, _, _), (b, _, _)| {
+                let prefix = if query.is_empty() {
+                    std::cmp::Ordering::Equal
+                } else {
+                    (!a.name.to_lowercase().starts_with(&query)).cmp(&!b.name.to_lowercase().starts_with(&query))
+                };
+                prefix.then_with(|| compare_roles(a, b, sort, best_first))
+            });
 
             let shown = filtered.len();
             let total = game.roles.len();
@@ -98,7 +107,9 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
                             .gap(Spacing::S1)
                             .items(Items::Center)
                             .when(touched, |row| row.child(Dot::new(Tone::Accent)))
-                            .child(tagged(SharedString::from(format!("ro-el-{}", r.id)), element, "elemento", score_pill(r.total)));
+                            .when_some(element, |row, path| {
+                                row.child(thumb(SharedString::from(format!("ro-el-{}", r.id)), Some(path), "elemento", TileSize::Xs))
+                            });
 
                         let detail = if no_guide && !touched {
                             "senza guida".to_owned()
@@ -106,9 +117,16 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
                             r.worn_short.clone()
                         };
 
+                        let metrics = Row::new()
+                            .gap(Spacing::S1)
+                            .items(Items::Center)
+                            .child(quality_pill(r.gear))
+                            .child(luck_pill(r.luck));
+
                         ListRow::new(SharedString::from(format!("ro-{}", r.id)), r.name.clone())
                             .leading(thumb(SharedString::from(format!("ro-av-{}", r.id)), game.icon(|i| &i.roles, &r.id), &r.name, TileSize::Sm))
                             .detail(detail)
+                            .below(metrics)
                             .trailing(trailing)
                             .selected(selected)
                             .on_click(move |_, _, cx| {
@@ -122,8 +140,20 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
             };
 
             let filter_ent = this.clone();
-            let overview_shell = shell_ent.clone();
+            let sort_ent = this.clone();
+            let dir_ent = this;
+            let overview_shell = shell_ent;
             let overview_selected = open_id.is_none();
+            let dir_icon = if studio.role_best_first {
+                IconName::ArrowDownWideNarrow
+            } else {
+                IconName::ArrowUpNarrowWide
+            };
+            let dir_label = if studio.role_best_first {
+                "Ordine: dal migliore al peggiore (clicca per invertire)"
+            } else {
+                "Ordine: dal peggiore al migliore (clicca per invertire)"
+            };
             let overview_row = ListRow::new("ro-overview", "Panoramica")
                 .leading(
                     IconTile::new(IconName::LayoutDashboard)
@@ -158,6 +188,29 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
                             cx.notify();
                         });
                     }),
+                )
+                .child(
+                    Row::new()
+                        .gap(Spacing::S1)
+                        .items(Items::Center)
+                        .child(
+                            Frame::new().grow().no_min_w().child(
+                                Segmented::new("studio-role-sort", SORTS, studio.role_sort.index()).on_select(move |i, _, cx| {
+                                    sort_ent.update(cx, |s, cx| {
+                                        s.role_sort = RoleSort::from_index(i);
+                                        cx.notify();
+                                    });
+                                }),
+                            ),
+                        )
+                        .child(
+                            IconButton::new("studio-role-dir", dir_icon, dir_label).on_click(move |_, _, cx| {
+                                dir_ent.update(cx, |s, cx| {
+                                    s.role_best_first = !s.role_best_first;
+                                    cx.notify();
+                                });
+                            }),
+                        ),
                 )
                 .child(list)
                 .into_any_element()

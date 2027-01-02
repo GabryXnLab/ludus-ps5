@@ -16,7 +16,7 @@ fn sources() -> (Vec<RoleGuide>, Vec<RoleGuide>) {
     let calculated = rows.iter().map(|(role, w, _)| RoleGuide { role: role.to_string(), weights: w.iter().map(|(s, w)| (s.to_string(), *w)).collect(), ..Default::default() });
     let told = rows.iter().map(|(role, _, tiers)| {
         let priority = tiers.iter().map(|t| t.iter().map(|s| s.to_string()).collect()).collect();
-        GoalGuide { role: role.to_string(), priority, ..Default::default() }.wants()
+        GoalGuide { role: role.to_string(), priority, ..Default::default() }.wants(&Default::default())
     });
     (calculated.collect(), told.collect())
 }
@@ -32,7 +32,7 @@ fn large_differences_between_the_sources_are_reported() {
 #[test]
 fn nothing_the_guide_names_weighs_less_than_what_it_does_not() {
     let (mut calculated, told) = sources();
-    floors::lend(&mut calculated, &told);
+    floors::lend(&Default::default(), &mut calculated, &told);
     for (guide, told) in calculated.iter().zip(&told) {
         let named = told.weights.keys().map(|s| guide.weight(s)).fold(f64::MAX, f64::min);
         let rest = guide.weights.iter().filter(|(s, _)| !told.weights.contains_key(*s)).map(|(_, w)| *w).fold(0.0, f64::max);
@@ -44,14 +44,14 @@ fn nothing_the_guide_names_weighs_less_than_what_it_does_not() {
 
 #[test]
 fn a_silent_guide_changes_nothing_and_a_choice_by_hand_wins() {
-    let told = ranked(&[vec!["crit_rate".into()], vec!["atk_pct".into()]]);
+    let told = ranked(&Default::default(), &[vec!["crit_rate".into()], vec!["atk_pct".into()]]);
     let calculated = [("energy".to_string(), 1.0), ("heavy".to_string(), 0.2)].into();
-    assert_eq!(blend(&calculated, &Default::default()), calculated);
-    let mixed = blend(&calculated, &told);
+    assert_eq!(blend(&Default::default(), &calculated, &Default::default()), calculated);
+    let mixed = blend(&Default::default(), &calculated, &told);
     assert_eq!(["crit_rate", "atk_pct", "energy", "heavy"].map(|s| mixed[s]), [1.0, 0.7, 0.5, 0.2]);
 
     let mut guides = [RoleGuide { role: "a".into(), weights: calculated, ..Default::default() }];
-    floors::lend(&mut guides, &[RoleGuide { role: "a".into(), source: "wiki".into(), weights: told, ..Default::default() }]);
+    floors::lend(&Default::default(), &mut guides, &[RoleGuide { role: "a".into(), source: "wiki".into(), weights: told, ..Default::default() }]);
     let mut mine = Choices::default();
     mine.set("a", BASE, Value::Weight("crit_rate".into(), 0.1), Some(&guides[0])).unwrap();
     assert_eq!(mine.guides(&guides)[0].weight("crit_rate"), 0.1);

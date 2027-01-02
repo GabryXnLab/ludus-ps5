@@ -1,0 +1,38 @@
+{
+  "wait_ms": 60,
+  "attack_gap_ms": 300,
+  "facts": {
+    "sound": {"signal": true, "note": "attack (giallo o rosso), control (viola), chain (X dorata): i tre campioni di OneDragon; da solo non dice se si può parare"},
+    "flash": {"signal": true, "note": "gold, red, purple, x. Dalla 3.2 oro = parata, rosso = schivata; prima il rosso diceva anche «punti finiti»"},
+    "points": {"max_age_ms": 3000, "note": "punti d'assistenza, massimo 6: spicchi gialli da 60° attorno all'icona L1, centro (1185,645) e raggio 23 a 1280x720, si spengono in senso orario dall'alto; a 0 l'icona è grigia. Una parata ne costa 1 (Tyrfing, 1/1/2027)"},
+    "next": {"max_age_ms": 1500, "note": "chi entra col cambio al successivo, dal ritratto in alto a sinistra"},
+    "switch_ready": {"max_age_ms": 500, "note": "icona di cambio non grigia"}
+  },
+  "lookups": {
+    "next_enters": {
+      "from": "next",
+      "note": "solo ciò che una fonte dice per nome; chi manca è ignoto e si schiva. Nessun elenco verificato per la 3.x: si completa dal vivo",
+      "table": {"nicole": "parry", "billy": "evade", "rina": "evade", "grace": "evade", "zhu_yuan": "evade", "astra_yao": "evade"}
+    }
+  },
+  "actions": {
+    "dodge": {"lan": "R1", "cooldown_ms": 300},
+    "parry": {"lan": "L1", "cooldown_ms": 500}
+  },
+  "fallback": "dodge",
+  "rules": [
+    {"id": "control_first_hit", "when": [{"fact": "flash", "is": ["purple"]}], "do": "dodge", "why": "il primo colpo di controllo non si para"},
+    {"id": "red", "when": [{"fact": "flash", "is": ["red"]}], "do": "dodge", "why": "il rosso non si para"},
+    {
+      "id": "parry",
+      "when": [
+        {"fact": "flash", "is": ["gold", "x"]},
+        {"fact": "points", "min": 1},
+        {"fact": "switch_ready", "is": [true]},
+        {"fact": "next_enters", "is": ["parry"]}
+      ],
+      "do": "parry",
+      "why": "oro, punti disponibili e chi entra para: stordisce di più e interrompe l'attacco"
+    }
+  ]
+}

@@ -7,7 +7,8 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use ludus_proto::Event;
+use ludus_proto::{Event, EventKind};
+use ludus_reflex::Outcome;
 
 use crate::reflex;
 use super::Daemon;
@@ -50,11 +51,18 @@ impl Daemon {
     /// Un frame BGRx al tempo `t_ms`. Senza assistenza accesa non fa nulla.
     pub(super) fn reflex_frame(&self, t_ms: u64, width: u32, height: u32, bgrx: &[u8]) {
         let arrived = Instant::now();
+        self.switches_frame(t_ms, width, height, bgrx);
         let (outcomes, shadow) = match self.reflex.lock().unwrap().as_mut() {
-            Some(a) => (a.engine.on_frame(t_ms, width, height, bgrx), a.shadow),
+            Some(a) => {
+                let out = a.engine.on_frame(t_ms, width, height, bgrx);
+                // i cambi di schermata vengono da questo stesso thread: il numero è quello di questo frame
+                let screens = self.guard.lock().unwrap().screens;
+                (a.hold(out, t_ms, Some(screens), arrived), a.shadow)
+            }
             None => return,
         };
         self.reflex_apply(outcomes, shadow, arrived);
+        self.reflex_release(t_ms);
     }
 
     /// Schermata cambiata, eventi nuovi e ttl scaduti al tempo `now_ms`. Va chiamata senza lock in mano.
@@ -66,23 +74,43 @@ impl Daemon {
             return;
         }
         let (mut screen, mut events) = (None, Vec::new());
+        let (mut current, mut screens) = (None, 0);
         if let Some(feed) = slot.as_mut() {
+            // prima della schermata: un evento che la contraddice parla allora di una già passata
+            events = feed.drain();
             let state = self.state.lock().unwrap();
+            screens = self.guard.lock().unwrap().screens;
+            current.clone_from(&state.screen);
             if feed.screen.as_ref() != Some(&state.screen) {
                 screen = Some(state.screen.clone());
                 feed.screen.clone_from(&screen);
             }
             drop(state);
-            events = feed.drain();
         }
         let (outcomes, shadow) = match self.reflex.lock().unwrap().as_mut() {
             Some(a) => {
                 let mut out = a.engine.tick(now_ms);
                 if let Some(screen) = screen {
-                    out.extend(a.engine.on_screen(now_ms, screen.as_deref()));
+                    let fired = a.engine.on_screen(now_ms, screen.as_deref());
+                    out.extend(a.hold(fired, now_ms, Some(screens), arrived));
                 }
-                for key in events.iter().filter_map(|e| reflex::event_key(&e.kind)) {
-                    out.extend(a.engine.on_event(now_ms, &key));
+                for e in &events {
+                    let Some(key) = reflex::event_key(&e.kind) else { continue };
+                    let mut fired = a.engine.on_event(now_ms, &key);
+                    let seen = match &e.kind {
+                        EventKind::ScreenChanged { screen, .. } => Some(Some(screen)),
+                        EventKind::UnknownScreen { .. } => Some(None),
+                        _ => None,
+                    };
+                    if seen.is_some() {
+                        for o in &mut fired {
+                            if let Outcome::Fired(f) = o {
+                                f.visual = true;
+                            }
+                        }
+                    }
+                    let passed = seen.is_some_and(|s| s != current.as_ref());
+                    out.extend(a.hold(fired, now_ms, (!passed).then_some(screens), arrived));
                 }
                 (out, a.shadow)
             }
@@ -90,6 +118,7 @@ impl Daemon {
         };
         drop(slot);
         self.reflex_apply(outcomes, shadow, arrived);
+        self.reflex_release(now_ms);
     }
 }
 
@@ -98,7 +127,7 @@ mod tests {
     use super::*;
 
     use ludus_proto::event::{GoalEvent, GoalFailReason, SuspendReason};
-    use ludus_proto::{Command, EventKind};
+    use ludus_proto::Command;
     use ludus_reflex::{Engine, Rule};
 
     use super::super::test_support::{call, wait_until};
@@ -111,7 +140,7 @@ mod tests {
         let mut engine = Engine::new();
         engine.add(Rule::parse(&rule).unwrap(), 0, &mut |_| Err("nessun campione".into())).unwrap();
         // in quest'ordine, come `assist_on`: il mixer butta il `Feed` di un motore non armato
-        *d.reflex.lock().unwrap() = Some(reflex::Armed { engine, shadow: false });
+        *d.reflex.lock().unwrap() = Some(reflex::Armed::new(engine, false));
         *d.reflex_feed.lock().unwrap() = Some(Feed::new(&d));
         (d, tap)
     }

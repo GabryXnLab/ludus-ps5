@@ -10,7 +10,8 @@ publish = false
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Un numero riletto da un file è quello scritto: i codici dei piani e i registri si confrontano per intero.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 ludus-proto = { path = "crates/ludus-proto" }
 ludus-pad = { path = "crates/ludus-pad" }
 ludus-sense = { path = "crates/ludus-sense" }
@@ -19,6 +20,8 @@ ludus-rec = { path = "crates/ludus-rec" }
 ludus-life = { path = "crates/ludus-life" }
 ludus-gear = { path = "crates/ludus-gear" }
 ludus-tour = { path = "crates/ludus-tour" }
+ludus-settings = { path = "crates/ludus-settings" }
+ludus-react = { path = "crates/ludus-react" }
 
 # Dipendenze ottimizzate anche in debug: i test della percezione decodificano decine di PNG
 # (60 s senza, ~2 s con).

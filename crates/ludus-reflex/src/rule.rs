@@ -25,13 +25,17 @@ pub struct Hysteresis {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Leaf {
     Template { name: String, roi: Roi, threshold: Option<f64> },
-    Color { rgb: [u8; 3], roi: Roi, tolerance: Option<u8> },
+    Color { rgb: [u8; 3], roi: Roi, tolerance: Option<u8>, min_share: Option<f64> },
+    /// Rette rosse che si incrociano attorno ad `at`; `tilt`: gradi minimi e massimi dall'asse più vicino.
+    RedCross { at: [u32; 2], roi: Roi, threshold: f64, tilt: [u32; 2] },
     Hash { hash: u64, roi: Roi, max_distance: Option<u32> },
     Ocr { regex: String, roi: Roi },
     Audio { sample: String, threshold: Option<f64> },
     /// Id o glob (`*`); `negate` se il testo iniziava con `!`.
     Screen { pattern: String, negate: bool },
     Event(String),
+    /// La regola `rule` è scattata da meno di `within_ms`. Da sola non fa scattare niente: accompagna un altro segnale.
+    Fired { rule: String, within_ms: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +75,8 @@ pub struct Rule {
     pub priority: Priority,
     pub wake_agent: bool,
     pub assist: bool,
+    /// Uno scatto annulla ciò che resta da premere dello scatto precedente dello stesso gruppo.
+    pub group: Option<String>,
     pub version: Option<u64>,
 }
 
@@ -85,7 +91,7 @@ impl Rule {
         let o = obj(v, "regola")?;
         only(o, "regola", &[
             "id", "owner", "scope", "when", "do", "cooldown_ms", "max_fires", "ttl_s", "rate_limit", "priority", "wake_agent",
-            "assist", "version",
+            "assist", "group", "version",
         ])?;
         let get = |k: &str| o.get(k).ok_or_else(|| format!("manca «{k}»"));
         let id = string(get("id")?, "id")?;
@@ -127,6 +133,10 @@ impl Rule {
             Some(Some("plan")) => Priority::Plan,
             _ => return Err("priority: safety|owner|reflex|skill|plan".into()),
         };
+        let group = o.get("group").map(|v| string(v, "group")).transpose()?;
+        if group.as_deref().is_some_and(|g| !is_ident(g)) {
+            return Err("group: minuscole, cifre e «_»".into());
+        }
         let flag = |k: &str| o.get(k).map(|v| v.as_bool().ok_or_else(|| format!("{k}: booleano"))).transpose();
         let wake_agent = flag("wake_agent")?.unwrap_or(false);
         let assist = flag("assist")?.unwrap_or(false);
@@ -151,11 +161,11 @@ impl Rule {
                 return Err("una regola di assistenza preme solo testo LAN".into());
             }
         }
-        Ok(Rule { id, owner, scope, when, act, cooldown_ms, max_fires, ttl_s, rate_limit, priority, wake_agent, assist, version })
+        Ok(Rule { id, owner, scope, when, act, cooldown_ms, max_fires, ttl_s, rate_limit, priority, wake_agent, assist, group, version })
     }
 }
 
-const KINDS: [&str; 10] = ["template", "color", "hash", "ocr", "audio", "screen", "event", "all", "any", "not"];
+const KINDS: [&str; 12] = ["template", "color", "red_cross", "hash", "ocr", "audio", "screen", "event", "fired", "all", "any", "not"];
 const HYST: [&str; 3] = ["stable_ms", "hold_frames", "release_frames"];
 
 fn leaf_condition(v: &Value) -> R<Condition> {
@@ -166,14 +176,16 @@ fn leaf_condition(v: &Value) -> R<Condition> {
     };
     let fields: &[&str] = match kind {
         "template" => &["template", "roi", "threshold"],
-        "color" => &["color", "roi", "tolerance"],
+        "color" => &["color", "roi", "tolerance", "min_share"],
+        "red_cross" => &["red_cross", "roi", "threshold", "tilt"],
         "hash" => &["hash", "roi", "max_distance"],
         "ocr" => &["ocr", "roi"],
         "audio" => &["audio", "threshold"],
         "screen" => &["screen"],
+        "fired" => &["fired", "within_ms"],
         _ => &[],
     };
-    let hyst_ok = !matches!(kind, "event" | "not");
+    let hyst_ok = !matches!(kind, "event" | "fired" | "not");
     for k in o.keys() {
         if k != kind && !fields.contains(&k.as_str()) && !(hyst_ok && HYST.contains(&k.as_str())) {
             return Err(format!("condizione «{kind}»: campo «{k}» non ammesso"));
@@ -186,7 +198,7 @@ fn leaf_condition(v: &Value) -> R<Condition> {
             .map(|v| v.as_f64().filter(|x| (0.0..=1.0).contains(x)).ok_or_else(|| format!("{k}: numero in [0, 1]")))
             .transpose()
     };
-    let text = if kind == "color" { String::new() } else { string(&o[kind], kind)? };
+    let text = if matches!(kind, "color" | "red_cross") { String::new() } else { string(&o[kind], kind)? };
     let leaf = match kind {
         "template" => {
             nonempty(&text, kind)?;
@@ -199,7 +211,23 @@ fn leaf_condition(v: &Value) -> R<Condition> {
                 *d = int(s, "color", 0, 255)? as u8;
             }
             let tolerance = o.get("tolerance").map(|v| int(v, "tolerance", 0, 255).map(|t| t as u8)).transpose()?;
-            Leaf::Color { rgb, roi: roi()?, tolerance }
+            let min_share = o
+                .get("min_share")
+                .map(|v| v.as_f64().filter(|x| *x > 0.0 && *x <= 1.0).ok_or("min_share: numero in (0, 1]"))
+                .transpose()?;
+            Leaf::Color { rgb, roi: roi()?, tolerance, min_share }
+        }
+        "red_cross" => {
+            let pair = |v: &Value, k: &str, max: [u64; 2]| -> R<[u32; 2]> {
+                let a = v.as_array().filter(|a| a.len() == 2).ok_or_else(|| format!("{k}: due interi"))?;
+                Ok([int(&a[0], k, 0, max[0])? as u32, int(&a[1], k, 0, max[1])? as u32])
+            };
+            let tilt = o.get("tilt").map_or(Ok([0, 45]), |v| pair(v, "tilt", [45, 45]))?;
+            if tilt[0] > tilt[1] {
+                return Err("tilt: minimo e massimo in quest'ordine".into());
+            }
+            let threshold = o.get("threshold").and_then(Value::as_f64).filter(|x| *x > 0.0 && *x <= 1.0).ok_or("red_cross: threshold in (0, 1]")?;
+            Leaf::RedCross { at: pair(&o["red_cross"], "red_cross", [1279, 719])?, roi: roi()?, threshold, tilt }
         }
         "hash" => {
             if text.len() != 16 || !text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
@@ -230,6 +258,12 @@ fn leaf_condition(v: &Value) -> R<Condition> {
                 return Err(format!("event «{text}»: tipo[.sotto][:dettaglio]"));
             }
             Leaf::Event(text)
+        }
+        "fired" => {
+            if !is_ident(&text) {
+                return Err(format!("fired «{text}»: l'id di una regola"));
+            }
+            Leaf::Fired { rule: text, within_ms: int(o.get("within_ms").ok_or("fired senza within_ms")?, "within_ms", 1, 60_000)? }
         }
         _ => unreachable!(),
     };

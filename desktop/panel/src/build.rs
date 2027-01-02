@@ -1,7 +1,6 @@
 //! La build ideale di un personaggio come la mostra il dettaglio: solo una proposta, la finestra non equipaggia niente.
 
 use ludus_gear::RoleGuide;
-use ludus_gear::score::WRONG_LEAD;
 
 use crate::state::{Game, Panel, PieceRow};
 
@@ -30,6 +29,8 @@ pub struct LeadGap {
     pub owned: usize,
     /// Quello che ci sta intanto, che vale poco perché è un altro pezzo.
     pub stopgap: Option<String>,
+    /// Quanto vale un ripiego in quel posto, da 0 a 1.
+    pub worth: f64,
     /// Ha pezzi indossati non letti: quello giusto può essere fra loro.
     pub unsure: bool,
 }
@@ -44,7 +45,7 @@ impl LeadGap {
             n => format!("{what} Ne hai {n}, ma nessuno entra in questa proposta."),
         };
         match &self.stopgap {
-            Some(name) => format!("{what} Intanto c'è {name}, un ripiego: in quel posto vale il {:.0} %.", WRONG_LEAD * 100.0),
+            Some(name) => format!("{what} Intanto c'è {name}, un ripiego: in quel posto vale il {:.0} %.", self.worth * 100.0),
             None => what,
         }
     }
@@ -89,6 +90,7 @@ impl Game {
             wanted: self.plain_names(&g.leads),
             owned: gear.iter().filter(|p| g.lead(&self.data.profile) == Some(&p.slot) && g.leads.contains(&p.name)).count(),
             stopgap: proposal.picks.iter().find(|p| p.lead == Some(false)).and_then(|p| gear.iter().find(|g| Some(&g.id) == p.gear.as_ref())).map(|g| g.name.clone()),
+            worth: self.data.profile.tuning.wrong_lead,
             unsure: proposal.unread > 0,
         });
         Some(BuildView { lead, now: proposal.now, then: proposal.then, changes, to_level, missing, unread: proposal.unread })

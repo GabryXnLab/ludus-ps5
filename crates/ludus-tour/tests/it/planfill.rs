@@ -143,6 +143,7 @@ fn plan() -> SetPlan {
         set: "Molten Rift".into(),
         keep: [("cost4".to_owned(), keep(&["crit_rate", "crit_dmg"])), ("cost1".to_owned(), keep(&["atk_pct"]))].into(),
         out: [("cost3".to_owned(), "una guida tace".to_owned())].into(),
+        absent: Default::default(),
         leave: BTreeMap::new(),
         count: Default::default(),
         grown: vec![],
@@ -231,5 +232,21 @@ fn one_pass_saves_every_missing_plan() {
         let before = game.saved.clone();
         screens.fill_all(&mut game, &profile, &[plan(), energy.clone()], &mut |set, _| panic!("{set} riaperto")).unwrap();
         assert_eq!(game.saved, before);
+    }
+}
+
+/// Un set che esiste in un costo solo (Shadow of Shattered Dreams, 1/1): l'editor ne mostra solo le righe, e oltre non si va.
+#[test]
+fn a_set_with_one_cost_ends_at_its_last_row() {
+    for only in ["cost4", "cost1"] {
+        let mut game = Game::new();
+        game.screens.enter.clear();
+        let (screens, profile) = (game.screens.clone(), game.profile.clone());
+        // A schermo ci sono solo le righe che il set ha.
+        game.screens.editor.as_mut().unwrap().rows.retain(|(slot, _)| slot == only);
+        let absent = ["cost1", "cost3", "cost4"].into_iter().filter(|s| *s != only).map(str::to_owned).collect();
+        let cells = screens.fill(&mut game, &profile, &SetPlan { absent, ..plan() }).unwrap();
+        assert!(cells.iter().all(|c| c.slot == only));
+        assert_eq!(done(&game), expected().into_iter().filter(|m| m.0 == only).collect::<Vec<_>>());
     }
 }

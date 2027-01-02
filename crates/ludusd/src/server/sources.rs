@@ -9,7 +9,7 @@ use ludus_sense::audio::AudioSource;
 use ludus_sense::source::{FrameSource, SourceConfig};
 
 use super::Daemon;
-use super::recording::{REC_W, REC_H, record};
+use super::recording::record;
 
 const SCREEN_EVERY_MS: u64 = 90;
 impl Daemon {
@@ -38,9 +38,16 @@ impl Daemon {
                 // le condizioni `color` vedono ogni frame elaborato, non solo quelli della cascata
                 d.reflex_frame(t_ms, f.width, f.height, &f.bgrx);
             }
-            let failed = record(&rec, |r| r.push_frame(t_ms, REC_W, REC_H, &f.to_rgb_scaled(REC_W, REC_H)).map(drop));
+            let failed = record(&rec, |r| {
+                let (w, h) = r.frame_size();
+                r.push_frame(t_ms, w, h, &f.to_rgb_scaled(w, h)).map(drop)
+            });
             if let Some(msg) = failed {
                 eprintln!("ludusd: {msg}");
+            }
+            // in fondo: i riflessi hanno già finito con questa immagine
+            if let Some(clips) = daemon.upgrade().as_ref().and_then(|d| d.clips.get()) {
+                clips.frame(t_ms, f);
             }
         }));
     }
@@ -52,6 +59,9 @@ impl Daemon {
             let t_ms = t0.saturating_duration_since(started).as_millis() as u64;
             if let Some(d) = me.upgrade() {
                 d.on_audio(t_ms, pcm);
+                if let Some(clips) = d.clips.get() {
+                    clips.audio(t_ms, pcm);
+                }
             }
             if let Some(msg) = record(&rec, |r| r.push_audio(t_ms, pcm)) {
                 eprintln!("ludusd: {msg}");

@@ -4,16 +4,15 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ludus_gear::catalog::{CatalogRole, Icons};
-use ludus_gear::cost::{self, Cost, Farm, Source};
+use ludus_gear::cost::{self, Farm, Source};
 use ludus_gear::upgrade::Limits;
 use ludus_gear::{Catalog, Gear, Inventory, Role, RoleGuide, advice, score};
 
-use crate::command::{Command, Update};
-use crate::data::{GameData, GameEntry, Loaded, default_limits, full_piece};
+use crate::command::Update;
+use crate::data::{GameData, GameEntry, Loaded, default_limits};
 use crate::ludusd::Daemon;
+use crate::quality::{LuckView, NO_GUIDE, Quality};
 
-/// Di quanto un pezzo trovato deve battere quello che ha già: sotto, il cambio non vale la spesa.
-const MARGIN: f64 = 5.0;
 const WEAKEST_SHOWN: usize = 12;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -21,37 +20,8 @@ pub enum Activity {
     #[default]
     Idle,
     Reading { done: u32, total: Option<u32> },
-    Search(Box<Search>),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Search {
-    pub role: String,
-    pub slot: String,
-    pub target: f64,
-    /// Il pezzo su cui si lavora.
-    pub piece: Option<Attempt>,
-    pub spent: Cost,
-    pub touched: usize,
-    pub limits: Limits,
-    /// Assente finché la ricerca è in corso.
-    pub outcome: Option<Outcome>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Attempt {
-    pub name: String,
-    pub to: u32,
-    pub chance: f64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Outcome {
-    Found { name: String, score: f64 },
-    LimitReached,
-    NoCandidate,
-    Stopped,
-    Failed(String),
+    /// Un ordine in corso: com'è messo lo dice il registro in [`GameData::journal`].
+    Improving { stopping: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +61,8 @@ pub struct RoleRow {
     pub total: Option<f64>,
     pub growth: Option<f64>,
     pub gear: Option<f64>,
+    /// Quanta fortuna ha avuto nei pezzi che indossa, nella modalità in uso: non entra nel punteggio.
+    pub luck: LuckView,
     /// (nome, punteggio) del pezzo peggiore.
     pub worst: Option<(String, f64)>,
     /// «1/5 · costo 4/12 · 4»: quanti pezzi indossa e quanto pesano.
@@ -119,6 +91,7 @@ pub struct PieceRow {
     pub level: u32,
     pub max_level: Option<u32>,
     pub score: Option<f64>,
+    pub luck: LuckView,
     pub main: String,
     /// Id della principale: serve a trovarne l'icona.
     pub main_id: String,
@@ -198,6 +171,8 @@ pub struct Game {
     pub id: String,
     /// Le guide di `catalog` qui sono quelle volute; quelle calcolate stanno in `calculated`.
     pub data: GameData,
+    /// Le guide come le dà il catalogo.
+    pub(crate) imported: Vec<RoleGuide>,
     pub calculated: Vec<RoleGuide>,
     pub limits: Limits,
     pub roles: Vec<RoleRow>,
@@ -205,9 +180,16 @@ pub struct Game {
     /// La build ideale di ognuno: un pezzo non va a due, quindi si calcolano insieme.
     pub proposals: Vec<ludus_gear::build::Proposal>,
     pub farm: crate::farm::FarmView,
+    pub needs: crate::need::NeedView,
+    /// Arriva dopo il resto: lo calcola [`crate::wanted::HuntJob`].
+    pub counsel: crate::wanted::Counsel,
     /// La più forte per prima; ognuna colpisce una debolezza che le altre prima non colpiscono.
     pub squads: Vec<ludus_gear::teams::Squad>,
     pub verdicts: crate::verdicts::Verdicts,
+    /// A che punto è ognuno coi suoi obiettivi.
+    pub aims: BTreeMap<String, crate::aims::AimState>,
+    /// Punteggio e fortuna di ogni pezzo.
+    pub quality: Quality,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -220,17 +202,44 @@ pub struct Panel {
     pub activity: Activity,
     pub detail: Option<RoleDetail>,
     pub edit: crate::edit::Edit,
+    /// Le modifiche che valgono per tutto Ludus. `None` = non ancora lette ([`crate::Paths::load_settings`]): non si cambiano.
+    pub settings: Option<Loaded<ludus_settings::Edits>>,
+    /// Quelle custodite da ludusd, com'erano all'ultima risposta. `None` = non ancora chieste.
+    pub daemon_settings: Option<Result<ludus_proto::settings::Settings, String>>,
+    /// La pagina «Builda e migliora» del personaggio aperto.
+    pub improve: Option<crate::improve::Improve>,
+    /// La pagina degli obiettivi.
+    pub(crate) aims: crate::aims::Aims,
+    /// Il consiglio su cosa farmare, e gli avvisi.
+    pub(crate) hunts: crate::wanted::Hunts,
+    /// I pezzi degli altri: di norma non si toccano.
+    pub others: ludus_gear::improve::Others,
     pub(crate) pending: crate::opening::Pending,
+    pub(crate) grip: crate::settings::Grip,
 }
 
 impl Game {
     pub fn new(id: String, data: GameData) -> Self {
         let limits = data.limits.ready().cloned().unwrap_or_else(|| default_limits(&data.profile));
-        let mut calculated = data.catalog.ready().map(|c| c.guides.clone()).unwrap_or_default();
-        ludus_gear::floors::lend(&mut calculated, data.more.ready().map_or(&[], Vec::as_slice));
-        let mut game = Self { id, calculated, limits, roles: Vec::new(), weakest: Vec::new(), proposals: Vec::new(), farm: crate::farm::FarmView::Unknown, squads: Vec::new(), verdicts: Default::default(), data };
+        let imported = data.catalog.ready().map(|c| c.guides.clone()).unwrap_or_default();
+        let mut game = Self { id, imported, calculated: Vec::new(), limits, roles: Vec::new(), weakest: Vec::new(), proposals: Vec::new(), farm: crate::farm::FarmView::Unknown, needs: Default::default(), counsel: Default::default(), squads: Vec::new(), verdicts: Default::default(), aims: Default::default(), quality: Default::default(), data };
+        game.calculate();
         game.choose();
         game
+    }
+
+    fn calculate(&mut self) {
+        self.calculated.clone_from(&self.imported);
+        ludus_gear::floors::lend(&self.data.profile.tuning, &mut self.calculated, self.data.more.ready().map_or(&[], Vec::as_slice));
+    }
+
+    /// Da capo con le impostazioni di adesso.
+    pub(crate) fn retune(&mut self) {
+        if let Err(error) = self.data.tune() {
+            self.data.settings = Loaded::Failed(error);
+        }
+        self.calculate();
+        self.choose();
     }
 
     /// Le guide volute, da capo dopo ogni cambio delle scelte. Con le scelte illeggibili non ce n'è nessuna.
@@ -249,13 +258,16 @@ impl Game {
     pub(crate) fn refresh(&mut self) {
         let empty = Inventory::default();
         // Prima di tutto il resto: la modalità in uso è la prima guida, e la scelgono le squadre.
-        let by_hand = self.data.book.ready().map(|b| b.now.by_hand()).unwrap_or_default();
+        let choices = self.data.book.ready().map(|b| b.now.clone()).unwrap_or_default();
         let teams = self.data.teams.ready().map_or(&[][..], Vec::as_slice);
         let settled = match &mut self.data.catalog {
-            Loaded::Ready(catalog) => ludus_gear::teams::settle(&self.data.profile, catalog, self.data.inventory.ready().unwrap_or(&empty), teams, &by_hand),
+            Loaded::Ready(catalog) => ludus_gear::teams::settle(&self.data.profile, catalog, self.data.inventory.ready().unwrap_or(&empty), teams, &choices),
             _ => Default::default(),
         };
-        let (proposals, squads) = settled;
+        (self.proposals, self.squads) = settled;
+        let inventory = self.data.inventory.ready().unwrap_or(&empty);
+        let quality = self.measure(inventory);
+        self.quality = quality;
         let inventory = self.data.inventory.ready().unwrap_or(&empty);
         let mut roles: Vec<RoleRow> = inventory.roles.iter().map(|role| self.row(role, inventory)).collect();
         // I peggiori per primi, i non misurati in fondo.
@@ -272,9 +284,13 @@ impl Game {
                 score: w.score,
             })
             .collect();
-        (self.roles, self.weakest, self.proposals, self.squads) = (roles, weakest, proposals, squads);
-        self.farm = self.farm_view();
+        (self.roles, self.weakest) = (roles, weakest);
+        let queue = self.queue();
+        self.farm = self.farm_view(None);
+        self.counsel = Default::default();
+        self.needs = self.need_view(queue);
         self.verdicts = self.judge();
+        self.aims = self.aim_states();
     }
 
     /// Il file dell'icona di `key`; assente = segnaposto. Che il file ci sia e si legga lo dice chi lo disegna.
@@ -304,6 +320,7 @@ impl Game {
             total: (s.growth.is_some() || s.gear.is_some()).then_some(s.total),
             growth: s.growth,
             gear: s.gear,
+            luck: self.quality.of_role(&role.id, &guide.mode),
             worst: s.pieces.first().map(|(id, score)| (name_of(id), *score)),
             worn,
             worn_short,
@@ -366,6 +383,7 @@ impl Game {
             level: gear.level,
             max_level: profile.rarity(gear.rarity).map(|r| r.max_level()),
             score: guide.and_then(|g| score::gear(profile, g, gear)),
+            luck: guide.map_or(NO_GUIDE, |g| self.quality.of_piece(&g.role, &g.mode, &gear.id)),
             main: self.stat_name(&gear.main),
             main_id: gear.main.clone(),
             set: gear.set.clone(),
@@ -430,39 +448,16 @@ impl Game {
             unread,
         })
     }
-
-    /// I tetti da regolare: (risorsa, nome, tetto, massimo proponibile).
-    pub fn caps(&self) -> Vec<(String, String, u64, u64)> {
-        let piece = full_piece(&self.data.profile);
-        self.limits
-            .budget
-            .iter()
-            .map(|(id, cap)| {
-                let top = piece.get(id).copied().unwrap_or(0) * 20;
-                (id.clone(), self.resource_name(id), *cap, top.max(*cap))
-            })
-            .collect()
-    }
 }
 
 impl Panel {
-    /// Il comando per cercare di meglio di un pezzo debole, coi limiti di adesso.
-    pub fn search_for(&self, weak: &WeakRow) -> Option<Command> {
-        let game = self.game.as_ref()?;
-        Some(Command::Search {
-            game: game.id.clone(),
-            role: weak.role.clone(),
-            slot: weak.slot.clone(),
-            target: weak.score + MARGIN,
-            limits: game.limits.clone(),
-        })
-    }
-
     pub fn select(&mut self, role: Option<&str>) {
         let same = self.detail.as_ref().map(|d| d.row.id.as_str()) == role;
         self.detail = role.and_then(|id| self.game.as_ref()?.detail(id));
         // Si apre su quella in uso; chi era già aperto resta dov'era.
         if !same {
+            self.improve = None;
+            self.close_aims();
             // Quella in uso: la prima guida, che l'abbia scelta l'utente o la squadra.
             let guides = self.game.as_ref().map_or(&[][..], |g| g.guides());
             self.edit.mode = role.and_then(|r| guides.iter().find(|g| g.role == r)).map(|g| g.mode.clone()).unwrap_or_default();
@@ -480,7 +475,19 @@ impl Panel {
         match update {
             Update::Daemon(daemon) => self.daemon = daemon,
             Update::Activity(activity) => self.activity = activity,
+            Update::Halting => {
+                if let Activity::Improving { stopping } = &mut self.activity {
+                    *stopping = true;
+                }
+            }
+            Update::Journal { game, journal } => {
+                if let Some(open) = self.game.as_mut().filter(|g| g.id == game) {
+                    open.data.journal = journal.map_or(Loaded::Missing, |j| Loaded::Ready(*j));
+                    self.hunt_changed();
+                }
+            }
             Update::Refused(why) => self.notice = Some(why),
+            Update::Settings(settings) => self.daemon_settings = Some(settings.map(|s| *s)),
             Update::Inventory { game, inventory } => self.arrived(&game, inventory),
         }
     }
@@ -495,7 +502,7 @@ impl Panel {
         let (text, mood, progress) = match (&self.activity, &self.daemon) {
             // Senza ludusd nessuna attività può andare avanti, qualunque cosa si sapesse prima.
             (_, Daemon::Unreachable(_)) => ("ludusd non raggiungibile".into(), Mood::Bad, None),
-            (Activity::Search(s), _) => self.search_line(s),
+            (Activity::Improving { stopping }, _) => self.improving_line(*stopping),
             (Activity::Reading { done, total }, _) => {
                 let of = total.map_or(String::new(), |t| format!(" di {t}"));
                 let share = total.filter(|t| *t > 0).map(|t| *done as f32 / t as f32);
@@ -520,25 +527,13 @@ impl Panel {
         }
     }
 
-    fn search_line(&self, s: &Search) -> (String, Mood, Option<f32>) {
-        let role = self.game.as_ref().map_or(s.role.clone(), |g| g.role_name(&s.role));
-        let share = s.share();
-        match &s.outcome {
-            None if self.paused() => (format!("Ricerca in pausa · {role}"), Mood::Warning, share),
-            None => (format!("Ricerca · {role}"), Mood::Working, share),
-            Some(Outcome::Found { .. }) => (format!("Trovato per {role}"), Mood::Good, share),
-            Some(Outcome::LimitReached) => ("Fermata al tetto".into(), Mood::Warning, share),
-            Some(Outcome::NoCandidate) => ("Nessun pezzo promettente".into(), Mood::Warning, share),
-            Some(Outcome::Stopped) => ("Ricerca fermata".into(), Mood::Quiet, share),
-            Some(Outcome::Failed(_)) => ("Ricerca interrotta da un errore".into(), Mood::Bad, share),
+    fn improving_line(&self, stopping: bool) -> (String, Mood, Option<f32>) {
+        let story = self.game.as_ref().and_then(|g| g.story());
+        let share = story.as_ref().and_then(|s| s.used.iter().filter_map(|u| Some(u.spent as f32 / u.cap.max()?.max(1) as f32)).reduce(f32::max)).map(|s| s.min(1.0));
+        let who = story.map_or(String::new(), |s| format!(" · {}", s.role_name));
+        match stopping {
+            true => (format!("Finisco il passo e mi fermo{who}"), Mood::Warning, share),
+            false => (format!("Potenzio{who}"), Mood::Working, share),
         }
-    }
-}
-
-impl Search {
-    /// La quota del tetto più vicino.
-    pub fn share(&self) -> Option<f32> {
-        let shares = self.limits.budget.iter().map(|(k, max)| self.spent.get(k).copied().unwrap_or(0) as f32 / (*max).max(1) as f32);
-        shares.reduce(f32::max).map(|s| s.min(1.0))
     }
 }

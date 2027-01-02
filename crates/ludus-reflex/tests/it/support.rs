@@ -39,7 +39,7 @@ pub fn chirp() -> Vec<i16> {
 }
 
 pub fn chirp_sounds(_: &str) -> Result<(Vec<i16>, SoundParams), String> {
-    Ok((chirp(), SoundParams { prefix_ms: 100, threshold: 0.6, bands: [200.0, 8000.0] }))
+    Ok((chirp(), SoundParams { prefix_ms: 100, threshold: 0.6, bands: [200.0, 8000.0], method: ludus_sense::sound::Method::Mel }))
 }
 
 /// Blocchi stereo da 10 ms: mezzo secondo di silenzio, il chirp, mezzo secondo di silenzio.

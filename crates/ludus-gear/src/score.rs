@@ -7,13 +7,6 @@ use serde::Serialize;
 use crate::model::{Gear, Role, RoleGuide, Sub};
 use crate::profile::{GameProfile, Growth, Rarity};
 
-/// Scelte nostre, non dati del gioco: con la principale o il set sbagliato un pezzo può ancora servire da
-/// tappabuchi, ma non deve mai battere uno giusto con secondarie medie.
-const WRONG_MAIN: f64 = 0.4;
-pub(crate) const WRONG_SET: f64 = 0.7;
-/// Il posto principale con un pezzo che la guida non nomina: dà le sue statistiche e nient'altro.
-pub const WRONG_LEAD: f64 = 0.2;
-
 /// Somma pesata delle secondarie in tiri pieni.
 pub(crate) fn raw(profile: &GameProfile, guide: &RoleGuide, subs: &[Sub]) -> f64 {
     subs.iter()
@@ -39,8 +32,8 @@ pub(crate) fn ideal(profile: &GameProfile, guide: &RoleGuide, rarity: &Rarity, m
     base + boosts as f64 * w.first().copied().unwrap_or(0.0)
 }
 
-pub(crate) fn main_fit(guide: &RoleGuide, gear: &Gear) -> f64 {
-    if guide.mains.get(&gear.slot).is_some_and(|m| m.contains(&gear.main)) { 1.0 } else { WRONG_MAIN }
+pub(crate) fn main_fit(profile: &GameProfile, guide: &RoleGuide, gear: &Gear) -> f64 {
+    if guide.mains.get(&gear.slot).is_some_and(|m| m.contains(&gear.main)) { 1.0 } else { profile.tuning.wrong_main }
 }
 
 /// Se è uno dei pezzi che la guida vuole nel posto principale. `None` = non è quello slot, o la guida non dice quale serve.
@@ -61,12 +54,12 @@ pub(crate) fn lead_loss<'a>(profile: &GameProfile, guide: &RoleGuide, worn: impl
         }
     }
     let skipped = count >= profile.pieces && count > 0 && !guide.leads.is_empty() && guide.lead(profile).is_some();
-    least.or(skipped.then_some(any)).unwrap_or(0.0) * (1.0 - WRONG_LEAD)
+    least.or(skipped.then_some(any)).unwrap_or(0.0) * (1.0 - profile.tuning.wrong_lead)
 }
 
 /// Quanto la principale e il set riducono il punteggio.
-pub(crate) fn fit(guide: &RoleGuide, gear: &Gear) -> f64 {
-    main_fit(guide, gear) * (if guide.sets.contains(&gear.set) { 1.0 } else { WRONG_SET })
+pub(crate) fn fit(profile: &GameProfile, guide: &RoleGuide, gear: &Gear) -> f64 {
+    main_fit(profile, guide, gear) * (if guide.sets.contains(&gear.set) { 1.0 } else { profile.tuning.wrong_set })
 }
 
 /// Il pezzo da solo: se è quello giusto per il posto principale lo dice [`leads`], perché dipende dagli altri indossati.
@@ -74,7 +67,14 @@ pub(crate) fn fit(guide: &RoleGuide, gear: &Gear) -> f64 {
 pub fn gear(profile: &GameProfile, guide: &RoleGuide, gear: &Gear) -> Option<f64> {
     guide.mains.get(&gear.slot)?;
     let ideal = ideal(profile, guide, profile.rarity(gear.rarity)?, &gear.main);
-    (ideal > 0.0).then(|| 100.0 * fit(guide, gear) * raw(profile, guide, &gear.subs) / ideal)
+    (ideal > 0.0).then(|| 100.0 * fit(profile, guide, gear) * raw(profile, guide, &gear.subs) / ideal)
+}
+
+/// Come [`gear`], senza guardare il set.
+pub(crate) fn bare(profile: &GameProfile, guide: &RoleGuide, gear: &Gear) -> Option<f64> {
+    guide.mains.get(&gear.slot)?;
+    let ideal = ideal(profile, guide, profile.rarity(gear.rarity)?, &gear.main);
+    (ideal > 0.0).then(|| 100.0 * main_fit(profile, guide, gear) * raw(profile, guide, &gear.subs) / ideal)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

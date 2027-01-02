@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use image::RgbImage;
+use ludus_gear::goal::Stats;
 use ludus_gear::read::{self, Doubt, Field, GearLines, GearRead, Line};
 use ludus_gear::{Catalog, Gear, GameProfile, Inventory, Role};
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,9 @@ pub struct RoleReport {
     pub slots: Vec<Slot>,
     /// Ogni perplessità, da leggere: niente è stato indovinato.
     pub doubts: Vec<String>,
+    /// Le statistiche totali. `None` = non lette.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<Stats>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -100,12 +104,7 @@ impl<C: Console> Tour<'_, C> {
     /// Porta alla prima scheda di ogni personaggio voluto; `each` deve tornarci.
     pub(crate) fn visit(&mut self, wanted: &[String], each: &mut dyn FnMut(&mut Self, String, String) -> Result<(), String>) -> Result<Vec<String>, String> {
         let screens = self.screens;
-        let (menu, rest) = screens.enter.split_at(1.min(screens.enter.len()));
-        self.follow(menu)?;
-        if let Some(p) = &screens.protagonist {
-            self.player = Some(self.steady(p.player)?).filter(|n| !n.is_empty());
-        }
-        self.follow(rest)?;
+        self.enter()?;
         let (mut seen, mut skipped, mut found) = (Vec::<String>::new(), Vec::new(), Vec::<String>::new());
         // L'elenco parte da chi è in campo e, in fondo, ricomincia o si ferma: in entrambi i casi torna un nome già visto.
         loop {
@@ -136,6 +135,17 @@ impl<C: Console> Tour<'_, C> {
         self.follow(&screens.leave)?;
         let missing: Vec<&String> = wanted.iter().filter(|w| !found.iter().any(|f| read::same(f, w))).collect();
         if missing.is_empty() { Ok(skipped) } else { Err(format!("personaggi non trovati: {missing:?}")) }
+    }
+
+    /// Dal gioco alla prima scheda del primo personaggio.
+    pub(crate) fn enter(&mut self) -> Result<(), String> {
+        let screens = self.screens;
+        let (menu, rest) = screens.enter.split_at(1.min(screens.enter.len()));
+        self.follow(menu)?;
+        if let Some(p) = &screens.protagonist {
+            self.player = Some(self.steady(p.player)?).filter(|n| !n.is_empty());
+        }
+        self.follow(rest)
     }
 
     pub(crate) fn follow(&mut self, path: &[Press]) -> Result<(), String> {
@@ -184,7 +194,7 @@ impl<C: Console> Tour<'_, C> {
     }
 
     /// Preme finché non si vede l'effetto atteso: chi aspetta e basta scambia un tasto perso per uno riuscito.
-    fn point(&mut self, step: &Press) -> Result<(), String> {
+    pub(crate) fn point(&mut self, step: &Press) -> Result<(), String> {
         let Press { button, expect, .. } = step;
         // Già lì (un menu lasciato aperto ricorda la voce): premere porterebbe oltre.
         if self.reached(step)? {
@@ -241,7 +251,7 @@ impl<C: Console> Tour<'_, C> {
 
     /// Il nome scritto a schermo e, se il catalogo lo conosce, id e nome. `None` = dopo `before` non cambia più.
     #[allow(clippy::type_complexity)]
-    fn who(&mut self, before: Option<&String>) -> Result<Option<(String, Option<(String, String)>)>, String> {
+    pub(crate) fn who(&mut self, before: Option<&String>) -> Result<Option<(String, Option<(String, String)>)>, String> {
         let mut last = String::new();
         for _ in 0..TRIES {
             self.console.wait(BEAT);
@@ -282,12 +292,15 @@ impl<C: Console> Tour<'_, C> {
     fn role(&mut self, id: String, name: String) -> Result<RoleReport, String> {
         let screens = self.screens;
         let mut role = Role { id, name, tracks: Default::default(), weapon: None, filled: None };
-        let (mut slots, mut doubts) = (Vec::new(), Vec::new());
+        let (mut slots, mut doubts, mut total) = (Vec::new(), Vec::new(), None);
         for (n, tab) in screens.tabs.iter().enumerate() {
             if n > 0 {
                 self.go(&screens.next_tab, tab, tab)?;
             }
             self.levels(tab, &mut role, &mut doubts)?;
+            if let Some(place) = screens.totals.as_ref().filter(|p| p.tab == *tab) {
+                total = self.totals(place.zone)?;
+            }
             if *tab == screens.gear.tab {
                 self.follow(&screens.gear.open)?;
                 slots = self.slots(&role, &mut doubts)?;
@@ -303,7 +316,21 @@ impl<C: Console> Tour<'_, C> {
             self.go(&screens.previous_tab, "la scheda precedente", tab)?;
         }
         role.filled = Some(slots.iter().filter(|s| **s != Slot::Empty).count());
-        Ok(RoleReport { role, slots, doubts })
+        Ok(RoleReport { role, slots, doubts, total })
+    }
+
+    /// Le statistiche totali, quando due letture di fila coincidono.
+    fn totals(&mut self, zone: Zone) -> Result<Option<Stats>, String> {
+        let mut last = Stats::new();
+        for _ in 0..TRIES {
+            self.console.wait(BEAT);
+            let now = read::totals(self.profile, &self.console.look(&[zone])?.remove(0));
+            if !now.is_empty() && now == last {
+                return Ok(Some(now));
+            }
+            last = now;
+        }
+        Ok(None)
     }
 
     /// I livelli scritti in una scheda e, se è la sua, l'arma.
@@ -396,7 +423,7 @@ impl<C: Console> Tour<'_, C> {
     }
 
     /// Gli slot dove si vede il «+», due volte di fila. Gli altri si visitano: niente «+» non vuol dire occupato.
-    fn vacant(&mut self) -> Result<Vec<usize>, String> {
+    pub(crate) fn vacant(&mut self) -> Result<Vec<usize>, String> {
         let gear = &self.screens.gear;
         let Some(column) = gear.column() else { return Ok(Vec::new()) };
         let mut last = None;
@@ -444,6 +471,12 @@ impl<C: Console> Tour<'_, C> {
     fn is_name(&self, written: &str, name: &str) -> bool {
         let hero = self.screens.protagonist.as_ref().and_then(|p| p.name.split("{}").next()).is_some_and(|start| name.starts_with(start));
         read::contains(written, name) || (hero && self.player.as_ref().is_some_and(|p| read::contains(written, p)))
+    }
+
+    /// Questo personaggio (id) porta a schermo il nome del giocatore?
+    pub(crate) fn is_hero(&self, role: &str) -> bool {
+        let start = self.screens.protagonist.as_ref().and_then(|p| p.name.split("{}").next());
+        self.catalog.roles.iter().any(|r| r.id == role && start.is_some_and(|s| r.name.starts_with(s)))
     }
 
     /// `None` = la schermata sta ancora cambiando.
@@ -652,9 +685,17 @@ pub fn merge(inventory: &mut Inventory, report: &RoleReport) {
             Slot::Unread => {}
             Slot::Empty => inventory.gear.retain(|g| g.id != id),
             Slot::Worn(gear) => {
+                // Il pezzo che stava qui può essere stato tolto: libero, o di un altro, esiste ancora.
+                for old in inventory.gear.iter_mut().filter(|g| g.id == id && g.equipped_by.as_ref() != Some(&role.id)) {
+                    old.id.push_str("~tolto");
+                }
                 inventory.gear.retain(|g| g.id != id);
                 inventory.gear.push(gear.clone());
             }
         }
+    }
+    // Un pezzo appena messo porta ancora il nome che aveva da libero: letti tutti i posti, è uno di quelli.
+    if !report.slots.contains(&Slot::Unread) && !report.slots.is_empty() {
+        inventory.gear.retain(|g| g.equipped_by.as_ref() != Some(&role.id) || g.id.starts_with(&format!("{}/", role.id)));
     }
 }

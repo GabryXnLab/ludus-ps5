@@ -57,7 +57,7 @@ fn run() -> Result<(), String> {
         let worn: Vec<&Gear> = inventory.gear.iter().filter(|g| g.equipped_by.as_ref() == Some(&role.id)).collect();
         let now = (at_top && !worn.is_empty()).then(|| current(&profile, bases, &role.id, &weapon.id, &worn, &wanted(bases, guide)));
         for (i, t) in goal.targets.iter().enumerate() {
-            println!("  {:<11} obiettivo {:>8}   ora {:>8}", t.stat, shown(t), now.as_ref().map_or("—".into(), |n| shown(&n[i])));
+            println!("  {:<11} obiettivo {:>8}   ora, coi nodi tutti presi {:>8}", t.stat, shown(t), now.as_ref().map_or("—".into(), |n| shown(&n[i])));
             for why in [Some(t), now.as_ref().map(|n| &n[i])].into_iter().flatten().filter_map(|t| t.value.as_ref().err()) {
                 println!("      assente: {why}");
             }

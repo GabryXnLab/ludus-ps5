@@ -5,3 +5,6 @@
 {"id": "on_stuck", "owner": "agent", "scope": "game.astrobot.level1", "when": {"event": "goal.failed:stuck"}, "do": {"skill": "unstuck"}, "max_fires": 10, "ttl_s": 600}
 {"id": "home_hash", "owner": "system", "scope": "ps5", "when": {"hash": "f0e1d2c3b4a59687", "roi": [0, 0, 1280, 720], "max_distance": 6, "release_frames": 5}, "do": {"emit": "at_home"}}
 {"id": "zzz_dodge", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"audio": "zzz_attack_cue", "threshold": 0.8}, "do": "R1", "cooldown_ms": 400, "max_fires": 2000, "rate_limit": {"count": 4, "per_ms": 2000}}
+{"id": "flash_dodge", "owner": "agent", "scope": "game.zzz", "when": {"color": [255, 210, 40], "roi": [0, 0, 1280, 720], "tolerance": 30, "min_share": 0.002}, "do": "R1", "max_fires": 50, "ttl_s": 1800}
+{"id": "drone_dodge", "owner": "owner", "assist": true, "scope": "game.zzz", "when": {"red_cross": [640, 460], "roi": [8, 90, 1264, 510], "threshold": 0.57, "tilt": [10, 45], "hold_frames": 2}, "do": "[+150 R1]", "cooldown_ms": 1000, "max_fires": 50}
+{"id": "first_chime", "owner": "owner", "assist": true, "scope": "game.zzz", "group": "dodge", "when": {"all": [{"audio": "chime"}, {"not": {"fired": "next_chime", "within_ms": 1500}}]}, "do": "[+265 R1]", "cooldown_ms": 400, "max_fires": 50}

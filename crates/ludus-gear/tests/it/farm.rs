@@ -12,7 +12,7 @@ fn strings(all: &[&str]) -> Vec<String> {
     all.iter().map(|s| s.to_string()).collect()
 }
 
-fn profile() -> GameProfile {
+pub(super) fn profile() -> GameProfile {
     let mut p = super::boost();
     let group = Group { slots: strings(&["body", "feet"]), plans: vec![Pieces { pieces: vec![2], worth: 1.0 }] };
     (p.pieces, p.builds) = (2, Some(Builds { frames: vec![strings(&["body", "feet"])], groups: vec![group] }));
@@ -29,9 +29,9 @@ fn profile() -> GameProfile {
 }
 
 /// (id, persona, classe, elemento, livello, quanti pezzi, set voluto)
-type Who<'a> = (&'a str, &'a str, &'a str, &'a str, u32, usize, &'a str);
+pub(super) type Who<'a> = (&'a str, &'a str, &'a str, &'a str, u32, usize, &'a str);
 
-fn world(who: &[Who]) -> (Catalog, Inventory) {
+pub(super) fn world(who: &[Who]) -> (Catalog, Inventory) {
     let track = |to| BTreeMap::from([("level".to_owned(), vec![Step { to, cost: Default::default() }])]);
     let guide = |w: &Who| {
         let mains = [("body", "crit_rate"), ("feet", "spd")].map(|(s, m)| (s.to_owned(), vec![m.to_owned()])).into();

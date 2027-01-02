@@ -47,6 +47,7 @@ async fn serve() -> Result<(), String> {
     };
     let sock = ludus_proto::socket_path();
     let video = Arc::new(ludus_gateway::video::DaemonFrames::new(sock.clone()));
-    let gateway = Arc::new(Gateway { tokens, sock, video, encoder: ludus_gateway::h264::ffmpeg_factory(ludus_gateway::video::H264_FPS), ice_ip, owner: Default::default() });
+    let encoder = ludus_gateway::h264::ffmpeg_factory(ludus_gateway::video::H264_FPS, sock.clone());
+    let gateway = Arc::new(Gateway { tokens, sock, video, encoder, ice_ip, owner: Default::default() });
     axum::serve(listener, router(gateway)).await.map_err(|e| e.to_string())
 }

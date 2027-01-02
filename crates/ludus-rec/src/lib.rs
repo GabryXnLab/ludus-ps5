@@ -134,6 +134,9 @@ pub struct Recorder {
     last_event_t: Option<u64>,
     last_frame_t: Option<u64>,
     n_frames: u64,
+    /// Prima di quando il prossimo frame si scarta, e di quanto un frame può anticiparlo.
+    next_frame_us: u64,
+    steady: bool,
     audio_samples: u64,
     lines: Lines,
     max_bytes: Option<u64>,
@@ -170,6 +173,8 @@ impl Recorder {
             last_event_t: None,
             last_frame_t: None,
             n_frames: 0,
+            next_frame_us: 0,
+            steady: false,
             audio_samples: 0,
             lines: Lines::default(),
             max_bytes: None,
@@ -181,6 +186,19 @@ impl Recorder {
     pub fn with_max_bytes(mut self, max: u64) -> Self {
         self.max_bytes = Some(max);
         self
+    }
+
+    /// Cadenza che regge gli arrivi irregolari: senza, con la sorgente alla stessa frequenza della sessione ogni
+    /// frame in anticipo di 1 ms si perde. Un frame può anticipare di un quarto di periodo; in media non si supera
+    /// `fps`.
+    pub fn with_steady_fps(mut self) -> Self {
+        self.steady = true;
+        self
+    }
+
+    /// Larghezza e altezza che `push_frame` si aspetta.
+    pub fn frame_size(&self) -> (u32, u32) {
+        (self.cfg.width, self.cfg.height)
     }
 
     fn check_room(&self, extra: u64) -> io::Result<()> {
@@ -236,18 +254,19 @@ impl Recorder {
         Ok(())
     }
 
-    /// Campiona a `cfg.fps`: scarta i frame arrivati prima del periodo. Ritorna se è stato scritto.
+    /// Campiona a `cfg.fps`: scarta i frame arrivati prima del periodo (vedi `with_steady_fps`). Ritorna se è stato
+    /// scritto.
     pub fn push_frame(&mut self, t_ms: u64, w: u32, h: u32, rgb: &[u8]) -> io::Result<bool> {
         if (w, h) != (self.cfg.width, self.cfg.height) || rgb.len() != (w * h * 3) as usize {
             return Err(bad("frame di dimensione diversa dalla sessione (RGB 8 bit)"));
         }
-        if let Some(last) = self.last_frame_t {
-            if t_ms < last {
-                return Err(bad("frame con tempo decrescente"));
-            }
-            if t_ms < last + 1000 / self.cfg.fps as u64 {
-                return Ok(false);
-            }
+        if self.last_frame_t.is_some_and(|last| t_ms < last) {
+            return Err(bad("frame con tempo decrescente"));
+        }
+        let (now, fps) = (t_ms.saturating_mul(1000), u64::from(self.cfg.fps));
+        let (period, slack) = if self.steady { (1_000_000 / fps, 250_000 / fps) } else { (1000 / fps * 1000, 0) };
+        if now.saturating_add(slack) < self.next_frame_us {
+            return Ok(false);
         }
         self.check_room(rgb.len() as u64)?;
         let file = format!("frames/{:06}.rgb", self.n_frames);
@@ -257,6 +276,7 @@ impl Recorder {
         self.lines.frames += 1;
         self.n_frames += 1;
         self.last_frame_t = Some(t_ms);
+        self.next_frame_us = self.next_frame_us.saturating_add(period).max(now.saturating_add(period).saturating_sub(slack));
         Ok(true)
     }
 
@@ -540,6 +560,26 @@ impl Replay {
         Some(t_ms.saturating_sub(t0).saturating_mul(self.meta.sample_rate as u64) / 1000)
     }
 
+    /// Campione audio (per canale) scritto all'istante `t_ms` secondo `audio.jsonl`: a differenza di `audio_sample_at`
+    /// regge i buchi dello stream. `None` prima del primo blocco.
+    pub fn audio_written_at(&self, t_ms: u64) -> Option<u64> {
+        let i = self.audio_idx.partition_point(|a| a.t_ms <= t_ms).checked_sub(1)?;
+        let a = &self.audio_idx[i];
+        let c = self.meta.channels as u64;
+        let into = (t_ms - a.t_ms).saturating_mul(self.meta.sample_rate as u64) / 1000;
+        Some((a.offset / c).saturating_add(into.min(a.len / c)))
+    }
+
+    /// Stati del pad del proprietario, in ordine di tempo (senza leggere i frame, come farebbe `events`).
+    pub fn owner_states(&self) -> impl Iterator<Item = (u64, PadState)> + '_ {
+        self.owner.iter().map(|r| (r.t_ms, r.state()))
+    }
+
+    /// Eventi di `ludusd`, in ordine di tempo (senza leggere i frame, come farebbe `events`).
+    pub fn daemon_events(&self) -> impl Iterator<Item = (u64, &serde_json::Value)> + '_ {
+        self.daemon.iter().map(|r| (r.t_ms, &r.event))
+    }
+
     /// Istante (ms della sessione) del primo campione audio; `None` senza audio.
     pub fn audio_start_ms(&self) -> Option<u64> {
         self.audio_idx.first().map(|a| a.t_ms)
@@ -609,6 +649,43 @@ mod tests {
 
     fn pad(n: u16) -> PadState {
         PadState { buttons: n, lx: n as i16 * 100, ..Default::default() }
+    }
+
+    #[test]
+    fn steady_fps_keeps_every_frame_of_a_jittery_source_and_caps_a_faster_one() {
+        // Frame scritti in 10 s da una sorgente a `source` fps con arrivi a ±2 ms, in una sessione a 30 fps.
+        let kept = |name: &str, source: u64, steady: bool| {
+            let dir = tmp().join(name);
+            let cfg = Config { clock: "x".into(), start_ms: 0, width: 2, height: 2, fps: 30, sample_rate: RATE, channels: 1 };
+            let r = Recorder::start(&dir, cfg).unwrap();
+            let mut r = if steady { r.with_steady_fps() } else { r };
+            let n = (0..source * 10).filter(|i| r.push_frame(1000 + i * 1000 / source + [0, 2, 1, 0, 2][*i as usize % 5], 2, 2, &[0; 12]).unwrap()).count();
+            r.finish().unwrap();
+            fs::remove_dir_all(dir).unwrap();
+            n
+        };
+        assert_eq!(kept("uguale", 30, true), 300);
+        assert!(kept("senza", 30, false) < 300, "la regola predefinita non cambia");
+        let fast = kept("doppia", 60, true);
+        assert!((290..=301).contains(&fast), "{fast}");
+    }
+
+    #[test]
+    fn audio_written_at_regge_un_buco_dello_stream() {
+        let dir = tmp();
+        let cfg = Config { clock: "test".into(), start_ms: 1000, width: 2, height: 2, fps: 10, sample_rate: RATE, channels: 2 };
+        let mut r = Recorder::start(&dir, cfg).unwrap();
+        // 100 ms per blocco, due secondi persi fra il primo e il secondo
+        r.push_audio(1000, &[0; 1600]).unwrap();
+        r.push_audio(3100, &[0; 1600]).unwrap();
+        r.push_owner(1200, &pad(1)).unwrap();
+        r.push_event(1300, &serde_json::json!({"ev": "x"})).unwrap();
+        r.finish().unwrap();
+        let p = Replay::open(&dir).unwrap();
+        assert_eq!([999, 1050, 2000, 3150].map(|t| p.audio_written_at(t)), [None, Some(400), Some(800), Some(1200)]);
+        assert_eq!(p.owner_states().collect::<Vec<_>>(), [(1200, pad(1))]);
+        assert_eq!(p.daemon_events().map(|e| e.0).collect::<Vec<_>>(), [1300]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     // Il numero del frame sta nei pixel; l'input al tempo t porta lo stesso numero di 100 ms.

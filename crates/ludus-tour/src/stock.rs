@@ -2,6 +2,8 @@
 //!
 //! In griglia ✕ equipaggia: qui si preme solo dopo aver visto il cursore su una voce di menu ([`Tour::choose`]).
 
+use std::ops::ControlFlow;
+
 use image::RgbImage;
 use ludus_gear::{Gear, Inventory, RoleGuide};
 use ludus_gear::read;
@@ -24,6 +26,9 @@ pub struct Ask {
     pub set: String,
     pub mains: Vec<String>,
     pub subs: Vec<String>,
+    /// Si cerca proprio un pezzo con questo nome: quelli con un altro nome possono restare dubbi.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl Ask {
@@ -36,6 +41,7 @@ impl Ask {
             set: guide.sets.first()?.clone(),
             mains: guide.mains.get(slot).filter(|m| !m.is_empty())?.clone(),
             subs: subs.into_iter().map(|s| s.0.clone()).collect(),
+            name: None,
         })
     }
 }
@@ -52,7 +58,7 @@ pub struct Stock {
 
 /// Cosa fare di un pezzo appena letto, col cursore ancora nella sua casella. Chi ne cambia lo stato aggiorna pezzo e pannello.
 /// `photo`: lo schermo intero da cui è stato letto, col numero della pila com'era quando si è letto quello.
-pub(crate) type Each<'a, C> = dyn FnMut(&mut Tour<'_, C>, Zone, &mut Gear, &mut Option<Panel>, &RgbImage) -> Result<(), String> + 'a;
+pub(crate) type Each<'a, C> = dyn FnMut(&mut Tour<'_, C>, Zone, &mut Gear, &mut Option<Panel>, &RgbImage) -> Result<ControlFlow<()>, String> + 'a;
 
 impl Stock {
     fn new(ask: &Ask) -> Self {
@@ -85,20 +91,12 @@ impl Stock {
 impl<C: Console> Tour<'_, C> {
     /// Dalla lista di `role`, i pezzi per ogni richiesta. Non cambia nulla: né equipaggia né segna.
     pub fn stock(&mut self, role: &str, asks: &[Ask], emit: &mut dyn FnMut(Stock)) -> Result<(), String> {
-        self.list(role, asks, &mut |_, _, _, _, _| Ok(()), emit)
+        self.list(role, asks, &mut |_, _, _, _, _| Ok(ControlFlow::Continue(())), emit)
     }
 
     /// Lo stesso, con `each` su ogni casella. Se si ferma a metà, ciò che ha visto esce lo stesso.
     pub(crate) fn list(&mut self, role: &str, asks: &[Ask], each: &mut Each<C>, emit: &mut dyn FnMut(Stock)) -> Result<(), String> {
-        let s = self.screens.stock.as_ref().ok_or("questo gioco non ha ancora le schermate della lista")?;
-        let gear = &self.screens.gear;
-        self.visit(&[role.to_owned()], &mut |tour, _, _| {
-            let tabs = &tour.screens.tabs;
-            let here = tabs.iter().position(|t| *t == gear.tab).unwrap_or(0);
-            for tab in &tabs[1..=here] {
-                tour.go(&tour.screens.next_tab, tab, tab)?;
-            }
-            tour.follow(&gear.open[..s.enter])?;
+        self.within(role, &mut |tour, s| {
             let mut plain = false;
             for ask in asks {
                 let mut found = Stock::new(ask);
@@ -108,6 +106,22 @@ impl<C: Console> Tour<'_, C> {
                 }
                 end?;
             }
+            Ok(())
+        })
+    }
+
+    /// Entra nella lista dei pezzi di `role`, fa `body` ed esce.
+    fn within(&mut self, role: &str, body: &mut dyn FnMut(&mut Self, &StockScreens) -> Result<(), String>) -> Result<(), String> {
+        let s = self.screens.stock.as_ref().ok_or("questo gioco non ha ancora le schermate della lista")?;
+        let gear = &self.screens.gear;
+        self.visit(&[role.to_owned()], &mut |tour, _, _| {
+            let tabs = &tour.screens.tabs;
+            let here = tabs.iter().position(|t| *t == gear.tab).unwrap_or(0);
+            for tab in &tabs[1..=here] {
+                tour.go(&tour.screens.next_tab, tab, tab)?;
+            }
+            tour.follow(&gear.open[..s.enter])?;
+            body(tour, s)?;
             tour.follow(&gear.open[s.enter..])?;
             tour.follow(&gear.close)?;
             for tab in tabs[..here].iter().rev() {
@@ -118,8 +132,22 @@ impl<C: Console> Tour<'_, C> {
         Ok(())
     }
 
-    /// `plain` = il menu dell'ordine è già stato svuotato da una richiesta prima.
-    fn find(&mut self, s: &StockScreens, ask: &Ask, plain: &mut bool, out: &mut Stock, each: &mut Each<C>) -> Result<(), String> {
+    /// Le righe del menu dei set com'è appena aperto.
+    pub(crate) fn set_menu(&mut self, role: &str) -> Result<Vec<String>, String> {
+        let mut out = Vec::new();
+        self.within(role, &mut |tour, s| {
+            let chosen = tour.steady(s.set.chosen)?;
+            tour.open_sets(&s.set, chosen.trim_end_matches(['.', '…', ' ']))?;
+            tour.console.wait(BEAT * 4);
+            out = tour.console.look(&[s.set.names])?.remove(0).iter().map(|l| l.text.clone()).collect();
+            let first = out.first().cloned().ok_or("il menu dei set non si legge")?;
+            tour.close_sets(s, s.set.names, &first)
+        })?;
+        Ok(out)
+    }
+
+    /// `plain` = il menu dell'ordine è già stato svuotato da una richiesta prima. Se `each` interrompe, il cursore resta su quella casella.
+    pub(crate) fn find(&mut self, s: &StockScreens, ask: &Ask, plain: &mut bool, out: &mut Stock, each: &mut Each<C>) -> Result<(), String> {
         self.page(s, &ask.slot)?;
         self.pick_set(s, &ask.set)?;
         if self.nothing(s)? {
@@ -154,6 +182,7 @@ impl<C: Console> Tour<'_, C> {
             return Ok(());
         }
         self.open_sets(menu, chosen)?;
+        self.untick(menu, set)?;
         // Riaperto a metà, il set cercato può essere più su: in fondo, se l'elenco non ricomincia, si torna indietro.
         // Fermi una volta sola può essere un tasto perso.
         let (mut way, mut last, mut still) = ("DN", None, 0);
@@ -167,8 +196,18 @@ impl<C: Console> Tour<'_, C> {
                 continue;
             }
             if names(&text(&lines), set) {
-                self.choose(around(at), &format!("sceglie il set «{set}»"))?;
-                self.console.wait(BEAT * 4);
+                let mut written = String::new();
+                // Si ripreme solo se il filtro è ancora vuoto: su una voce già spuntata ✕ la toglierebbe.
+                for _ in 0..PRESSES {
+                    self.choose(around(at), &format!("sceglie il set «{set}»"))?;
+                    written = self.header(menu, |w| only(w, set))?;
+                    if !read::contains(&written, &menu.first_text) {
+                        break;
+                    }
+                }
+                if !only(&written, set) {
+                    return Err(format!("scelto il set «{set}», il filtro scrive «{written}»: mi fermo qui"));
+                }
                 return self.close_sets(s, line, set);
             }
             let here = Some((at.1, text(&lines)));
@@ -180,6 +219,38 @@ impl<C: Console> Tour<'_, C> {
             self.step(way, menu.cursor, at)?;
         }
         Err(format!("il set «{set}» non è nel menu"))
+    }
+
+    /// Le voci sono caselle: una in più si aggiunge, non sostituisce (dal vivo, 1/1/2027: «Dream of the Lost,Law …»). Con un set
+    /// solo il menu si apre col cursore su quello, e lo si toglie.
+    fn untick(&mut self, menu: &SetMenu, set: &str) -> Result<(), String> {
+        let free = |w: &str| read::contains(w, &menu.first_text);
+        let before = self.header(menu, |w| !w.is_empty())?;
+        if free(&before) {
+            return Ok(());
+        }
+        let at = self.cursor(menu.cursor)?.ok_or("il cursore non è nel menu dei set")?;
+        let here = text(&self.console.look(&[strip(menu.names, at.1)])?.remove(0));
+        let ticked = here.split_whitespace().any(|word| word.len() > 3 && read::contains(&before, word));
+        if before.contains(',') || !ticked {
+            return Err(format!("il filtro scrive «{before}» e il cursore è su «{here}»: non tolgo niente"));
+        }
+        self.choose(around(at), &format!("toglie il set «{here}» per mettere «{set}»"))?;
+        let after = self.header(menu, free)?;
+        if free(&after) { Ok(()) } else { Err(format!("tolto il set «{here}», il filtro scrive ancora «{after}»: mi fermo qui")) }
+    }
+
+    /// Il filtro scritto a menu aperto, appena va bene a `good`; se non succede, l'ultimo letto.
+    fn header(&mut self, menu: &SetMenu, good: impl Fn(&str) -> bool) -> Result<String, String> {
+        let mut last = String::new();
+        for _ in 0..TRIES {
+            self.console.wait(BEAT);
+            last = text(&self.console.look(&[menu.chosen_open])?.remove(0));
+            if good(&last) {
+                break;
+            }
+        }
+        Ok(last)
     }
 
     /// Aperto = si vede la prima voce, o il cursore è sul set già scelto: il menu si riapre scorso fin lì (dal vivo, 30/12).
@@ -331,7 +402,8 @@ impl<C: Console> Tour<'_, C> {
             let mut panel = self.settle(before.as_ref(), &s.actions, true)?;
             let place = format!("cella {}", n + 1);
             if let Some(Panel::Piece { read, owner, locked, discarded }) = &panel.clone() {
-                out.doubts.extend(read.doubts.iter().map(|d| format!("{place}: {d:?}")));
+                let other = ask.name.as_ref().zip(read.name.as_ref()).is_some_and(|(want, name)| !read::same(want, name));
+                out.doubts.extend(read.doubts.iter().filter(|_| !other).map(|d| format!("{place}: {d:?}")));
                 if read.set.as_ref().is_some_and(|set| !read::same(set, &ask.set)) {
                     return Err(format!("{place}: il filtro lascia passare il set {:?}, cercavo «{}»", read.set, ask.set));
                 }
@@ -356,8 +428,11 @@ impl<C: Console> Tour<'_, C> {
                         }
                         let end = each(self, zone, &mut gear, &mut panel, &photo);
                         out.gear.push(gear);
-                        end?;
+                        if end?.is_break() {
+                            return Ok(());
+                        }
                     }
+                    None if other => {}
                     None => out.doubts.push(format!("{place}: non letto per intero")),
                 }
             } else {
@@ -393,7 +468,7 @@ impl<C: Console> Tour<'_, C> {
     }
 
     /// La cella (colonna, riga) col cursore.
-    fn cell(&mut self, s: &StockScreens) -> Result<Option<(u32, u32)>, String> {
+    pub(crate) fn cell(&mut self, s: &StockScreens) -> Result<Option<(u32, u32)>, String> {
         let c = &s.cells;
         let all = [c.first[0], c.first[1], c.step[0] * (c.columns - 1) + c.first[2], c.step[1] * (c.rows - 1) + c.first[3]];
         // Solo gli spazi dove sta il cursore: fra le celle ci sono pezzi dorati.
@@ -408,8 +483,8 @@ impl<C: Console> Tour<'_, C> {
         self.catalog.roles.iter().find(|r| read::contains(written, &r.name)).map_or(written.to_owned(), |r| r.id.clone())
     }
 
-    /// L'unico ✕ di questo file: solo se il cursore, visto adesso, è in `zone`.
-    fn choose(&mut self, zone: Zone, expect: &str) -> Result<(), String> {
+    /// L'unico ✕ in griglia e nei suoi menu: solo se il cursore, visto adesso, è in `zone`.
+    pub(crate) fn choose(&mut self, zone: Zone, expect: &str) -> Result<(), String> {
         if arrow(&self.console.pixels(zone)?).is_none() {
             return Err(format!("«{expect}»: il cursore non è lì, non premo ✕"));
         }
@@ -423,7 +498,7 @@ impl<C: Console> Tour<'_, C> {
     }
 
     /// Preme finché il cursore non compare in una di `zones`: quale.
-    fn reach(&mut self, button: &str, expect: &str, zones: &[Zone]) -> Result<Option<usize>, String> {
+    pub(crate) fn reach(&mut self, button: &str, expect: &str, zones: &[Zone]) -> Result<Option<usize>, String> {
         for _ in 0..PRESSES {
             if let Some(at) = self.under(zones)? {
                 return Ok(Some(at));
@@ -485,6 +560,14 @@ impl<C: Console> Tour<'_, C> {
 /// Windward», 2026-12-30, con un'icona accanto).
 fn names(line: &str, set: &str) -> bool {
     set.split_whitespace().all(|word| read::contains(line, word))
+}
+
+/// Il filtro a menu aperto tiene solo `set`: il nome intero, o il suo inizio coi puntini. Davanti l'OCR può leggere l'icona.
+fn only(written: &str, set: &str) -> bool {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let (cut, name, seen) = (written.contains("..") || written.contains('…'), plain(set), plain(written));
+    let starts = |rest: &str| if cut { rest.len() >= 6 && name.starts_with(rest) } else { rest == name };
+    !written.contains(',') && seen.char_indices().take(3).any(|(at, _)| starts(&seen[at..]))
 }
 
 fn around((x, y): (u32, u32)) -> Zone {
@@ -552,7 +635,7 @@ mod tests {
     fn half_a_list_replaces_one_twin_for_each_piece_it_saw() {
         let gear = |id: &str, main: &str, discarded| Gear { id: id.into(), slot: "a".into(), set: "S".into(), name: "N".into(), main: main.into(), rarity: 5, level: 0, subs: vec![], locked: Some(false), discarded: Some(discarded), equipped_by: None, pile: None };
         let mut bag = Inventory { gear: vec![gear("p#1", "x", false), gear("p#2", "x", false), gear("p#3", "y", false)], ..Default::default() };
-        let ask = Ask { slot: "a".into(), set: "S".into(), mains: vec![], subs: vec![] };
+        let ask = Ask { slot: "a".into(), set: "S".into(), mains: vec![], subs: vec![], name: None };
         let half = Stock { ask, gear: vec![gear("a|S|N|x#1", "x", true)], doubts: vec![], complete: false };
         half.merge(&mut bag);
         half.merge(&mut bag);

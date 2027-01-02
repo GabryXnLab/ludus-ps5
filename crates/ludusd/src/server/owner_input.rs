@@ -18,10 +18,17 @@ impl Daemon {
         self.owner.lock().unwrap().policy = policy;
     }
 
-    /// `LUDUS_OWNER`: con `observe` o `precedence` legge il DualSense da evdev (`ludus_pad::owner`).
-    pub fn attach_owner(self: &Arc<Self>, policy: Policy) {
+    /// Con `observe` o `precedence` legge il DualSense da evdev (`ludus_pad::owner`), con `off` smette.
+    pub(super) fn owner_policy(self: &Arc<Self>, policy: Policy) {
         self.set_owner_policy(policy);
+        let reading = self.owner_reader.lock().unwrap().is_some();
         if policy == Policy::Off {
+            // Rilasciato fuori dal lock: il suo filo può star chiamando `owner_sample`.
+            let reader = self.owner_reader.lock().unwrap().take();
+            drop(reader);
+            return;
+        }
+        if reading {
             return;
         }
         let c = self.owner.lock().unwrap().connected(false);
@@ -44,6 +51,7 @@ impl Daemon {
         let c = gate.sample(t_ms, s);
         drop(gate);
         self.demo_edge(t_ms, &prev, s);
+        self.clip_press(t_ms, &prev, s);
         if let Some(msg) = record(&self.rec, |r| r.push_owner(t_ms, s)) {
             self.emit(EventKind::Notif { text: msg }, true);
         }
@@ -74,7 +82,8 @@ impl Daemon {
             self.stop_tracks(Some(Priority::Owner));
         }
         if c.assist_expired {
-            *self.reflex.lock().unwrap() = None;
+            self.reflex_disarm();
+            self.stop_tracks(Some(Priority::Owner));
             self.emit(EventKind::Notif { text: "assistenza scaduta".into() }, true);
         }
     }

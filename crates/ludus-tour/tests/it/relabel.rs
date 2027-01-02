@@ -3,7 +3,7 @@
 use image::RgbImage;
 use ludus_gear::labels::{Label, Wanted};
 use ludus_gear::{GameProfile, Gear, Inventory, Role, RoleGuide, Sub};
-use ludus_tour::{absorb, astray, unlabeled, Kept, Known, Lap, Outcome, ShelfScreens, Shot, Visit, Walk};
+use ludus_tour::{absorb, astray, enough, unlabeled, Kept, Known, Lap, Outcome, ShelfScreens, Shot, Visit, Walk};
 
 use crate::shelf::Bag;
 
@@ -37,9 +37,14 @@ fn lap(bag: &mut Bag, known: &[u32], limits: (bool, u32), undoubt: bool, change:
     keeping(bag, known, limits, undoubt, (&[], false), change)
 }
 
-fn keeping(bag: &mut Bag, known: &[u32], (apply, most): (bool, u32), undoubt: bool, (kept, only_kept): (&[Kept], bool), change: impl Fn(&mut Known)) -> End {
-    let screens = ShelfScreens::parse(SCREENS).unwrap();
+fn keeping(bag: &mut Bag, known: &[u32], limits: (bool, u32), undoubt: bool, kept: (&[Kept], bool), change: impl Fn(&mut Known)) -> End {
     let profile = GameProfile::parse(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games/wuwa/profile.json")).unwrap()).unwrap();
+    playing(&profile, bag, known, limits, undoubt, kept, &|| false, change)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn playing(profile: &GameProfile, bag: &mut Bag, known: &[u32], (apply, most): (bool, u32), undoubt: bool, (kept, only_kept): (&[Kept], bool), stop: &dyn Fn() -> bool, change: impl Fn(&mut Known)) -> End {
+    let screens = ShelfScreens::parse(SCREENS).unwrap();
     let mut photos: Vec<RgbImage> = Vec::new();
     let end = Walk::new(&mut Bag::new(known.to_vec()), &screens, &screens.pages[0]).unwrap().patient(QUICK).run(&mut |_: Shot, photo| {
         photos.push(photo);
@@ -52,9 +57,9 @@ fn keeping(bag: &mut Bag, known: &[u32], (apply, most): (bool, u32), undoubt: bo
     pieces.iter_mut().for_each(change);
     let role = Role { id: "a".into(), name: "A".into(), tracks: Default::default(), weapon: None, filled: None };
     let inventory = Inventory { roles: vec![role], roles_complete: true, ..Default::default() };
-    let guide = RoleGuide { role: "a".into(), sets: vec!["S".into()], mains: ["cost1", "cost3"].map(|slot| (slot.to_owned(), vec!["atk_pct".to_owned()])).into(), ..Default::default() };
-    let wanted = Wanted::new(&profile, &[guide], &inventory, &[]);
-    let lap = Lap { profile: &profile, wanted: &wanted, roles_complete: true, known: &pieces, photo: &|n| Ok(photos[n].clone()), apply, most, undoubt, kept, only_kept };
+    let guide = RoleGuide { role: "a".into(), sets: vec!["S".into()], mains: ["cost1", "cost3", "feet"].map(|slot| (slot.to_owned(), vec!["atk_pct".to_owned()])).into(), ..Default::default() };
+    let wanted = Wanted::new(profile, &[guide], &inventory, &[]);
+    let lap = Lap { profile, wanted: &wanted, roles_complete: true, known: &pieces, photo: &|n| Ok(photos[n].clone()), apply, most, undoubt, kept, only_kept, stop };
     let mut visits = Vec::new();
     let end = Walk::new(bag, &screens, &screens.pages[0]).unwrap().patient(QUICK).relabel(&lap, &mut |v| visits.push(v));
     End { end, why: unlabeled(&wanted, &visits).into_iter().collect(), visits }
@@ -244,4 +249,81 @@ fn the_same_piece_of_another_rarity_keeps_its_own_label() {
     let seen = |g: Gear| Visit { n: 0, known: Some(0), tagged: Some(ludus_tour::Tagged { gear: g, label: Label::Keep, outcome: Outcome::Nothing }) };
     absorb(&mut inventory, &[seen(piece(4, false, true)), seen(piece(5, true, false))]);
     assert_eq!(inventory.gear, [piece(5, true, false), piece(4, false, true)]);
+}
+
+/// Star Rail: i pezzi nascono con 3 o 4 secondarie, non fanno pile e un potenziato che serve si blocca.
+fn born(k: &mut Known) {
+    let subs = ["hp", "atk", "def"].map(|stat| Sub { stat: stat.into(), value: 20.0 });
+    (k.gear.slot, k.gear.subs, k.gear.pile) = ("feet".into(), subs.to_vec(), None);
+    if k.gear.name == "n5" || k.gear.name == "n6" {
+        k.gear.level = 15;
+    }
+}
+
+fn star_rail(discard_is_label: bool) -> GameProfile {
+    let mut profile = GameProfile::parse(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games/hsr/profile.json")).unwrap()).unwrap();
+    assert!(!profile.labels.discard_is_label, "non provato dal vivo che il segno si toglie");
+    profile.labels.discard_is_label = discard_is_label;
+    profile
+}
+
+#[test]
+fn star_rail_locks_first_and_discards_only_once_it_is_proved() {
+    let ids: Vec<u32> = (1..=8).collect();
+    let mut bag = Bag::new(ids.clone());
+    let round = |bag: &mut Bag, proved, most| {
+        bag.at = 0;
+        playing(&star_rail(proved), bag, &ids, (true, most), false, (&[], false), &|| false, born)
+    };
+    // Prova su un pezzo solo, poi tutti i blocchi.
+    assert_eq!((round(&mut bag, false, 1).end, bag.marked.len()), (Ok(8), 1));
+    assert_eq!((round(&mut bag, false, 99).end, bag.marked.len()), (Ok(8), 4));
+    assert_eq!(bag.marks, ids.iter().map(|id| [id % 2 == 0, false]).collect::<Vec<_>>(), "nessuno scarto");
+    // Gli scarti per ultimi; il potenziato che non serve resta da guardare.
+    assert_eq!((round(&mut bag, true, 99).end, bag.marked.len()), (Ok(8), 7));
+    assert_eq!(bag.marks, ids.iter().map(|id| [id % 2 == 0, id % 2 == 1 && *id != 5]).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_stopped_lap_is_finished_by_the_next_one_without_undoing_it() {
+    let ids: Vec<u32> = (1..=8).collect();
+    let mut bag = Bag::new(ids.clone());
+    let seen = std::cell::Cell::new(0);
+    let stop = || seen.replace(seen.get() + 1) == 4;
+    let t = playing(&star_rail(true), &mut bag, &ids, (true, 99), false, (&[], false), &stop, born);
+    assert_eq!((t.end, t.visits.len(), bag.marked.len()), (Err(ludus_tour::STOPPED.to_owned()), 4, 4));
+    bag.at = 0;
+    let t = playing(&star_rail(true), &mut bag, &ids, (true, 99), false, (&[], false), &|| false, born);
+    assert_eq!((t.end, bag.marked.len()), (Ok(8), 7));
+    let all: std::collections::BTreeSet<usize> = bag.marked.iter().map(|m| m.1).collect();
+    assert_eq!(all.len(), 7, "nessuna casella premuta due volte");
+}
+
+/// Star Rail, 2/1: un pezzo indossato e uno libero segnati a scarto per sbaglio, e uno bloccato che nessuno vuole e che il proprietario non ha
+/// ancora visto.
+#[test]
+fn named_pieces_lose_the_mark_even_if_worn_and_a_named_lock_stays() {
+    let ids = [1, 2, 3, 4];
+    let worn = |k: &mut Known| {
+        born(k);
+        if k.gear.name == "n1" {
+            k.gear.equipped_by = Some("?".into());
+        }
+    };
+    let named = |ids: &[u32]| ids.iter().map(|id| {
+        let mut k = Known { gear: gear(*id), clear: true };
+        born(&mut k);
+        Kept { set: k.gear.set, name: k.gear.name, slot: k.gear.slot, main: k.gear.main, subs: k.gear.subs, why: String::new() }
+    }).collect::<Vec<_>>();
+    let mut bag = Bag::new(ids.to_vec());
+    bag.marks = vec![DISCARDED, DISCARDED, LOCKED, [false; 2]];
+    let wrong = named(&[1, 2]);
+    let t = playing(&star_rail(false), &mut bag, &ids, (true, 9), false, (&wrong, true), &|| false, worn);
+    assert_eq!((t.end, &bag.marks[..]), (Ok(4), &[[false; 2], [false; 2], LOCKED, [false; 2]][..]));
+    assert!(enough(&t.visits[..2], 9, &wrong, true) && !enough(&t.visits[..1], 9, &wrong, true) && !enough(&t.visits, 9, &wrong, false));
+    assert!(enough(&t.visits, 2, &[], false), "il lotto è finito");
+
+    bag.at = 0;
+    let t = playing(&star_rail(true), &mut bag, &ids, (true, 9), false, (&named(&[3]), false), &|| false, worn);
+    assert_eq!((t.end, &bag.marks[..]), (Ok(4), &[[false; 2], LOCKED, LOCKED, LOCKED][..]));
 }

@@ -27,7 +27,7 @@ pub struct Report {
     /// Segno → scatto, ms, per i segni rilevati.
     pub delays: Vec<f64>,
     /// La regola ha condizioni che una sessione non riproduce (`screen`, `event`: servono cascata e demone;
-    /// `template`, `hash`, `ocr` non sono ancora nel motore). `color` e `audio` sì.
+    /// `template`, `hash`, `ocr` non sono ancora nel motore). `color`, `red_cross` e `audio` sì.
     pub not_audio: bool,
 }
 
@@ -43,7 +43,7 @@ pub fn load_rule(path: &Path) -> Result<(Rule, PathBuf), String> {
 
 fn not_audio(c: &Condition) -> bool {
     match c {
-        Condition::Leaf(Leaf::Audio { .. } | Leaf::Color { .. }, _) => false,
+        Condition::Leaf(Leaf::Audio { .. } | Leaf::Color { .. } | Leaf::RedCross { .. }, _) => false,
         Condition::Leaf(..) => true,
         Condition::All(cs, _) | Condition::Any(cs, _) => cs.iter().any(not_audio),
         Condition::Not(inner) => not_audio(inner),
@@ -60,10 +60,10 @@ fn record(outcomes: Vec<Outcome>, t: f64, fires: &mut Vec<(f64, Option<f64>)>, s
 }
 
 /// Un frame della sessione: tempo, larghezza, altezza, BGRx.
-type SessionFrame = (u64, u32, u32, Vec<u8>);
+pub(crate) type SessionFrame = (u64, u32, u32, Vec<u8>);
 
 /// Frame della sessione in ordine di tempo, letti uno alla volta: una sessione da un'ora non sta in memoria.
-fn frames<'a>(replay: &'a Replay, session: &'a Path) -> impl Iterator<Item = Result<SessionFrame, String>> + 'a {
+pub(crate) fn frames<'a>(replay: &'a Replay, session: &'a Path) -> impl Iterator<Item = Result<SessionFrame, String>> + 'a {
     replay.events().filter_map(move |ev| match ev {
         Ok(Event::Frame { t_ms, width, height, rgb }) => {
             Some(Ok((t_ms, width, height, rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect())))

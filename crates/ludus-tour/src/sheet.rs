@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::screens::Zone;
 use crate::shelf::{crop, Kind, Panel};
-use crate::tour::{cut, lamp, rarity, text};
+use crate::tour::{cut, rarity, text};
 
 /// Spazio nero fra una zona e la seguente.
 const GAP: u32 = 10;
@@ -94,14 +94,8 @@ pub fn sheet(kind: Kind, panel: &Panel, profile: &GameProfile, catalog: &Catalog
     let emblem = panel.emblem.as_ref().and_then(|e| e.read(&part(e.zone)));
     head.extend(emblem.map(|set| Line { text: set.to_owned(), rect: [0.0, 9000.0, 200.0, 20.0] }));
     let stars = rarity(&panel.rarity, &part(panel.rarity.zone));
-    let state = |l: &Option<crate::screens::Lamp>| l.as_ref().and_then(|l| lamp(l, &part(l.zone)));
-    let (locked, discarded) = (state(&panel.locked), state(&panel.discarded));
-    let mut doubts = Vec::new();
-    for (what, wanted, seen) in [("blocco", &panel.locked, locked), ("scarto", &panel.discarded, discarded)] {
-        if wanted.is_some() && seen.is_none() {
-            doubts.push(format!("{what} non letto"));
-        }
-    }
+    let [locked, discarded] = panel.lamps(shot);
+    let mut doubts = unlit(panel, [locked, discarded]);
     if worn.is_none() {
         doubts.push("indossato non letto".into());
     }
@@ -154,6 +148,12 @@ fn middle(word: &str) -> &str {
 fn moved(line: &Line, zone: &Zone) -> Line {
     let [x, y, w, h] = line.rect;
     Line { text: line.text.clone(), rect: [x + f64::from(zone[0]), y + f64::from(zone[1]), w, h] }
+}
+
+/// Un dubbio per ogni icona di cui si sa dove sta e non si capisce se è accesa.
+pub(crate) fn unlit(panel: &crate::shelf::Panel, seen: [Option<bool>; 2]) -> Vec<String> {
+    let known = [("blocco", &panel.locked), ("scarto", &panel.discarded)];
+    known.into_iter().zip(seen).filter(|((_, lamp), seen)| lamp.is_some() && seen.is_none()).map(|((what, _), _)| format!("{what} non letto")).collect()
 }
 
 #[cfg(test)]

@@ -1,9 +1,10 @@
 //! Le squadre dai consigli, sui due giochi: solo posseduti, debolezze diverse, modalità secondo la squadra.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ludus_gear::build::{Pick, Proposal};
 use ludus_gear::catalog::{Catalog, CatalogRole};
+use ludus_gear::choices::TeamStrength;
 use ludus_gear::cost::Step;
 use ludus_gear::farm::{Duty, FarmData, Seat, SquadRules, Traits};
 use ludus_gear::teams::{settle, squads, Squad, Team};
@@ -68,14 +69,14 @@ fn only_owned_people_fill_the_seats_and_each_team_adds_a_weakness() {
         let c = catalog(plain());
         let all = [proposal("a", "", 80.0), proposal("b", "", 60.0), proposal("m", "", 70.0), proposal("a2", "", 90.0), proposal("n", "", 90.0)];
         let teams = [team(&[&["a"], &["n", "m"]]), team(&[&["b"], &["m"]]), team(&[&["b"], &["n", "m"]]), team(&[&["n"], &["m"]])];
-        let found = |ids: &[&str]| squads(&profile, &c, &owning(ids), &teams, &all, &BTreeSet::new());
+        let found = |ids: &[&str]| squads(&profile, &c, &owning(ids), &teams, &all, &Choices::default());
         let some = found(&["a", "b", "m"]);
         assert_eq!(some.iter().map(who).collect::<Vec<_>>(), [vec![("a", ""), ("m", "")], vec![("b", ""), ("m", "")]], "una per il fuoco, una per il ghiaccio");
         assert_eq!((some[0].hits.clone(), some[1].hits.clone()), (strings(&["fire"]), strings(&["ice"])));
         assert_eq!((some[0].members[1].instead_of.as_deref(), some[0].source.as_str()), (Some("n"), "prova"));
         assert_eq!(some[0].strength, 75.0);
         assert!(found(&["m"]).is_empty(), "un posto vuoto non è una squadra");
-        assert!(squads(&profile, &c, &owning(&[]), &teams, &all, &BTreeSet::new()).is_empty());
+        assert!(squads(&profile, &c, &owning(&[]), &teams, &all, &Choices::default()).is_empty());
     }
 }
 
@@ -83,7 +84,7 @@ fn only_owned_people_fill_the_seats_and_each_team_adds_a_weakness() {
 fn two_forms_of_one_person_never_play_together() {
     let (profile, c) = (with_squad(boost()), catalog(plain()));
     let all = [proposal("a", "", 80.0), proposal("a2", "", 90.0), proposal("b", "", 10.0)];
-    let found = squads(&profile, &c, &owning(&["a", "a2", "b"]), &[team(&[&["a"], &["a2", "b"]])], &all, &BTreeSet::new());
+    let found = squads(&profile, &c, &owning(&["a", "a2", "b"]), &[team(&[&["a"], &["a2", "b"]])], &all, &Choices::default());
     assert_eq!(who(&found[0]), [("a", ""), ("b", "")]);
 }
 
@@ -95,12 +96,15 @@ fn the_team_picks_the_mode_and_a_choice_by_hand_wins() {
     guides.insert(2, guide("m", "1", "crit_dmg", "crit_rate"));
     let c = catalog(guides);
     let all = [proposal("a", "", 80.0), proposal("m", "1", 90.0), proposal("m", "", 50.0), proposal("n", "", 40.0)];
-    let mode = |mate: &str, by_hand: &BTreeSet<String>| {
+    let mode = |mate: &str, by_hand: &Choices| {
         let found = squads(&profile, &c, &owning(&["a", "m", "n"]), &[team(&[&[mate], &["m"]])], &all, by_hand);
         found[0].members[1].mode.clone()
     };
-    assert_eq!((mode("a", &BTreeSet::new()).as_str(), mode("n", &BTreeSet::new()).as_str()), ("", "1"));
-    assert_eq!(mode("a", &["m".to_owned()].into()), "1", "quella in uso, scelta a mano");
+    assert_eq!((mode("a", &Choices::default()).as_str(), mode("n", &Choices::default()).as_str()), ("", "1"));
+    let mut by_hand = Choices::default();
+    by_hand.add_mode("m", "Attacco", "").unwrap();
+    by_hand.use_mode("m", "1").unwrap();
+    assert_eq!(mode("a", &by_hand), "1", "quella in uso, scelta a mano");
 }
 
 #[test]
@@ -115,13 +119,13 @@ fn the_mode_a_team_needs_goes_first_and_gets_the_pieces() {
     let mut i = owning(&["a", "m"]);
     i.gear = vec![body("b1", "S", 30.0, None), body("b2", "S", 30.0, None), feet("f1", "S", 30.0, None), feet("f2", "S", 30.0, None)];
     let teams = [team(&[&["a"], &["m"]])];
-    let (all, found) = settle(&profile, &mut c, &i, &teams, &BTreeSet::new());
+    let (all, found) = settle(&profile, &mut c, &i, &teams, &Choices::default());
     assert_eq!(who(&found[0]), [("a", ""), ("m", "1")]);
     assert_eq!(c.guides.iter().map(|g| (g.role.as_str(), g.mode.as_str())).collect::<Vec<_>>(), [("a", ""), ("m", "1"), ("m", "")]);
     assert_eq!(all.len(), 3);
     // Senza squadre resta tutto com'era.
     let before = c.guides.clone();
-    assert!(settle(&profile, &mut c, &i, &[], &BTreeSet::new()).1.is_empty() && c.guides == before);
+    assert!(settle(&profile, &mut c, &i, &[], &Choices::default()).1.is_empty() && c.guides == before);
 }
 
 #[test]
@@ -135,4 +139,20 @@ fn choosing_the_calculated_mode_by_hand_is_remembered_until_freed() {
     assert_eq!((c.by_hand().len(), c.modes("m")[0].0.clone()), (1, id));
     c.free_mode("m");
     assert!(c.by_hand().is_empty());
+}
+
+/// Un attaccante debole fra compagni forti fa una squadra debole, anche se il primo posto è di un supporto.
+#[test]
+fn the_main_attacker_counts_for_half_unless_told_otherwise() {
+    let (profile, c) = (with_squad(boost()), catalog(plain()));
+    let all = [proposal("a", "", 6.0), proposal("m", "", 90.0), proposal("b", "", 40.0), proposal("n", "", 50.0)];
+    let teams = [team(&[&["m"], &["n"], &["a"]]), team(&[&["n"], &["b"]])];
+    let order = |by| {
+        let choices = Choices { team_strength: by, ..Default::default() };
+        let found = squads(&profile, &c, &owning(&["a", "m", "b", "n"]), &teams, &all, &choices);
+        found.iter().map(|s| (s.members[s.main.unwrap()].role.clone(), s.strength.round())).collect::<Vec<_>>()
+    };
+    assert_eq!(order(TeamStrength::default()), [("b".to_owned(), 45.0), ("a".to_owned(), 38.0)]);
+    assert_eq!(order(TeamStrength::Even), [("a".to_owned(), 49.0), ("b".to_owned(), 45.0)]);
+    assert_eq!((TeamStrength::MainHalf.of(&[40.0], Some(0)), TeamStrength::MainHalf.of(&[40.0, 60.0], None)), (40.0, 50.0));
 }

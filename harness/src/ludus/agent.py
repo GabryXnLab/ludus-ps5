@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import lan
+from . import lan, settings
 from .agent_artifacts import PROMOTE_AFTER, ArtifactTools  # noqa: F401
 from .agent_memory import _MAP_ERRORS, RECALL_K, RECALL_MAX_K, MemoryTools  # noqa: F401
 from .agent_typing import TYPE_ATTEMPTS, TYPE_CHECKS, TYPE_SETTLE_S, TypingTools  # noqa: F401
@@ -141,6 +141,8 @@ class Agent(TypingTools, MemoryTools, WalkTools, ArtifactTools):
         workspace: Workspace | None = None,
         search: Search | None = None,
         goto_guard=None,
+        walk: bool | None = None,
+        max_searches: int = MAX_SEARCHES,
     ):
         self.daemon = daemon
         self.llm = llm
@@ -186,6 +188,7 @@ class Agent(TypingTools, MemoryTools, WalkTools, ArtifactTools):
         self.actions = 0
         self.search = search
         self.searches = 0
+        self.max_searches = max_searches
         self.last_search_turn = 0
         self.tools = TOOLS + [WEB_SEARCH] if search else list(TOOLS)
         # Callable che a ogni X del cammino dà (frame di uno snap fresco, expect): gli archi con X sono quelli provati
@@ -197,7 +200,8 @@ class Agent(TypingTools, MemoryTools, WalkTools, ArtifactTools):
         # Camminatore (DA.7): occhi iniettabili nei test; di norma `OcrEyes` costruiti alla prima chiamata.
         self.walk_eyes = None
         self._walk_daemon = None
-        self.walk_routes = self._walkable_routes() if os.environ.get("LUDUS_WALK") == "1" else []
+        walk = os.environ.get("LUDUS_WALK") == "1" if walk is None else walk
+        self.walk_routes = self._walkable_routes() if walk else []
         if self.walk_routes:
             self.tools += walk_tools(self.walk_routes)
 
@@ -548,8 +552,8 @@ class Agent(TypingTools, MemoryTools, WalkTools, ArtifactTools):
         query = query.strip()
         if not query:
             return "query vuota"
-        if self.searches >= MAX_SEARCHES:
-            return f"già {MAX_SEARCHES} ricerche per questo obiettivo: usa quello che sai e verifica a schermo"
+        if self.searches >= self.max_searches:
+            return f"già {self.max_searches} ricerche per questo obiettivo: usa quello che sai e verifica a schermo"
         self.searches += 1
         return self._search_text(query)
 
@@ -730,7 +734,7 @@ class Agent(TypingTools, MemoryTools, WalkTools, ArtifactTools):
                     images.append(image)
                 if finished:
                     break  # done chiude l'obiettivo: le chiamate dopo non toccano più la PS5
-            if (self.search and not finished and self.searches < MAX_SEARCHES
+            if (self.search and not finished and self.searches < self.max_searches
                     and turns - self.last_search_turn >= SEARCH_NUDGE_EVERY):
                 self.last_search_turn = turns
                 messages[-1]["content"] += SEARCH_NUDGE.format(n=SEARCH_NUDGE_EVERY)
@@ -854,9 +858,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Agente di Ludus su un obiettivo (harness v1)")
     ap.add_argument("goal")
     ap.add_argument("--workdir", type=Path, default=Path.home() / ".cache/ludus-agent" / time.strftime("%Y%m%d-%H%M%S"))
-    ap.add_argument("--max-turns", type=int, default=25)
-    ap.add_argument("--max-cost", type=float, default=0.05)
-    ap.add_argument("--max-s", type=float, default=180.0)
+    ap.add_argument("--max-turns", type=int, help="senza, e così per i due sotto, vale l'impostazione scelta nella finestra")
+    ap.add_argument("--max-cost", type=float)
+    ap.add_argument("--max-s", type=float)
     ap.add_argument("--ocr", action="store_true", help="observe(detail≥1) con ludus.ocr_server")
     ap.add_argument("--py", action="store_true", help="tool py nella sandbox bubblewrap")
     a = ap.parse_args(argv)
@@ -872,10 +876,15 @@ def main(argv: list[str] | None = None) -> int:
     from .owner import gateway_owner
     from .searx import searx_search
 
-    agent = Agent(Daemon(), DeepSeek(), workdir=a.workdir, sandbox=sandbox, ocr=RestartingOcr() if a.ocr else None, nav=nav,
-                  search=searx_search(), owner=gateway_owner())
+    daemon = Daemon()
+    chosen = settings.read(daemon)
+    agent = Agent(daemon, DeepSeek(thinking=chosen["agent.thinking"]), workdir=a.workdir, sandbox=sandbox, ocr=RestartingOcr() if a.ocr else None, nav=nav,
+                  search=searx_search(), owner=gateway_owner(timeout_s=chosen["agent.owner_wait"]), walk=chosen["agent.walks"],
+                  max_searches=int(chosen["agent.searches"]))
     try:
-        rep = agent.run(a.goal, max_turns=a.max_turns, max_cost=a.max_cost, max_s=a.max_s)
+        rep = agent.run(a.goal, max_turns=int(chosen["agent.turns"]) if a.max_turns is None else a.max_turns,
+                        max_cost=chosen["agent.cost"] if a.max_cost is None else a.max_cost,
+                        max_s=chosen["agent.seconds"] if a.max_s is None else a.max_s)
     finally:
         nav.save()
         if sandbox:

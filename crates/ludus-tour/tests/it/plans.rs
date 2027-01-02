@@ -1,7 +1,7 @@
 //! I piani del gioco contro il verdetto pezzo per pezzo.
 
 use ludus_gear::labels::Wanted;
-use ludus_gear::{GameProfile, Gear, Inventory, Role, RoleGuide};
+use ludus_gear::{Catalog, GameProfile, Gear, Inventory, Role, RoleGuide};
 use ludus_tour::{plans, Count};
 
 fn gear(slot: &str, main: &str, name: &str, level: u32) -> Gear {
@@ -33,13 +33,21 @@ fn a_plan_never_discards_what_ludus_would_not() {
         Gear { set: "Nobody".into(), ..gear("cost1", "hp_pct", "x", 0) },
     ];
     let inventory = Inventory { roles: vec![role], roles_complete: true, gear: pieces, ..Default::default() };
-    let with = |floor| plans(&profile, &Wanted::new(&profile, &[guide(floor)], &inventory, &[]), &inventory);
+    let with = |floor| plans(&profile, &Catalog::default(), &Wanted::new(&profile, &[guide(floor)], &inventory, &[]), &inventory);
 
     let (all, rest) = with(None);
     assert_eq!((all.len(), rest), (1, 1));
     assert!(all[0].out.is_empty() && all[0].leave["cost3"].iter().eq(["energy"]));
     assert_eq!(all[0].count, Count { agreed: 4, too_kind: 1, wrong: 0, left: 1 });
     assert_eq!(all[0].grown.len(), 1);
+
+    // Di «S» il catalogo conosce solo costo 4: gli altri costi non ci sono. Con un nome di cui non dice lo slot, non si sa.
+    let mut catalog = Catalog { gear_sets: [("Right".to_owned(), vec!["S".to_owned()])].into(), gear_slots: [("Right".to_owned(), "cost4".to_owned())].into(), ..Default::default() };
+    let absent = |catalog: &Catalog| plans(&profile, catalog, &Wanted::new(&profile, &[guide(None)], &inventory, &[]), &inventory).0.remove(0);
+    let only = absent(&catalog);
+    assert!(only.absent.iter().eq(["cost1", "cost3"]) && only.keep.keys().eq(["cost4"]) && only.out.len() == 2);
+    catalog.gear_sets.insert("x".into(), vec!["S".into()]);
+    assert!(absent(&catalog).absent.is_empty());
 
     // Con la soglia l'energia è fra le volute, e il costo 3 si imposta.
     let (all, _) = with(Some(110.0));

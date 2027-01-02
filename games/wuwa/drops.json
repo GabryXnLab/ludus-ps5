@@ -1,0 +1,100 @@
+{
+ "game": "wuwa",
+ "rarity": 5,
+ "farms": [
+  {
+   "id": "tacet_field",
+   "energy": {
+    "value": 60,
+    "source": "https://game8.co/games/Wuthering-Waves/archives/457211",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "pieces": {
+    "p": {
+     "4": 0.704,
+     "5": 0.296
+    },
+    "source": "https://docs.google.com/spreadsheets/d/1DTM0dzTnKdeGyvkgJdPyyp19K_GmOFdovfB1mwN69Es (media 4,296 Echo 5 stelle a giro su 1.697 giri, livello massimo); la ripartizione 4/5 è ricavata dalla media",
+    "sample": 1697,
+    "verified": false
+   },
+   "slots": {
+    "p": {
+     "cost3": 0.7331,
+     "cost1": 0.2669
+    },
+    "source": "ipotesi: quota del campo non pubblicata; il valore viene dagli Echo rimasti al proprietario, scelti e non casuali. Chi prevede usa l'intervallo `range`, finché non si contano i giri veri",
+    "sample": null,
+    "verified": false,
+    "estimate": true,
+    "range": {
+     "cost3": [
+      0.5,
+      0.75
+     ]
+    }
+   },
+   "sets": {
+    "p": [
+     0.5,
+     0.5
+    ],
+    "source": "nessuna fonte: due set per campo, ipotizzati alla pari",
+    "sample": null,
+    "verified": false,
+    "estimate": true
+   },
+   "other": {
+    "echo_exp": 24155,
+    "tuner_5": 20,
+    "source": "https://docs.google.com/spreadsheets/d/1DTM0dzTnKdeGyvkgJdPyyp19K_GmOFdovfB1mwN69Es",
+    "sample": 1697,
+    "verified": false
+   }
+  }
+ ],
+ "mains": {
+  "cost4": {
+   "p": {
+    "crit_rate": 0.1969,
+    "crit_dmg": 0.1958,
+    "atk_pct": 0.1668,
+    "hp_pct": 0.1698,
+    "def_pct": 0.1518,
+    "heal": 0.1189
+   },
+   "source": "https://docs.google.com/spreadsheets/d/1DTM0dzTnKdeGyvkgJdPyyp19K_GmOFdovfB1mwN69Es (scheda ECHO SUMMARY, tutte le provenienze insieme, normalizzato a 1)",
+   "sample": 2245,
+   "verified": false
+  },
+  "cost3": {
+   "p": {
+    "glacio": 0.1309,
+    "fusion": 0.1269,
+    "electro": 0.1379,
+    "aero": 0.1189,
+    "spectro": 0.1289,
+    "havoc": 0.1159,
+    "atk_pct": 0.0579,
+    "hp_pct": 0.0589,
+    "def_pct": 0.0629,
+    "energy": 0.0609
+   },
+   "source": "https://docs.google.com/spreadsheets/d/1DTM0dzTnKdeGyvkgJdPyyp19K_GmOFdovfB1mwN69Es (scheda ECHO SUMMARY, tutte le provenienze insieme, normalizzato a 1)",
+   "sample": 2689,
+   "verified": false
+  },
+  "cost1": {
+   "p": {
+    "atk_pct": 0.3334,
+    "hp_pct": 0.3333,
+    "def_pct": 0.3333
+   },
+   "source": "https://docs.google.com/spreadsheets/d/1DTM0dzTnKdeGyvkgJdPyyp19K_GmOFdovfB1mwN69Es (un terzo l'una)",
+   "sample": 1581,
+   "verified": false
+  }
+ }
+}

@@ -18,6 +18,8 @@ pub struct Pending {
     /// L'ultimo inventario arrivato e non ancora calcolato: quelli in mezzo non servono.
     fresh: Option<Box<Inventory>>,
     refreshing: bool,
+    /// Un'impostazione è cambiata e i conti non la conoscono ancora.
+    stale: bool,
 }
 
 /// Un'apertura da fare altrove.
@@ -41,12 +43,13 @@ impl Opening {
     }
 }
 
-/// I conti da rifare con pezzi nuovi.
+/// I conti da rifare con pezzi o impostazioni nuovi.
 pub struct Refresh {
     turn: u64,
     since: u64,
     game: Game,
-    inventory: Box<Inventory>,
+    inventory: Option<Box<Inventory>>,
+    retune: bool,
 }
 
 pub struct Refreshed {
@@ -57,8 +60,10 @@ pub struct Refreshed {
 
 impl Refresh {
     pub fn run(mut self) -> Refreshed {
-        self.game.data.inventory = Loaded::Ready(*self.inventory);
-        self.game.refresh();
+        if let Some(inventory) = self.inventory {
+            self.game.data.inventory = Loaded::Ready(*inventory);
+        }
+        if self.retune { self.game.retune() } else { self.game.refresh() }
         Refreshed { turn: self.turn, since: self.since, game: self.game }
     }
 }
@@ -72,6 +77,7 @@ impl Panel {
     /// Svuota la finestra e dice cosa calcolare; [`Panel::opened`] ne mostra l'esito.
     pub fn begin(&mut self, id: &str) -> Opening {
         self.detail = None;
+        (self.improve, self.others, self.grip) = Default::default();
         self.edit.clear();
         self.game = None;
         self.notice = None;
@@ -88,9 +94,11 @@ impl Panel {
         match opened.game {
             Ok(game) => {
                 let data = &game.data;
-                let broken = [data.book.error(), data.catalog.error(), data.inventory.error(), data.limits.error(), data.more.error(), data.teams.error()];
-                self.notice = broken.into_iter().flatten().next().map(str::to_owned);
+                let broken = [data.book.error(), data.catalog.error(), data.inventory.error(), data.limits.error(), data.settings.error(), data.more.error(), data.teams.error(), data.kept.error(), data.noticed.error(), data.journal.error()];
+                let shared = self.settings.as_ref().and_then(Loaded::error);
+                self.notice = broken.into_iter().chain([shared]).flatten().next().map(str::to_owned);
                 self.game = Some(*game);
+                self.hunt_opened();
             }
             Err(error) => self.notice = Some(error),
         }
@@ -110,12 +118,20 @@ impl Panel {
         }
     }
 
+    /// Un'impostazione salvata cambia i conti: li rifà [`Panel::refresh`].
+    pub(crate) fn unsettled(&mut self) {
+        self.pending.stale = true;
+    }
+
     /// I conti da lanciare adesso, uno alla volta.
     pub fn refresh(&mut self) -> Option<Refresh> {
         let game = self.game.as_ref().filter(|_| !self.pending.refreshing)?;
-        let inventory = self.pending.fresh.take()?;
+        let (inventory, retune) = (self.pending.fresh.take(), std::mem::take(&mut self.pending.stale));
+        if inventory.is_none() && !retune {
+            return None;
+        }
         self.pending.refreshing = true;
-        Some(Refresh { turn: self.pending.turn, since: self.pending.since, game: game.clone(), inventory })
+        Some(Refresh { retune, turn: self.pending.turn, since: self.pending.since, game: game.clone(), inventory })
     }
 
     pub fn refreshed(&mut self, done: Refreshed) {
@@ -123,19 +139,27 @@ impl Panel {
         let Some(now) = self.game.as_ref().filter(|_| done.since == self.pending.since) else { return };
         self.pending.refreshing = false;
         if done.turn != self.pending.turn {
-            // Le scelte sono state salvate intanto: si rifà coi pezzi più nuovi che ci sono.
+            // Le scelte sono state salvate intanto: si rifà coi pezzi più nuovi che ci sono, e con le impostazioni.
+            self.pending.stale = true;
             if let (None, Loaded::Ready(inventory)) = (&self.pending.fresh, done.game.data.inventory) {
                 self.pending.fresh = Some(Box::new(inventory));
             }
             return;
         }
-        self.game = Some(Game { limits: now.limits.clone(), ..done.game });
+        // Limiti, impostazioni e registro possono essere andati avanti mentre si calcolava.
+        let (limits, settings, journal, kept) = (now.limits.clone(), now.data.settings.clone(), now.data.journal.clone(), now.data.kept.clone());
+        self.game = Some(Game { limits, ..done.game });
+        self.game.iter_mut().for_each(|g| (g.data.settings, g.data.journal, g.data.kept) = (settings.clone(), journal.clone(), kept.clone()));
         self.outdated();
+        self.hunt_changed();
+        self.replan();
         self.reopen();
     }
 
     /// Il gioco mostrato non è più quello da cui è partito un calcolo in corso.
     pub(crate) fn moved_on(&mut self) {
         self.pending.turn += 1;
+        self.hunt_changed();
+        self.replan();
     }
 }

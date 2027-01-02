@@ -239,3 +239,13 @@ fn a_name_on_two_lines_wins_over_the_shorter_one_it_begins_with() {
     assert_eq!(id(&["Starlight Engine"]).as_deref(), Some("one"));
     assert_eq!(id(&["Starlight Engine", "Lv. 50/50"]).as_deref(), Some("one"));
 }
+
+/// Le righe della schermata vera; una letta due volte o senza il suo «%» manca, non si indovina.
+#[test]
+fn the_totals_of_the_overview_are_read_by_name() {
+    let read = |rows: &[&str]| ludus_gear::read::totals(&wuwa(), &column(rows));
+    let all = read(&["HP 17706", "ATK 2357", "Energy Regen 112.8%", "Crit. Rate 91.1%", "Crit. DMG 211.2%"]);
+    assert_eq!((all["hp"], all["atk"], all["energy"], all["crit_rate"], all["crit_dmg"]), (17706.0, 2357.0, 112.8, 91.1, 211.2));
+    let poor = read(&["ATK 2357", "ATK 2351", "ATK 211.2", "Crit. Rate 91.1%"]);
+    assert_eq!(poor.keys().collect::<Vec<_>>(), ["crit_rate"]);
+}

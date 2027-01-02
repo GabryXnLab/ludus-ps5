@@ -58,9 +58,10 @@ impl Game {
         let roster = Roster::new(profile, self.guides(), inventory, &others);
         let mut out = Verdicts::default();
         for gear in inventory.gear.iter().filter(|g| g.equipped_by.is_none()) {
-            let fresh = gear.level == 0 && gear.subs.is_empty();
+            let fresh = gear.level == 0;
             // Senza il blocco il verdetto manca comunque, e la simulazione su migliaia di pezzi costa secondi.
-            let label = if gear.locked.is_none() {
+            let kept = self.keeps(gear);
+            let label = if kept || gear.locked.is_none() {
                 Label::Leave
             } else if fresh { wanted.fresh(profile, gear) } else { review(profile, &roster, gear, self.limits.min_chance).label };
             match label {
@@ -68,7 +69,7 @@ impl Game {
                 Label::Lock => out.lock += 1,
                 Label::Discard => out.discard += 1,
                 Label::Leave => {
-                    let why = self.why(&wanted, gear);
+                    let why = if kept { "Da tenere comunque: l'hai scelto tu".into() } else { self.why(&wanted, gear) };
                     match out.leave.iter_mut().find(|l| l.0 == why) {
                         Some(known) => known.1 += 1,
                         None => out.leave.push((why, 1)),
@@ -105,6 +106,14 @@ impl Game {
             Some(Doubt::Lead(roles)) => {
                 let names: Vec<String> = roles.iter().map(|r| self.role_name(r)).collect();
                 format!("Non si sa quale pezzo principale serve a {}", names.join(", "))
+            }
+            Some(Doubt::Main(roles)) => {
+                let names: Vec<String> = roles.iter().map(|r| self.role_name(r)).collect();
+                format!("La guida non nomina la principale, ma può servire a {}", names.join(", "))
+            }
+            Some(Doubt::Imposed(roles)) => {
+                let names: Vec<String> = roles.iter().map(|r| self.role_name(r)).collect();
+                format!("Può essere il pezzo scelto a mano per {}, che non si trova più", names.join(", "))
             }
             None if !self.data.profile.labels.discard_is_label => "In questo gioco lo scarto distrugge: si decide a mano".into(),
             None => "Già potenziato: la guida del gioco da sola non basta a dire che è inutile".into(),

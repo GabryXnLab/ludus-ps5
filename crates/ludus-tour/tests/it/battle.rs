@@ -46,18 +46,20 @@ struct Game {
     left: usize,
     /// Pressioni che il gioco non sente.
     deaf: Vec<usize>,
+    /// La battaglia non fa calare l'energia letta.
+    stuck: bool,
     pressed: Vec<String>,
     clock: Clock,
 }
 
 impl Game {
     fn new(energy: &str) -> Self {
-        Self { at: At::World, rows: [0, 0], energy: energy.into(), attempts: "Attempts: 1".into(), title: "Challenge Completed".into(), auto: false, left: 0, deaf: vec![], pressed: vec![], clock: Clock::default() }
+        Self { at: At::World, rows: [0, 0], energy: energy.into(), attempts: "Attempts: 1".into(), title: "Challenge Completed".into(), auto: false, left: 0, deaf: vec![], stuck: false, pressed: vec![], clock: Clock::default() }
     }
 
     fn pay(&mut self) {
         let left: u32 = self.energy.split('/').next().unwrap().parse().unwrap();
-        self.energy = format!("{}/300", left - 40);
+        self.energy = format!("{}/300", if self.stuck { left } else { left - 40 });
         (self.at, self.auto, self.left) = (At::Fight, false, 3);
     }
 
@@ -154,9 +156,13 @@ impl Console for Game {
 const NOW: u64 = 1_000_000;
 
 fn fight(game: &mut Game, most: usize, book: &mut Vec<Fight>) -> Result<String, String> {
+    limited(game, most, None, book)
+}
+
+fn limited(game: &mut Game, most: usize, limit: Option<u32>, book: &mut Vec<Fight>) -> Result<String, String> {
     let screens = BattleScreens::parse(SCREENS).unwrap();
     let mut saved = Vec::new();
-    let end = Battle { console: game, screens: &screens, per_day: 240, now: &|| NOW }.run("Cavern: Path of Drifting", most, book, &mut |b| {
+    let end = Battle { console: game, screens: &screens, limit, now: &|| NOW }.run("Cavern: Path of Drifting", most, book, &mut |b| {
         saved = b.to_vec();
         Ok(())
     });
@@ -171,11 +177,33 @@ fn paid(at: u64, times: usize) -> Vec<Fight> {
 }
 
 #[test]
-fn it_fights_until_the_day_is_spent() {
+fn without_a_limit_it_fights_until_the_energy_is_gone() {
+    // Ciò che si è già speso oggi non conta.
+    for (energy, fights, left) in [("300/300", 7, "20/300"), ("278/300", 6, "38/300"), ("62/300", 1, "22/300")] {
+        let mut game = Game::new(energy);
+        let mut book = paid(NOW - 80_000, 6);
+        let said = fight(&mut game, usize::MAX, &mut book).unwrap();
+        assert!(said.starts_with(&format!("{fights} battaglie; restano {}", left.split_once('/').unwrap().0)), "{said}");
+        assert_eq!((game.energy.as_str(), game.at, book.len()), (left, At::World, 6 + fights));
+    }
+}
+
+/// L'energia che non cala ferma dopo la prima: senza, il giro continuerebbe.
+#[test]
+fn energy_that_does_not_go_down_stops_it() {
+    let mut game = Game::new("200/300");
+    game.stuck = true;
+    let mut book = Vec::new();
+    assert!(fight(&mut game, usize::MAX, &mut book).unwrap_err().contains("prevista 160"));
+    assert_eq!(book.len(), 1);
+}
+
+#[test]
+fn a_chosen_limit_counts_the_last_day() {
     // Quattro già pagate oggi e una di ieri: ne restano due, anche se se ne chiedono cinque.
     let mut book = [paid(NOW - 90_000, 1), paid(NOW - 80_000, 4)].concat();
     let mut game = Game::new("278/300");
-    let said = fight(&mut game, 5, &mut book).unwrap();
+    let said = limited(&mut game, 5, Some(240), &mut book).unwrap();
     assert!(said.starts_with("2 battaglie; tetto"), "{said}");
     assert_eq!((game.energy.as_str(), game.at, game.paid()), ("198/300", At::World, 3), "un △ apre la squadra, due pagano");
     assert_eq!(book[6].left, Some(198));
@@ -209,7 +237,7 @@ fn too_little_or_unreadable_energy_spends_nothing() {
     let mut game = Game::new("39/300");
     assert!(fight(&mut game, 3, &mut book).unwrap().starts_with("0 battaglie; restano 39"));
     assert_eq!((game.paid(), game.at), (0, At::World));
-    for unread in ["", "278", "/300", "278/"] {
+    for unread in ["", "278", "/300", "278/", "620/300"] {
         let mut game = Game::new(unread);
         assert!(fight(&mut game, 3, &mut book).is_err(), "{unread}");
         assert_eq!(game.paid(), 0, "{unread}");

@@ -57,7 +57,7 @@ scripts/agent/app-gradle.sh <task>     # Gradle dell'app Android (app/); app-sto
 | Windows | cosa è provato, cosa resta solo Linux (23/12: test del workspace verdi su `windows-latest`; `ludusd` è solo Linux; CLI offline e gateway girano) | `docs/WINDOWS.md` |
 | misure | numeri reali su `ludus-pc` (sostituiscono le *[stima]*) | `docs/MISURE.md` (nasce in F0.3) |
 | personaggi ed equipaggiamento | punteggi, potenziamenti, materiali, etichette per qualsiasi gioco (`crates/ludus-gear`, `games/<gioco>/`), finestra in `desktop/` | `handoff/equipaggiamento/README.md` |
-| ricerca | fonti e ragioni delle scelte: R1 agenti che giocano, R2 percezione, R3 controllo/PS5, R4 harness/contesto, R5 micromodelli/dataset, R6 analisi di Hyper-Agent, R7 Honkai: Star Rail (build dei personaggi), R8 memoria dell'agente (cammini, schermate) | `docs/ricerca/0N-*.md` |
+| ricerca | fonti e ragioni delle scelte: R1 agenti che giocano, R2 percezione, R3 controllo/PS5, R4 harness/contesto, R5 micromodelli/dataset, R6 analisi di Hyper-Agent, R7 Honkai: Star Rail (build dei personaggi), R8 memoria dell'agente (cammini, schermate), R9 Zenless: reazioni agli attacchi | `docs/ricerca/0N-*.md` |
 | metodo | ricetta ottimizza-claude applicata qui | `docs/WORKFLOW-AGENTI.md` |
 | infrastruttura | `ludus-pc`, PS5, router, `dev-server`, Jev/System One | wiki `~/repos/infra-wiki` (skill `infra-wiki`) |
 

@@ -75,11 +75,10 @@ impl Daemon {
         self.frames.mark(self.clock.now());
     }
 
-    fn set_stream(&self, stream: StreamState) {
+    pub(super) fn set_stream(&self, stream: StreamState) {
         self.state.lock().unwrap().stream = stream;
-        if stream == StreamState::Down && self.owner.lock().unwrap().assist_off() {
-            *self.reflex.lock().unwrap() = None;
-            self.emit(EventKind::Notif { text: "assistenza spenta: stream giù".into() }, true);
+        if stream == StreamState::Down {
+            self.assist_end("assistenza spenta: stream giù");
         }
         self.emit(EventKind::Stream { state: stream }, false);
     }

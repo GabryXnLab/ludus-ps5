@@ -2,7 +2,7 @@
 
 use ludus_gear::build::{proposals, Proposal};
 use ludus_gear::catalog::{Catalog, CatalogRole};
-use ludus_gear::choices::{Field, Scope, Value, BASE};
+use ludus_gear::choices::{Field, Scope, TeamStrength, Value, BASE};
 use ludus_gear::effect::{effect, Relabel, Side};
 use ludus_gear::labels::{review, Label, Roster, Wanted};
 use ludus_gear::{Book, Choices, Gear, GameProfile, Inventory, Role, RoleGuide, Weapon};
@@ -395,6 +395,13 @@ fn the_scope_is_saved_only_when_changed_and_undone_like_the_rest() {
     assert_eq!((book.undo(), book.now.scope), (true, Scope::All));
     assert_eq!((book.redo(), book.now.scope), (true, Scope::Owned));
 
+    assert!(book.commit(Choices { team_strength: TeamStrength::Even, ..book.now.clone() }));
+    let text = serde_json::to_string(&book).unwrap();
+    assert!(text.contains(r#""team_strength":"even""#), "{text}");
+    let mut book: Book = serde_json::from_str(&text).unwrap();
+    assert_eq!((book.undo(), book.now.team_strength, book.now.scope), (true, TeamStrength::MainHalf, Scope::Owned));
+    assert_eq!((book.redo(), book.now.team_strength), (true, TeamStrength::Even));
+
     let roles = ["a", "b"].map(|id| CatalogRole { id: id.into(), ..Default::default() }).to_vec();
     let (catalog, bag) = (Catalog { roles, ..Default::default() }, inventory(&["a"], vec![]));
     assert_eq!((book.now.others(&catalog, &bag), Choices::default().others(&catalog, &bag)), (vec![], strings(&["b"])));
@@ -428,4 +435,13 @@ fn a_piece_only_a_missing_role_wants_follows_the_scope() {
     };
     assert_eq!((both(&nameless(1), &other, "T"), both(&nameless(1), &other, "U")), ((Leave, Leave), (Discard, Discard)));
     assert_eq!(both(&nameless(0), &other, "U"), (Leave, Leave));
+}
+
+/// Il tetto dell'energia non c'è di partenza, e un file di prima resta leggibile dai programmi di prima.
+#[test]
+fn the_energy_limit_is_written_only_when_chosen() {
+    let none = serde_json::to_string(&Choices::default()).unwrap();
+    assert!(!none.contains("energy_limit"), "{none}");
+    let some = Choices { energy_limit: Some(240), ..Default::default() };
+    assert_eq!(serde_json::from_str::<Choices>(&serde_json::to_string(&some).unwrap()).unwrap(), some);
 }

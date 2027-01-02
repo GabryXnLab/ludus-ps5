@@ -11,7 +11,7 @@ mkdir -p "$tmp/bin" "$tmp/repo/scripts/agent" "$tmp/repo/crates/a" "$tmp/repo/de
 cd "$tmp/repo" || exit 1
 cp "$src/verify.sh" scripts/agent/
 touch Cargo.toml CLAUDE.md
-for s in mattino-test verify-test; do printf "#!/bin/sh\n" >scripts/agent/$s.sh; chmod +x scripts/agent/$s.sh; done
+for s in mattino-test remoto-test verify-test; do printf "#!/bin/sh\n" >scripts/agent/$s.sh; chmod +x scripts/agent/$s.sh; done
 git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -qm base
 echo '// nuovo' >crates/a/lib.rs
 fake cargo 'echo "cargo $*" >>"$CALLS"; exit "${CARGO:-0}"'

@@ -9,6 +9,7 @@ use super::Daemon;
 
 impl Daemon {
     pub fn status(&self) -> Status {
+        let assist = self.switches_status();
         let state = self.state.lock().unwrap();
         let owner = self.owner.lock().unwrap();
         Status {
@@ -24,6 +25,7 @@ impl Daemon {
             stream_error: state.stream_error.clone(),
             mode: Some(owner.mode()),
             owner: owner.presence(),
+            assist,
         }
     }
 }

@@ -4,9 +4,12 @@
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use ludus_pad::Mixer;
 use ludus_proto::{lan, EventKind, Priority, Reply};
 use ludus_proto::event::SafetyReason;
+use ludus_reflex::Engine;
 
+use crate::owner::ASSIST_TTL_S;
 use crate::reflex;
 use super::Daemon;
 use super::reflex_feed::Feed;
@@ -17,6 +20,7 @@ impl Daemon {
     #[doc(hidden)]
     pub fn on_audio(&self, t_ms: u64, pcm: &[i16]) -> usize {
         let arrived = Instant::now();
+        self.last_audio.store(t_ms, Ordering::Relaxed);
         let (outcomes, shadow) = match self.reflex.lock().unwrap().as_mut() {
             Some(a) => (a.engine.on_audio(t_ms, pcm), a.shadow),
             None => return 0,
@@ -32,7 +36,7 @@ impl Daemon {
             let elapsed = arrived.elapsed().as_secs_f64() * 1000.0;
             match reflex::step(o, shadow, elapsed) {
                 reflex::Step::Event { kind, wake_agent } => self.emit(kind, wake_agent),
-                reflex::Step::Press { rule, count, action, lan, signal_ms } => self.reflex_press(rule, count, &action, &lan, signal_ms, arrived),
+                reflex::Step::Press { rule, count, action, lan, signal_ms, group } => self.reflex_press(rule, count, &action, &lan, signal_ms, arrived, group),
             }
         }
     }
@@ -44,27 +48,37 @@ impl Daemon {
         }
     }
 
-    fn reflex_press(&self, rule: String, count: u32, action: &lan::Action, text: &str, signal_ms: f64, arrived: Instant) {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn reflex_press(&self, rule: String, count: u32, action: &lan::Action, text: &str, signal_ms: f64, arrived: Instant, group: Option<String>) {
         let checked = self.guard.lock().unwrap().guard.check_reflex(action);
         if let Err(detail) = checked {
             return self.emit(EventKind::Safety { reason: SafetyReason::ForbiddenInput, detail: Some(format!("{rule}: {detail}")) }, false);
         }
-        let action_id = format!("a{}", self.next_action.fetch_add(1, Ordering::Relaxed));
-        // come in `submit_locked`: il lock resta preso fino all'emissione di `started`
         let mut mixer = self.mixer.lock().unwrap();
-        // Sotto il lock: spenti fra lo scatto e qui (stop, assist off, scadenza) non si preme più.
-        if self.reflex.lock().unwrap().as_ref().is_none_or(|a| a.shadow) {
+        // Sotto il lock: spenti fra lo scatto e qui (stop, assist off, scadenza, interruttore della sola azione di questa
+        // regola) non si preme più.
+        if self.reflex.lock().unwrap().as_ref().is_none_or(|a| a.shadow || a.engine.enabled(&rule) != Some(true)) {
             return;
         }
+        self.reflex_submit(&mut mixer, rule, count, action, text, signal_ms, arrived, group);
+    }
+
+    /// Come in `submit_locked`: il lock del mixer resta preso fino all'emissione di `started`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn reflex_submit(&self, mixer: &mut Mixer, rule: String, count: u32, action: &lan::Action, text: &str, signal_ms: f64, arrived: Instant, group: Option<String>) {
+        let action_id = format!("a{}", self.next_action.fetch_add(1, Ordering::Relaxed));
         match mixer.submit(&action_id, Priority::Reflex, action, Some(text), self.now_ms()) {
             Ok(started) => {
                 let lat_ms = signal_ms + arrived.elapsed().as_secs_f64() * 1000.0;
                 self.emit(started, false);
-                drop(mixer);
                 self.emit(reflex::fired(rule, count, lat_ms, false), false);
+                // dopo il submit: se il mixer rifiuta l'azione nuova, quella di prima resta
+                let old = group.and_then(|g| self.reflex_groups.lock().unwrap().insert(g, action_id));
+                if let Some(cancelled) = old.and_then(|id| mixer.cancel(&id)) {
+                    self.emit(cancelled, false);
+                }
             }
             Err(rejection) => {
-                drop(mixer);
                 let reason = rejection.safety.unwrap_or(SafetyReason::ForbiddenInput);
                 self.emit(EventKind::Safety { reason, detail: Some(format!("{rule}: {}", rejection.detail)) }, false);
             }
@@ -81,29 +95,46 @@ impl Daemon {
             },
             None => None,
         };
-        let r = self.owner.lock().unwrap().assist_on(self.now_ms(), rules.unwrap_or_default(), shadow, ttl_s);
-        match r {
-            Ok(()) => {
-                let mut armed = self.reflex.lock().unwrap();
-                let engine = engine.or_else(|| armed.take().map(|a| a.engine)).unwrap_or_default();
-                *armed = Some(reflex::Armed { engine, shadow });
-                drop(armed);
-                self.stop_tracks(Some(Priority::Owner));
-                // dopo lo stop (non deve annullare uno scatto da schermata) e prima del `notif`: la schermata si
-                // ripassa da capo, gli eventi contano da adesso
-                *self.reflex_feed.lock().unwrap() = Some(Feed::new(self));
-                self.emit(EventKind::Notif { text: "assistenza accesa".into() }, true);
-                Reply::ok(id)
-            }
+        // gli interruttori non si scavalcano: finita la prova, chi gioca li troverebbe diversi da come li ha lasciati
+        if self.owner.lock().unwrap().assist().is_some_and(|a| a.until_ms.is_none()) {
+            return Reply::err(id, "assist: interruttori accesi (assist off prima)");
+        }
+        let ttl = Some(ttl_s.unwrap_or(ASSIST_TTL_S).min(ASSIST_TTL_S));
+        match self.assist_arm(engine, rules.unwrap_or_default(), shadow, ttl) {
+            Ok(()) => Reply::ok(id),
             Err(e) => Reply::err(id, e),
         }
     }
 
-    pub(super) fn assist_off(&self, id: u64) -> Reply {
-        *self.reflex.lock().unwrap() = None;
+    /// Arma `engine` (`None` = quello di prima) al posto di ciò che girava, compresi i tasti in attesa. Senza `ttl_s`
+    /// non scade.
+    pub(super) fn assist_arm(&self, engine: Option<Engine>, rules: Vec<String>, shadow: bool, ttl_s: Option<u64>) -> Result<(), String> {
+        self.owner.lock().unwrap().assist_on(self.now_ms(), rules, shadow, ttl_s)?;
+        let mut armed = self.reflex.lock().unwrap();
+        let (old, held) = armed.take().map(|a| (a.engine, a.held)).unzip();
+        *armed = Some(reflex::Armed::new(engine.or(old).unwrap_or_default(), shadow));
+        drop(armed);
+        self.held_dropped(held.unwrap_or_default(), "assistenza riaccesa");
+        self.stop_tracks(Some(Priority::Owner));
+        // dopo lo stop (non deve annullare uno scatto da schermata) e prima del `notif`: la schermata si
+        // ripassa da capo, gli eventi contano da adesso
+        *self.reflex_feed.lock().unwrap() = Some(Feed::new(self));
+        self.emit(EventKind::Notif { text: "assistenza accesa".into() }, true);
+        Ok(())
+    }
+
+    /// Spegne i riflessi e annulla ciò che resta da premere, se l'assistenza era accesa.
+    pub(super) fn assist_end(&self, why: &str) {
+        self.reflex_disarm();
         if self.owner.lock().unwrap().assist_off() {
-            self.emit(EventKind::Notif { text: "assistenza spenta".into() }, true);
+            self.stop_tracks(Some(Priority::Owner));
+            self.emit(EventKind::Notif { text: why.into() }, true);
         }
+    }
+
+    pub(super) fn assist_off(&self, id: u64) -> Reply {
+        self.switches_stop();
+        self.assist_end("assistenza spenta");
         Reply::ok(id)
     }
 
@@ -128,12 +159,12 @@ mod tests {
     fn a_reflex_already_fired_does_not_press_after_stop() {
         for how in ["stop", "assist off"] {
             let d = Daemon::new();
-            *d.reflex.lock().unwrap() = Some(reflex::Armed { engine: Default::default(), shadow: false });
+            *d.reflex.lock().unwrap() = Some(reflex::Armed::new(Default::default(), false));
             let rx = listen(&d);
             let cmd = if how == "stop" { Command::Stop } else { Command::Assist { on: false, rules: None, shadow: None, ttl_s: None } };
             assert!(call(&d, cmd).ok);
             // Lo scatto era uscito dal motore prima dello stop e arriva adesso al mixer.
-            d.reflex_press("r".into(), 1, &lan::parse("R1:900").unwrap(), "R1:900", 0.0, Instant::now());
+            d.reflex_press("r".into(), 1, &lan::parse("R1:900").unwrap(), "R1:900", 0.0, Instant::now(), None);
             assert!(d.mixer.lock().unwrap().is_idle(), "{how}: il riflesso preme dopo la risposta");
             assert!(!rx.try_iter().any(|l| l.contains("action.started")), "{how}");
         }

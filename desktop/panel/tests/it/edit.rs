@@ -198,12 +198,18 @@ fn the_farm_plan_says_for_whom_and_why_there_is_no_team() {
         data.pieces = if ready { 2 } else { 9 };
         let mut p = Panel::default();
         p.open("prova", Ok(demo::data(data)));
-        p.game.unwrap().farm
+        let job = p.hunt_job().unwrap();
+        p.hunted(job.run());
+        let game = p.game.unwrap();
+        (game.farm, game.needs)
     };
-    let FarmView::Rows(rows) = farm(true) else { panic!() };
-    assert!(rows[0].next && rows[0].share == 1.0 && !rows[0].roles.is_empty(), "{rows:?}");
-    assert_eq!(rows[0].squad.as_ref().unwrap().len(), 1);
-    let FarmView::Rows(rows) = farm(false) else { panic!() };
+    let (FarmView::Rows(rows), needs) = farm(true) else { panic!() };
+    assert!(rows[0].share == 1.0 && !rows[0].roles.is_empty(), "{rows:?}");
+    // Da fare è il dominio di un pezzo che manca, anche se un altro rende di più.
+    let [next] = &rows.iter().filter(|r| r.next).collect::<Vec<_>>()[..] else { panic!("{rows:?}") };
+    assert_eq!(next.squad.as_ref().unwrap().len(), 1);
+    assert!(needs.rows.iter().any(|n| n.places.iter().any(|p| p.text.starts_with(&next.name))), "{next:?} {needs:?}");
+    let (FarmView::Rows(rows), _) = farm(false) else { panic!() };
     assert!(rows.iter().all(|r| !r.next && r.squad.is_err()));
 }
 
@@ -332,7 +338,7 @@ fn the_other_source_is_shown_until_the_user_chooses() {
         if let Loaded::Ready(catalog) = &mut d.catalog {
             catalog.guides.iter_mut().for_each(|g| g.pieces = [("Set uno".to_owned(), 4)].into());
         }
-        d.more = Loaded::Ready(vec![told.wants()]);
+        d.more = Loaded::Ready(vec![told.wants(&Default::default())]);
     });
     let s = sheet(&p);
     let other = s.other_sets.unwrap();
@@ -342,4 +348,32 @@ fn the_other_source_is_shown_until_the_user_chooses() {
     p.set(Value::Sets(other.ids));
     let s = sheet(&p);
     assert_eq!((s.other_sets, s.sets.wanted().map(|c| c.pieces).collect::<Vec<_>>()), (None, vec![Some(4), Some(2)]));
+}
+
+/// Segue le scelte senza rileggere i file, e ciò che non si sa non passa per «niente da farmare».
+#[test]
+fn what_to_farm_follows_the_choices_and_says_what_it_does_not_know() {
+    let free = |data: &mut GameData| {
+        let Loaded::Ready(inventory) = &mut data.inventory else { panic!() };
+        inventory.gear.retain(|g| g.set != "Set tre");
+        data.hunt.as_mut().unwrap().layouts = [("r1".to_owned(), data.profile.slots.iter().map(|s| s.id.clone()).collect())].into();
+    };
+    let mut p = panel("r1", free);
+    let rows = |p: &Panel| p.game.as_ref().unwrap().needs.rows.iter().filter(|r| r.role == "r1").cloned().collect::<Vec<_>>();
+    assert!(rows(&p).iter().all(|r| !r.sets.contains(&"Set tre".to_owned())));
+    p.set(Value::Sets(vec!["Set tre".into()]));
+    compute(&mut p);
+    p.save(|_, _| Ok(()));
+    let now = rows(&p);
+    assert!(!now.is_empty() && now.iter().all(|r| r.sets == ["Set tre"] && !r.because.is_empty()), "{now:?} {:?}", p.game.as_ref().unwrap().needs.unsure);
+    let blind = panel("r1", |d| {
+        free(d);
+        d.hunt.as_mut().unwrap().unread = None;
+        let Loaded::Ready(inventory) = &mut d.inventory else { panic!() };
+        inventory.gear.clear();
+    });
+    let view = blind.game.unwrap().needs;
+    assert!(view.rows.is_empty() && view.unsure.iter().any(|(_, why)| why.contains("fino in fondo")), "{view:?}");
+    let broken = panel("r1", |d| d.hunt = Err("places.json: rotto".into()));
+    assert_eq!(broken.game.unwrap().needs.error.as_deref(), Some("places.json: rotto"));
 }

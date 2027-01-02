@@ -24,6 +24,8 @@ SET_PROPERTIES = {
 }  # fmt: skip
 # Non sono nella pagina del personaggio. L'energia parte dal 100 % (`EnergyEfficiency` 10000 in `baseproperty` del client);
 # i bonus partono da zero.
+# Ultimo livello prima di ogni ascensione, e il massimo.
+CAPS = (20, 40, 50, 60, 70, 80, 90)
 INNATE = {"energy": 100.0, "heal": 0.0, "basic": 0.0, "heavy": 0.0, "skill": 0.0, "liberation": 0.0, **dict.fromkeys(ELEMENTS, 0.0)}
 # Principali a 5 stelle in `phantommainpropitem`: gli id 5001-5019 sono i tre slot in fila, 50001-50003 quelle fisse.
 MAIN_ITEMS = {"cost4": range(5001, 5007), "cost3": range(5007, 5017), "cost1": range(5017, 5020)}
@@ -50,6 +52,26 @@ def add(total: dict[str, float], more: dict[str, float]) -> None:
         total[stat] = round(total.get(stat, 0.0) + value, 4)
 
 
+def climb(table: dict[str, list[tuple[float, float]]]) -> list[dict]:
+    """Un passo per ascensione, come in `gear_bases_hsr`. `table`: statistica -> (livello, valore), dove il livello di un'ascensione
+    c'è due volte, prima e dopo; fra i due estremi di un passo si sale in linea retta (4.0.0: al più 0,12 HP di scarto)."""
+    steps = [{"to": to, "first": {}, "each": {}} for to in CAPS]
+    for stat, rows in table.items():
+        parts: list[list[tuple[int, float]]] = [[]]
+        for level, value in rows:
+            # Dopo l'ascensione il personaggio ripete il livello, l'arma scrive «20.5».
+            if parts[-1] and int(level) == parts[-1][-1][0]:
+                parts.append([])
+            parts[-1].append((int(level), value))
+        if [p[-1][0] for p in parts] != list(CAPS):
+            raise ValueError(f"crescita di {stat}: passi inattesi {[p[-1][0] for p in parts]}")
+        for step, part in zip(steps, parts, strict=True):
+            (low, first), (high, last) = part[0], part[-1]
+            each = (last - first) / (high - low)
+            step["first"][stat], step["each"][stat] = round(first - each * (low - 1), 6), round(each, 6)
+    return steps
+
+
 def role_base(char: dict) -> dict:
     base = dict(INNATE)
     for prop in char["Properties"]:
@@ -68,18 +90,28 @@ def role_base(char: dict) -> dict:
     for skill in char["Skills"]:
         if skill["SkillType"] == "Inherent Skill" and (found := INHERENT.fullmatch(plain(skill.get("SkillDescribe")))):
             add(passive, bonus(found[2] or found[3], float(found[1] or found[4])) or {})
-    return {"base": base, "bonus": {"albero abilità": tree} | ({"abilità innate": passive} if passive else {}), "unknown": notes}
+    grows = {
+        NAMES[p["Name"]]: [(r["level"], float(r["value"])) for r in p["GrowthValues"]] for p in char["Properties"] if NAMES.get(p["Name"]) in SCALED
+    }
+    bonuses = {"albero abilità": tree} | ({"abilità innate": passive} if passive else {})
+    return {"base": base, "bonus": bonuses, "unknown": notes, "climb": climb(grows)}
 
 
 def weapon_base(weapon: dict) -> dict:
     base: dict[str, float] = {}
     second: dict[str, float] = {}
+    grows, steps = {}, {}
     for prop in weapon["Properties"]:
         text = prop["GrowthValues"][-1]["Value"]
         if text.endswith("%"):
             add(second, bonus(prop["Name"], float(text.rstrip("%"))) or {})
+            for row in prop["GrowthValues"]:
+                now = bonus(prop["Name"], float(row["Value"].rstrip("%"))) or {}
+                if not steps or now != list(steps.values())[-1]:
+                    steps[int(row["Level"])] = now
         else:
             base[NAMES[prop["Name"]]] = float(text)
+            grows[NAMES[prop["Name"]]] = [(r["Level"], float(r["Value"])) for r in prop["GrowthValues"]]
     # Solo la prima frase, e solo se è un bonus senza condizioni («When…», «for 10s» restano fuori). Il primo dei cinque
     # valori è il grado 1: il grado posseduto non si legge ancora dal gioco.
     first = re.split(r"(?<=[%s])\.(?:\s|$)", plain(weapon.get("Desc")))[0].strip()
@@ -88,7 +120,7 @@ def weapon_base(weapon: dict) -> dict:
         passive = bonus(found[1] or found[2], float(found[3]))
     if passive is None and "Attribute DMG Bonus" in first and (found := ALL_ELEMENTS.fullmatch(first)):
         passive = dict.fromkeys(ELEMENTS, float(found[1]))
-    return {"base": base, "bonus": {"seconda statistica": second} | ({"passiva di grado 1": passive} if passive else {}), "unknown": []}
+    return {"base": base, "bonus": {"seconda statistica": second} | ({"passiva di grado 1": passive} if passive else {}), "unknown": [], "climb": climb(grows), "second": steps}
 
 
 def set_bonuses(echoes: list[dict], effects: dict[int, list[dict]]) -> dict[str, dict]:

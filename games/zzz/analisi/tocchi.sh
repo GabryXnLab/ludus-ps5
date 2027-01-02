@@ -1,0 +1,6 @@
+#!/bin/bash
+# tocchi.sh nome secondi "80 160" [ogni_ms] : in allenamento, R1 con durate alternate a intervalli irregolari (1,0-1,6 s), registrando; con ogni_ms invece R1 a passo fisso. Dice se il tocco si perde, e la ricarica
+. "$(dirname "$0")/../../../scripts/agent/local.sh"; n=$1; s=$2; d=$3; g=${4:-}; seq=; [ -n "$g" ] && { seq="[R1:${d%% *}"; for k in $(seq $g $g 3900); do seq="$seq; +$k R1:${d%% *}"; done; seq="$seq]"; p=$(( (k+g)/10 )); p=$((p/100)).$(printf %02d $((p%100))); }
+timeout $((s+20)) ssh $LUDUS_REMOTO_HOST "export LUDUS_COLLAUDO=1; L=~/.local/bin/ludus; R=~/.local/share/ludus/demos/games/zzz/$n; [ ! -e \$R ] || { echo esiste; exit 1; }
+[ \$(df --output=avail -BG ~ | tail -1 | tr -dc 0-9) -ge 10 ] || { echo 'disco: meno di 10 GB'; exit 1; }
+\$L rec \$R; a=(0 0.2 0.4 0.1 0.6 0.3 0.5); i=0; e=\$((SECONDS+$s)); while [ \$SECONDS -lt \$e ]; do for h in $d; do \$L status --json | grep -q '\"owner\":\"absent\"' || { echo PROPRIETARIO; break 2; }; if [ -n '$seq' ]; then a=(0); T0=\$(date +%s%N); \$L act '$seq' || echo rifiutato; sleep \$(LC_ALL=C awk -v p=${p:-0} -v a=\$T0 -v b=\$(date +%s%N) 'BEGIN{x=p-(b-a)/1e9; print (x>0)?x:0}'); else \$L act R1:\$h >/dev/null || echo rifiutato; sleep 1; fi; sleep \${a[\$((i%7))]}; i=\$((i+1)); done; done; \$L rec-stop; \$L snap /tmp/vedi/fine.png; echo tasti \$i"

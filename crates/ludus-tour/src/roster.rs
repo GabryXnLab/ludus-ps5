@@ -66,7 +66,7 @@ impl Files {
     pub fn album_read(&self, workers: usize) -> Result<Reading, String> {
         let start = Instant::now();
         let (screens, dir) = (self.album()?, self.data.join("album"));
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        let profile = self.profile()?;
         let catalog: Catalog = json(&self.data.join("catalog.json"))?;
         let path = self.data.join("inventory.json");
         let mut inventory = store::load(&path)?.unwrap_or_default();
@@ -100,7 +100,7 @@ impl Files {
 
     /// Una riga per personaggio: punteggio oggi e proposto, poi i pezzi da cambiare.
     pub fn proposals(&self) -> Result<Vec<String>, String> {
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        let profile = self.profile()?;
         let mut catalog = self.chosen()?;
         let inventory = store::load(&self.data.join("inventory.json"))?.ok_or("nessun inventario salvato")?;
         let name = |id: &str| inventory.roles.iter().find(|r| r.id == id).map_or(id.to_owned(), |r| r.name.clone());
@@ -115,7 +115,7 @@ impl Files {
 
     /// Una riga per squadra: contro quali debolezze, chi, con quale modalità e al posto di chi, e la fonte.
     pub fn squads(&self) -> Result<Vec<String>, String> {
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
+        let profile = self.profile()?;
         let mut catalog = self.chosen()?;
         let inventory = store::load(&self.data.join("inventory.json"))?.ok_or("nessun inventario salvato")?;
         let (_, squads) = self.settled(&profile, &mut catalog, &inventory)?;
@@ -132,17 +132,21 @@ impl Files {
         Ok(squads.iter().map(line).collect())
     }
 
-    /// Una riga per dominio utile, dal migliore: per chi, e con quale squadra o perché nessuna.
+    /// Una riga per dominio utile, dal migliore: per chi, e con quale squadra o perché nessuna. Quello da fare è segnato.
     pub fn farm(&self) -> Result<Vec<String>, String> {
-        let profile = GameProfile::parse(&text(&self.games.join("profile.json"))?)?;
-        let catalog = self.chosen()?;
+        let profile = self.profile()?;
+        let mut catalog = self.chosen()?;
         let inventory = store::load(&self.data.join("inventory.json"))?.ok_or("nessun inventario salvato")?;
+        // Con la modalità in uso di ognuno, come nella finestra.
+        let proposals = self.settled(&profile, &mut catalog, &inventory)?.0;
         let names = |ids: &[String]| ids.iter().map(|id| inventory.roles.iter().find(|r| r.id == *id).map_or(id.as_str(), |r| &r.name)).collect::<Vec<_>>().join(", ");
-        let line = |p: ludus_gear::farm::Plan| {
+        let plans = ludus_gear::farm::plans_for(&profile, &catalog, &inventory, &proposals);
+        let first = ludus_gear::queue::next(&plans, &self.wanted_pieces()?.1.tips);
+        let line = |(n, p): (usize, ludus_gear::farm::Plan)| {
             let squad = p.squad.as_ref().map_or_else(|why| format!("nessuna squadra: {why}"), |s| names(s));
-            format!("{:.2}\t{}\t{} energia\t{squad}\tper {}", p.value, p.name, p.energy, names(&p.roles[..p.roles.len().min(5)]))
+            format!("{:.2}\t{}\t{} energia\t{squad}\tper {}{}", p.value, p.name, p.energy, names(&p.roles[..p.roles.len().min(5)]), if first == Some(n) { "\t← da fare" } else { "" })
         };
-        Ok(ludus_gear::farm::plans(&profile, &catalog, &inventory).into_iter().map(line).collect())
+        Ok(plans.into_iter().enumerate().map(line).collect())
     }
 
     /// Unisce `shelf.json` a `inventory.json`. Rende (pezzi, armi) e gli indossati di cui non si sa il personaggio.
@@ -394,7 +398,7 @@ impl Shots<'_> {
         }
         // Senza liste i pezzi indossati li conta l'inventario.
         role.filled = (places > 0).then(|| slots.iter().filter(|s| **s != Slot::Empty).count());
-        Ok(Ok(RoleReport { role, slots, doubts }))
+        Ok(Ok(RoleReport { role, slots, doubts, total: None }))
     }
 
     fn slot(&self, ocr: &mut ProcessOcr, image: &RgbImage, role: &str, n: usize, doubts: &mut Vec<String>) -> Result<Slot, String> {

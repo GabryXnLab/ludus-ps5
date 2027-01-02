@@ -2,7 +2,9 @@
 
 use kosmos::prelude::*;
 use ludus_panel::farm::{FarmRow, FarmView};
+use ludus_panel::sheet::Preview;
 use ludus_panel::state::Game;
+use ludus_panel::wanted::Counsel;
 
 use crate::shell::Shell;
 use crate::studio::Studio;
@@ -22,6 +24,7 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
             .into_any_element();
     };
 
+    let preview = shell.panel.preview();
     let stamina = &game.data.profile.stamina.name;
     let body: AnyElement = match &game.farm {
         FarmView::Unknown => Card::new()
@@ -53,6 +56,10 @@ pub fn view(studio: &Studio, cx: &mut Context<Studio>) -> AnyElement {
                     .eyebrow("Strategia per l'intero gioco · dove andare, per chi e con quale squadra"),
             ),
         )
+        .when(preview != Preview::Nothing, |s| {
+            s.child(Frame::new().fixed().child(super::preview_card(game, &preview, "", shell.panel.can_save(), studio.shell.clone())))
+        })
+        .child(Frame::new().fixed().child(super::need::section(game, &shell.panel, studio.shell.clone())))
         .child(Frame::new().fixed().child(body))
         .into_any_element()
 }
@@ -61,6 +68,11 @@ fn farm_content(game: &Game, rows: &[FarmRow], stamina: &str, shell: Entity<Shel
     let next = rows.iter().find(|r| r.next);
     let ready_count = rows.iter().filter(|r| r.squad.is_ok()).count();
 
+    let (title, why) = match &game.counsel {
+        Counsel::Computing => ("Sto ancora calcolando", "Guardo prima chi ha finito i tentativi coi pezzi che ha"),
+        Counsel::Failed(_) => ("Non si può dire", "Il motivo è scritto in «Quale set farmare»"),
+        Counsel::Ready(_) => ("Nessuna squadra pronta", "Controlla i motivi nei domini qui sotto"),
+    };
     let next_tile = match next {
         Some(r) => Card::new().level(Level::Surface).child(
             Stack::new()
@@ -85,8 +97,8 @@ fn farm_content(game: &Game, rows: &[FarmRow], stamina: &str, shell: Entity<Shel
                         .child(IconTile::new(IconName::TriangleAlert).tone(Tone::Warn).size(TileSize::Sm))
                         .child(Text::caption("Da fare per primo").ink(Ink::Fg2)),
                 )
-                .child(Text::h2("Nessuna squadra pronta").lines(1))
-                .child(Text::caption("Controlla i motivi nei domini qui sotto").ink(Ink::Fg3)),
+                .child(Text::h2(title).lines(1))
+                .child(Text::caption(why).ink(Ink::Fg3)),
         ),
     };
 

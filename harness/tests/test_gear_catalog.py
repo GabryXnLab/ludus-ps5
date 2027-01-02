@@ -31,7 +31,7 @@ def fake_fetch(url: str) -> bytes:
         gc.DATA + "BinData/VisionRecommend/phantomrecommend.json": TABLES["phantomrecommend"],
         gc.DATA + "BinData/VisionRecommend/refinerecommend.json": TABLES["refinerecommend"],
     } | {
-        f"{gc.DATA}BinData/phantom/{name}.json": [] for name in ("phantomitem", "phantommainpropitem", "phantomgrowth", "phantomfetter")
+        f"{gc.DATA}BinData/phantom/{name}.json": [] for name in ("phantomitem", "phantomrarity", "phantommainpropitem", "phantomgrowth", "phantomfetter")
     }
     page = pages[url]
     if isinstance(page, str):
@@ -92,6 +92,15 @@ def test_every_item_of_an_echo_gives_its_sets(tmp_path):
     pages = {gc.API + "echo": {"Echo": echoes}, gc.DATA + "BinData/phantom/phantomitem.json": items}
     _, catalog, _ = run(tmp_path, lambda url: json.dumps(pages[url]).encode() if url in pages else fake_fetch(url))
     assert catalog["gear_sets"]["Uno"] == ["Set 1", "Set 2"]
+
+
+def test_an_echo_name_gives_its_slot_only_when_it_has_one_cost(tmp_path):
+    echo = lambda name, rarity: {"Name": name, "Rarity": rarity, "FetterGroups": [{"Id": 1, "Name": "Set 1"}]}
+    echoes = [echo("Uno", 0), echo("Tre", 1), echo("Capo", 3), echo("Doppio", 0), echo("Doppio", 2), echo("Nuovo", 9), *TABLES["echo"]["Echo"]]
+    costs = [{"Rare": rare, "Cost": cost} for rare, cost in ((0, 1), (1, 3), (2, 4), (3, 4))]
+    pages = {gc.API + "echo": {"Echo": echoes}, gc.DATA + "BinData/phantom/phantomrarity.json": costs}
+    _, catalog, _ = run(tmp_path, lambda url: json.dumps(pages[url]).encode() if url in pages else fake_fetch(url))
+    assert catalog["gear_slots"] == {"Capo": "cost4", "Tre": "cost3", "Uno": "cost1"}
 
 
 def test_guide_weights_and_mains(tmp_path):

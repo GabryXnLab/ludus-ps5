@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ludus.local/proto/dodge_use.schema.json",
+  "title": "File d'uso delle schivate imparate",
+  "description": "Lo scrive il servizio che impara, lo legge ludusd. Solo ritratti e tempi: il tasto è quello della regola (handoff/traccia-d/IMPARA.md, I7).",
+  "type": "object",
+  "required": ["v", "same", "enemies"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 1},
+    "same": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Da questa somiglianza due ritratti sono lo stesso capo."},
+    "enemies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["face", "n"],
+        "additionalProperties": false,
+        "properties": {
+          "face": {"type": "string", "pattern": "^([0-9a-f]{2})+$", "description": "Ritratto ridotto, due cifre a grigio."},
+          "n": {"type": "integer", "minimum": 0, "description": "Cresce a ogni cambio del piano."},
+          "plan": {
+            "description": "Assente: nessun piano promosso. Tempi in ms dall'inizio del suono; vuoto: lì non si preme.",
+            "type": "object",
+            "required": ["cue", "perfect", "again"],
+            "additionalProperties": false,
+            "properties": {"cue": {"$ref": "#/$defs/times"}, "perfect": {"$ref": "#/$defs/times"}, "again": {"$ref": "#/$defs/times"}}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {"times": {"type": "array", "maxItems": 2, "items": {"type": "integer", "minimum": 0, "maximum": 920}}}
+}

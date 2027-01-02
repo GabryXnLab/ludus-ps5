@@ -346,6 +346,13 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
         both = list(dict.fromkeys(own + base))
         own[:], base[:] = both, both
 
+    # Il costo di un Echo è il suo slot. Quattro nomi valgono per due Echo di costo diverso (Jué, Flautist…): il nome non basta, si tacciono.
+    costs = {row["Rare"]: f"cost{row['Cost']}" for row in table("phantom/phantomrarity.json")}
+    slots: dict[str, set[str | None]] = {}
+    for echo in echoes:
+        slots.setdefault(echo["Name"], set()).add(costs.get(echo.get("Rarity")))
+    gear_slots = {name: slot for name, own in slots.items() if len(own) == 1 and (slot := next(iter(own)))}
+
     listed = pages.get(API + "character", keep=False)["roleList"]
     heads = {r["Id"]: r.get("RoleHeadIcon") for r in listed}
     ids = [r["Id"] for r in listed]
@@ -437,6 +444,7 @@ def build(fetch: Fetch, cache: Path, game: str = "wuwa") -> tuple[dict, list[str
         "resources": dict(sorted(resources.items())),
         "sources": sources,
         "gear_sets": dict(sorted(gear_sets.items())),
+        "gear_slots": dict(sorted(gear_slots.items())),
         "icons": icons,
         "bases": bases,
         "arms": arms,

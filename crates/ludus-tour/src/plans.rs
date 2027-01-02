@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ludus_gear::labels::{auto_plans, AutoPlan, Label, Wanted};
-use ludus_gear::{Gear, GameProfile, Inventory};
+use ludus_gear::{Catalog, Gear, GameProfile, Inventory};
 use serde::Serialize;
 
 /// Il piano di un set com'è da impostare nel gioco.
@@ -17,6 +17,8 @@ pub struct SetPlan {
     pub keep: BTreeMap<String, BTreeSet<String>>,
     /// Slot da non impostare, col motivo.
     pub out: BTreeMap<String, String>,
+    /// Slot in cui il set non ha pezzi: l'editor del gioco non ne mostra le righe.
+    pub absent: BTreeSet<String>,
     /// Principali da lasciare senza segni in uno slot impostato: non si sa se servono.
     pub leave: BTreeMap<String, BTreeSet<String>>,
     pub count: Count,
@@ -38,8 +40,8 @@ pub struct Count {
 }
 
 /// I piani da impostare, e quanti pezzi di set senza piano restano a Ludus.
-pub fn plans(profile: &GameProfile, wanted: &Wanted, inventory: &Inventory) -> (Vec<SetPlan>, usize) {
-    let all: Vec<SetPlan> = auto_plans(profile, wanted).into_iter().map(|p| plan(profile, wanted, inventory, p)).collect();
+pub fn plans(profile: &GameProfile, catalog: &Catalog, wanted: &Wanted, inventory: &Inventory) -> (Vec<SetPlan>, usize) {
+    let all: Vec<SetPlan> = auto_plans(profile, wanted).into_iter().map(|p| plan(profile, catalog, wanted, inventory, p)).collect();
     let planned = |g: &&Gear| all.iter().any(|p| p.set == g.set);
     let rest = inventory.gear.iter().filter(|g| fresh(g) && !planned(g)).count();
     (all, rest)
@@ -49,10 +51,14 @@ fn fresh(gear: &Gear) -> bool {
     gear.equipped_by.is_none() && gear.level == 0
 }
 
-fn plan(profile: &GameProfile, wanted: &Wanted, inventory: &Inventory, auto: AutoPlan) -> SetPlan {
+fn plan(profile: &GameProfile, catalog: &Catalog, wanted: &Wanted, inventory: &Inventory, auto: AutoPlan) -> SetPlan {
+    let has = catalog.set_slots(&auto.set);
+    let absent: BTreeSet<String> = profile.slots.iter().map(|s| &s.id).filter(|id| has.as_ref().is_some_and(|h| !h.contains(id.as_str()))).cloned().collect();
     let mut out = BTreeMap::new();
     for slot in profile.slots.iter().map(|s| &s.id) {
-        let why = if auto.unknown.contains(slot) {
+        let why = if absent.contains(slot) {
+            "il set non ha pezzi qui".into()
+        } else if auto.unknown.contains(slot) {
             "una guida tace, o non dice quale pezzo va nel posto principale".into()
         } else if !auto.keep.contains_key(slot) {
             "nessuno lo vuole: un piano vuoto non si è mai visto".into()
@@ -78,5 +84,5 @@ fn plan(profile: &GameProfile, wanted: &Wanted, inventory: &Inventory, auto: Aut
         } += 1;
     }
     let grown = own().filter(|g| g.level > 0 && kept(g) == Some(false)).cloned().collect();
-    SetPlan { set: auto.set, keep, out, leave, count, grown }
+    SetPlan { set: auto.set, keep, out, absent, leave, count, grown }
 }

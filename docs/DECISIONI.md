@@ -1,0 +1,5 @@
+# Decisioni
+
+## Punti aperti
+
+- **Spazio sul PC di casa (`ludus-pc`), 2027-01-01**: liberato fino a 33 GB (l'obiettivo era 30). Per guadagnarne altro servono scelte del proprietario, nessuna urgente: (a) i risultati di build tenuti da Pneuma per il tablet, circa 21 GB: consigliato toglierli quando il lavoro sul tablet è chiuso; (b) i film copiati per il tablet, 7,3 GB: consigliato cancellarli se sono già sul tablet o altrove; (c) la copia delle partizioni del tablet Huawei, 8,6 GB: consigliato tenerla, al più spostarla su un altro disco; (d) i due telefoni emulati, 8,8 e 1,2 GB: tenere quelli ancora in uso (il più grande contiene un account Google); (e) il kit Android NDK vecchio, 2,7 GB, riscaricabile: consigliato toglierlo a lavoro sul tablet finito; (f) Steam 6,6 GB e programmi Flatpak 5,4 GB: consigliato disinstallare solo ciò che non si usa; (g) le registrazioni di HSR e Wuthering Waves ancora grezze, 2,3 GB: consigliato comprimerle senza perdita (misura: restano al 38-42 % con H.264 senza perdita, lettura di 36 MB in 0,5-1,1 s), adattando prima i programmi che le leggono.

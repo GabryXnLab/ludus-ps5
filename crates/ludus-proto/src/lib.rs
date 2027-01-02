@@ -6,10 +6,12 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+pub mod assist;
 pub mod command;
 pub mod event;
 pub mod lan;
 pub mod observation;
+pub mod settings;
 
 pub use command::{Command, ConsoleState, Reply, Request, ServerLine, Status};
 pub use event::{Event, EventKind, Priority, StreamState};

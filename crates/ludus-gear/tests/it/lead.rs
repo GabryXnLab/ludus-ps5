@@ -138,7 +138,7 @@ fn a_levelled_piece_with_the_wrong_name_never_replaces_the_right_one() {
 #[test]
 fn the_name_is_a_choice_like_the_others_and_comes_from_the_other_source() {
     let mut calculated = [costs("a", &[]), RoleGuide { leads_source: "sua".into(), ..costs("b", &["suo"]) }];
-    floors::lend(&mut calculated, &[RoleGuide { source: "wiki".into(), ..wants("a", &["giusto"]) }, wants("b", &["altro"])]);
+    floors::lend(&Default::default(), &mut calculated, &[RoleGuide { source: "wiki".into(), ..wants("a", &["giusto"]) }, wants("b", &["altro"])]);
     assert_eq!([&calculated[0], &calculated[1]].map(|g| (g.leads[0].as_str(), g.leads_source.as_str())), [("giusto", "wiki"), ("suo", "sua")]);
 
     let mut mine = Choices::default();
@@ -152,10 +152,10 @@ fn the_name_is_a_choice_like_the_others_and_comes_from_the_other_source() {
 
 #[test]
 fn the_weapons_come_from_the_other_source_only_where_the_guide_is_silent() {
-    let told = |role: &str, weapons: &[&str]| GoalGuide { role: role.into(), source: "wiki".into(), weapons: strings(weapons), ..Default::default() }.wants();
+    let told = |role: &str, weapons: &[&str]| GoalGuide { role: role.into(), source: "wiki".into(), weapons: strings(weapons), ..Default::default() }.wants(&Default::default());
     let mut calculated = [costs("a", &[]), RoleGuide { weapons: strings(&["sua"]), ..costs("b", &[]) }, costs("c", &[])];
     let before = calculated.clone();
-    floors::lend(&mut calculated, &[told("a", &["prima", "seconda"]), told("b", &["altra"]), told("c", &[])]);
+    floors::lend(&Default::default(), &mut calculated, &[told("a", &["prima", "seconda"]), told("b", &["altra"]), told("c", &[])]);
     assert_eq!(calculated[0].weapons, ["prima", "seconda"]);
     assert!(calculated[0].source.ends_with("; armi: wiki"), "{}", calculated[0].source);
     assert_eq!(calculated[1..], before[1..]);

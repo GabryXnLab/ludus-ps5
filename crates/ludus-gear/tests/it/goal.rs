@@ -35,6 +35,7 @@ fn reveal_bases() -> Bases {
             slot("cost1", &[("atk_pct", 18.0)]),
         ]),
         fixed: BTreeMap::from([slot("cost4", &[("atk", 150.0)]), slot("cost3", &[("atk", 100.0)])]),
+        ..Default::default()
     }
 }
 
@@ -153,7 +154,7 @@ fn missing_data_leaves_that_goal_out_with_its_reason() {
     b.roles.get_mut("r").unwrap().base.remove("skill");
     b.mains.get_mut("cost3").unwrap().remove("fusion");
     let g = goal(&p, &b, &guide, "w", Effort::default()).unwrap();
-    assert!(value(&g, "skill").unwrap_err().contains("skill") && value(&g, "crit_dmg").is_ok());
+    assert!(value(&g, "skill").unwrap_err().contains("Resonance Skill DMG Bonus") && value(&g, "crit_dmg").is_ok());
     assert!(goal(&p, &b, &guide, "ignota", Effort::default()).unwrap().targets.iter().all(|t| t.value.is_err()));
     let empty = GoalGuide { missing: vec!["costi".into()], ..GoalGuide::default() };
     assert!(goal(&p, &b, &empty, "w", Effort::default()).unwrap_err().contains("costi"));

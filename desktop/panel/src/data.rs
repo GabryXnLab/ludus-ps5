@@ -4,9 +4,15 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use ludus_gear::cost::Cost;
+use ludus_gear::lift::Whole;
 use ludus_gear::upgrade::Limits;
 use ludus_gear::goal::GoalGuide;
 use ludus_gear::{Book, Catalog, GameProfile, Inventory, RoleGuide, store};
+use ludus_gear::raise::Journal;
+use ludus_gear::tuning::tuned;
+use ludus_gear::wanted::NeedKey;
+use ludus_settings::Edits;
+use ludus_tour::{Files, Ground, Hunt, Kept, Missing};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -52,7 +58,10 @@ pub struct Paths {
 /// Tutto ciò che si sa di un gioco.
 #[derive(Clone, Debug)]
 pub struct GameData {
+    /// Con le scelte dell'utente ([`ludus_gear::tuning`]): lo rifà [`GameData::tune`] quando cambiano.
     pub profile: GameProfile,
+    /// Com'è nel file del gioco: da qui vengono i valori iniziali.
+    pub base: GameProfile,
     /// La cartella dati del gioco: le icone del catalogo sono relative a questa.
     pub dir: PathBuf,
     /// Come lo calcola il software: le scelte dell'utente si applicano in [`crate::state::Game`].
@@ -61,10 +70,51 @@ pub struct GameData {
     pub book: Loaded<Book>,
     /// Le guide dell'altra fonte: contano solo per le etichette.
     pub more: Loaded<Vec<RoleGuide>>,
+    /// Le stesse come sono scritte: i loro pesi dipendono dalle scelte dell'utente.
+    pub told: Vec<GoalGuide>,
+    /// I pezzi che restano senza etichetta per scelta dell'utente.
+    pub kept: Loaded<Vec<Kept>>,
+    /// Le righe di «Da farmare» di cui si è già avvisato.
+    pub noticed: Loaded<Vec<NeedKey>>,
     /// Le squadre consigliate.
     pub teams: Loaded<Vec<ludus_gear::teams::Team>>,
     pub inventory: Loaded<Inventory>,
+    /// Disposizioni, luoghi e pezzi non letti, per «Da farmare».
+    pub hunt: Result<Hunt, String>,
+    /// Gli obiettivi di partenza, le soglie delle guide e i totali letti.
+    pub ground: Result<Ground, String>,
     pub limits: Loaded<Limits>,
+    /// Le modifiche dell'utente alle altre impostazioni di questo gioco.
+    pub settings: Loaded<Edits>,
+    /// L'ordine di miglioramento in corso o l'ultimo, con ciò che ha speso.
+    pub journal: Loaded<Journal>,
+    /// Cosa manca per potenziare in questo gioco.
+    pub missing: Missing,
+    /// I materiali interi: danno il caso peggiore di un potenziamento. `None` = non misurati in questo gioco.
+    pub whole: Option<Whole>,
+}
+
+/// Le righe di «Da farmare» di cui la finestra ha già avvisato.
+pub(crate) const NOTICED: &str = "noticed.json";
+const KEPT: &str = "kept.json";
+
+impl GameData {
+    /// Applica le impostazioni salvate a ciò che ne dipende. Se non si può resta tutto com'era.
+    pub(crate) fn tune(&mut self) -> Result<(), String> {
+        self.profile = match &self.settings {
+            Loaded::Ready(edits) => tuned(&self.base, edits)?,
+            Loaded::Missing | Loaded::Failed(_) => self.base.clone(),
+        };
+        let tuning = &self.profile.tuning;
+        if !self.told.is_empty() {
+            let told = if tuning.written_guides { self.told.as_slice() } else { &[] };
+            self.more = Loaded::Ready(told.iter().map(|g| g.wants(tuning)).collect());
+            if let Ok(hunt) = &mut self.hunt {
+                hunt.layouts = ludus_tour::layouts(told);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Paths {
@@ -103,8 +153,29 @@ impl Paths {
 
     pub fn load(&self, game: &str) -> Result<GameData, String> {
         let dir = self.data.join(game);
-        Ok(GameData {
-            profile: self.profile(game)?,
+        let files = Files { games: self.games.join(game), data: dir.clone() };
+        let base = self.profile(game)?;
+        let (told, more) = match read::<Vec<GoalGuide>>(&dir.join("goal_guides.json")) {
+            Loaded::Ready(found) => (found, Loaded::Ready(Vec::new())),
+            Loaded::Missing => (Vec::new(), Loaded::Missing),
+            Loaded::Failed(error) => (Vec::new(), Loaded::Failed(error)),
+        };
+        let mut data = GameData {
+            missing: files.missing(),
+            whole: files.whole(),
+            hunt: files.hunt(),
+            kept: read(&dir.join(KEPT)),
+            noticed: read(&dir.join(NOTICED)),
+            told,
+            more,
+            ground: files.ground(),
+            journal: match files.journal() {
+                Ok(Some(journal)) => Loaded::Ready(journal),
+                Ok(None) => Loaded::Missing,
+                Err(error) => Loaded::Failed(error),
+            },
+            profile: base.clone(),
+            base,
             catalog: read(&dir.join("catalog.json")),
             inventory: match store::load(&dir.join("inventory.json")) {
                 Ok(Some(inventory)) => Loaded::Ready(inventory),
@@ -112,19 +183,20 @@ impl Paths {
                 Err(error) => Loaded::Failed(error),
             },
             limits: read(&self.limits_path(game)),
+            settings: self.load_settings(Some(game)),
             book: match Book::load(&self.choices_path(game)) {
                 Ok(Some(book)) => Loaded::Ready(book),
                 Ok(None) => Loaded::Missing,
                 Err(error) => Loaded::Failed(error),
             },
             teams: read(&dir.join("teams.json")),
-            more: match read::<Vec<GoalGuide>>(&dir.join("goal_guides.json")) {
-                Loaded::Ready(found) => Loaded::Ready(found.iter().map(GoalGuide::wants).collect()),
-                Loaded::Missing => Loaded::Missing,
-                Loaded::Failed(error) => Loaded::Failed(error),
-            },
             dir,
-        })
+        };
+        // Illeggibili o in contrasto fra loro: si vede il gioco coi valori iniziali, e l'errore lo dice la pagina. Chi spende si ferma.
+        if let Err(error) = data.tune() {
+            data.settings = Loaded::Failed(error);
+        }
+        Ok(data)
     }
 
     fn choices_path(&self, game: &str) -> PathBuf {
@@ -133,6 +205,14 @@ impl Paths {
 
     pub fn save_choices(&self, game: &str, book: &Book) -> Result<(), String> {
         book.save(&self.choices_path(game))
+    }
+
+    pub(crate) fn save_kept(&self, game: &str, kept: &[Kept]) -> Result<(), String> {
+        write(&self.data.join(game).join(KEPT), &kept.to_vec())
+    }
+
+    pub fn save_noticed(&self, game: &str, noticed: &[NeedKey]) -> Result<(), String> {
+        write(&self.data.join(game).join(NOTICED), &noticed.to_vec())
     }
 
     fn limits_path(&self, game: &str) -> PathBuf {
@@ -174,11 +254,6 @@ pub fn full_piece(profile: &GameProfile) -> Cost {
     profile.rarities.iter().max_by_key(|r| r.id).map(|r| r.cost_from(0)).unwrap_or_default()
 }
 
-/// Limiti di partenza: ogni risorsa ha un tetto (tre pezzi interi), perché senza un tetto si spende tutto.
 pub fn default_limits(profile: &GameProfile) -> Limits {
-    Limits {
-        budget: full_piece(profile).into_iter().map(|(k, v)| (k, v * 3)).collect(),
-        max_pieces: 10,
-        min_chance: 0.05,
-    }
+    Limits::usual(profile)
 }

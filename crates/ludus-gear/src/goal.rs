@@ -35,6 +35,12 @@ pub struct Bases {
     pub sets: BTreeMap<String, SetBase>,
     /// Slot → principale → valore al livello massimo del pezzo.
     pub mains: BTreeMap<String, Stats>,
+    /// Slot → principale → valore a livello 0, da cui sale in linea retta. Vuoto = la fonte dà solo il livello massimo.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub starts: BTreeMap<String, Stats>,
+    /// Le principali dei pezzi di altre rarità, che qualcuno può ancora indossare.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lesser: BTreeMap<u8, Grade>,
     /// Slot → ciò che il pezzo dà sempre, qualunque sia la principale.
     #[serde(default)]
     pub fixed: BTreeMap<String, Stats>,
@@ -61,6 +67,40 @@ pub struct Base {
     /// Solo per un'arma: lo stesso coi gradi dal 2 in su. Vuoto = la fonte dà solo il grado 1.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ranks: Vec<Base>,
+    /// Le statistiche che crescono col livello, un passo per ascensione. Vuoto = la fonte dà solo il livello massimo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub climb: Vec<Climb>,
+    /// Solo per un'arma: la seconda statistica dal livello scritto in su. È già in `bonus` col valore del livello massimo.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub second: BTreeMap<u32, Stats>,
+    /// I nodi dell'albero uno per uno: sono già in `bonus`, tutti insieme. Vuoto = la fonte non dice quando si possono prendere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<Node>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Node {
+    /// Sotto questo livello del personaggio il gioco non lo lascia prendere.
+    pub level: u32,
+    pub gives: Stats,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grade {
+    pub mains: BTreeMap<String, Stats>,
+    pub starts: BTreeMap<String, Stats>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Climb {
+    /// Ultimo livello di questo passo.
+    pub to: u32,
+    /// Il valore che il passo avrebbe al livello 1.
+    pub first: Stats,
+    pub each: Stats,
 }
 
 impl Base {
@@ -115,7 +155,7 @@ pub struct GoalGuide {
 
 impl GoalGuide {
     /// Set e principali come li vuole [`crate::labels::Wanted`]; i pesi vengono dall'ordine ([`crate::weigh`]).
-    pub fn wants(&self) -> crate::RoleGuide {
+    pub fn wants(&self, tuning: &crate::tuning::Tuning) -> crate::RoleGuide {
         let mains = self.mains.iter().map(|(slot, options)| {
             let mut all: Vec<String> = options.iter().flatten().cloned().collect();
             all.sort();
@@ -128,7 +168,7 @@ impl GoalGuide {
             sets: self.sets.iter().map(|s| s.0.clone()).collect(),
             pieces: self.sets.iter().cloned().collect(),
             mains: mains.collect(),
-            weights: crate::weigh::ranked(&self.priority),
+            weights: crate::weigh::ranked(tuning, &self.priority),
             floors: self.floors.clone(),
             weapons: self.weapons.clone(),
             leads: self.leads.clone(),
@@ -186,20 +226,20 @@ pub struct Goal {
 pub(crate) type Held<'a> = (&'a str, u32);
 
 /// Le parti che compongono le statistiche, e ciò che manca per dire di conoscerle.
-#[derive(Default)]
-pub(crate) struct Sheet {
+pub(crate) struct Sheet<'a> {
+    profile: &'a GameProfile,
     base: Stats,
     parts: Vec<Part>,
     /// Statistica (o `None` = qualunque) → motivo.
     holes: Vec<(Option<String>, String)>,
 }
 
-impl Sheet {
-    pub(crate) fn new(bases: &Bases, role: &str, (weapon, rank): Held) -> Self {
-        let mut sheet = Self::default();
-        for (kind, id, found) in [("personaggio", role, bases.roles.get(role)), ("arma", weapon, bases.weapons.get(weapon).map(|w| w.at(rank)))] {
+impl<'a> Sheet<'a> {
+    pub(crate) fn new(profile: &'a GameProfile, bases: &Bases, role: &str, (weapon, rank): Held) -> Self {
+        let mut sheet = Self { profile, base: Stats::new(), parts: Vec::new(), holes: Vec::new() };
+        for (kind, found) in [("personaggio", bases.roles.get(role)), ("arma", bases.weapons.get(weapon).map(|w| w.at(rank)))] {
             let Some(entry) = found else {
-                sheet.holes.push((None, format!("{kind} «{id}» senza basi nel catalogo")));
+                sheet.holes.push((None, format!("{kind} senza basi nel catalogo")));
                 continue;
             };
             for (stat, value) in &entry.base {
@@ -233,11 +273,11 @@ impl Sheet {
 
     pub(crate) fn piece(&mut self, bases: &Bases, slot: &str, main: &str) {
         match bases.mains.get(slot).and_then(|m| m.get(main)) {
-            Some(value) => self.add(&format!("principale {slot}"), &Stats::from([(main.into(), *value)])),
-            None => self.holes.push((Some(main.into()), format!("valore della principale {main} di {slot} assente dal catalogo"))),
+            Some(value) => self.add(&format!("principale {}", self.profile.label(slot)), &Stats::from([(main.into(), *value)])),
+            None => self.holes.push((Some(main.into()), format!("valore della principale {} di {} assente dal catalogo", self.profile.stat(main), self.profile.label(slot)))),
         }
         if let Some(fixed) = bases.fixed.get(slot) {
-            self.add(&format!("fissa {slot}"), fixed);
+            self.add(&format!("fissa {}", self.profile.label(slot)), fixed);
         }
     }
 
@@ -247,7 +287,7 @@ impl Sheet {
         let hole = self.holes.iter().find(|(s, _)| s.as_deref().is_none_or(|s| s == stat || Some(s) == percent));
         let value = match (hole, self.base.get(stat)) {
             (Some((_, why)), _) => Err(why.clone()),
-            (None, None) => Err(format!("il catalogo non dà il valore di partenza di {stat}")),
+            (None, None) => Err(format!("il catalogo non dà il valore di partenza di {}", self.profile.stat(stat))),
             (None, Some(base)) => {
                 let sum = |s: &str| parts.iter().filter(|p| p.stat == s).map(|p| p.value).sum::<f64>();
                 Ok(sum(stat) + base * percent.map_or(0.0, sum) / 100.0)
@@ -335,7 +375,7 @@ pub fn goal(profile: &GameProfile, bases: &Bases, guide: &GoalGuide, weapon: &st
     }
     let mut builds: Vec<Vec<(String, String)>> = vec![Vec::new()];
     for slot in guide.slots.iter().collect::<BTreeSet<_>>() {
-        let options = guide.mains.get(slot).filter(|o| !o.is_empty()).ok_or_else(|| format!("la guida non dà le principali di {slot}"))?;
+        let options = guide.mains.get(slot).filter(|o| !o.is_empty()).ok_or_else(|| format!("la guida non dà le principali di {}", profile.label(slot)))?;
         builds = builds
             .iter()
             .flat_map(|b| options.iter().map(|o| b.iter().cloned().chain(o.iter().map(|m| (slot.clone(), m.clone()))).collect()))
@@ -363,7 +403,7 @@ fn build(
     effort: Effort,
 ) -> (Goal, bool, f64) {
     let compose = |subs: &Stats| {
-        let mut sheet = Sheet::new(bases, &guide.role, (weapon, 1));
+        let mut sheet = Sheet::new(profile, bases, &guide.role, (weapon, 1));
         sheet.sets(bases, &guide.sets);
         mains.iter().for_each(|(slot, main)| sheet.piece(bases, slot, main));
         let gained = subs.iter().filter_map(|(s, n)| Some((s.clone(), n * median(profile.sub(s)?)))).collect();
@@ -379,7 +419,7 @@ fn build(
         .collect();
     let floors: Vec<Vec<String>> = guide.floors.keys().map(|s| vec![s.clone()]).collect();
     let short = |sheet: &Sheet| -> Vec<String> {
-        let under = |(s, min): (&String, &f64)| sheet.value(bases, s).filter(|v| v + 1e-9 < *min).map(|v| format!("{s} {v:.1} sotto la soglia {min}"));
+        let under = |(s, min): (&String, &f64)| sheet.value(bases, s).filter(|v| v + 1e-9 < *min).map(|v| format!("{} {} sotto la soglia {}", profile.stat(s), profile.amount(s, v), profile.amount(s, *min)));
         guide.floors.iter().filter_map(under).collect()
     };
     let rolls_with = |forced: usize, capped: usize| {
@@ -453,10 +493,11 @@ fn worth(bases: &Bases, guide: &GoalGuide, list: &[String], sheet: &Sheet) -> f6
     scale * crit.map_or(1.0, |c| 1.0 + get(&c.rate).min(100.0) * extra(c) / 1e4) * (1.0 + bonus / 100.0)
 }
 
-/// Le statistiche finali con i pezzi indossati davvero, da confrontare con lo schermo e con l'obiettivo. Vale se
+/// Le statistiche finali con i pezzi indossati davvero **e tutti i nodi dell'albero presi**: se ne manca qualcuno lo schermo dice
+/// meno (1/1/2027: mancavano a 8 personaggi su 8). Per il totale vero si parte da quello letto, [`crate::total`]. Vale se
 /// personaggio e arma sono al livello di `Bases::level`: chi chiama lo controlla.
 pub fn current(profile: &GameProfile, bases: &Bases, role: &str, weapon: &str, worn: &[&Gear], stats: &[String]) -> Vec<Target> {
-    let mut sheet = Sheet::new(bases, role, (weapon, 1));
+    let mut sheet = Sheet::new(profile, bases, role, (weapon, 1));
     let mut sets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let full = profile.rarity(bases.rarity).map(Rarity::max_level);
     for g in worn {

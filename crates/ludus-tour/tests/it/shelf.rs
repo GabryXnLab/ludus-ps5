@@ -528,3 +528,17 @@ fn a_face_never_seen_is_nobody() {
     let who = |shift| wearers.who(&ludus_tour::print_of(&face(shift))).map(str::to_owned);
     assert_eq!((who(0), who(1), who(4)), (Some("Ann: Harmony".into()), Some("Ann: Harmony".into()), None));
 }
+
+/// Star Rail: le due icone stanno nella foto del pannello e non ne cambiano la misura, altrimenti le foto già fatte non si riconoscono
+/// più. I tasti che le accendono non sono provati: da lì non si etichetta.
+#[test]
+fn star_rail_reads_both_marks_and_cannot_press_them_yet() {
+    let shelf = ShelfScreens::parse(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games/hsr/shelf.json")).unwrap()).unwrap();
+    let panel = &shelf.pages.iter().find(|p| p.id == "relics").unwrap().panel;
+    assert_eq!((panel.origin(), shelf.labels.is_none()), ([934, 71], true));
+    let (lock, mark) = (panel.locked.as_ref().unwrap(), panel.discarded.as_ref().unwrap());
+    // Medie misurate su 261 foto: accesa, spenta, spenta perché è accesa l'altra.
+    for (lamp, on, off) in [(lock, [126.0, 127.0], [88.0, 110.0]), (mark, [151.0, 152.0], [85.0, 107.0])] {
+        assert!(on.iter().all(|v| *v > lamp.on[0]) && off.iter().all(|v| *v > lamp.off[0] && *v < lamp.off[1]) && lamp.off[1] < lamp.on[0]);
+    }
+}

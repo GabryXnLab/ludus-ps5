@@ -20,3 +20,4 @@ serde_json.workspace = true
 ludus-gear.workspace = true
 ludus-proto.workspace = true
 ludus-sense.workspace = true
+ludus-settings.workspace = true

@@ -221,34 +221,43 @@
     {
      "to": 3,
      "cost": {
-      "relic_exp": 2400
+      "relic_exp": 2400,
+      "credits": 3600
      }
     },
     {
      "to": 6,
      "cost": {
-      "relic_exp": 5100
+      "relic_exp": 5100,
+      "credits": 7650
      }
     },
     {
      "to": 9,
      "cost": {
-      "relic_exp": 10000
+      "relic_exp": 10000,
+      "credits": 15000
      }
     },
     {
      "to": 12,
      "cost": {
-      "relic_exp": 19500
+      "relic_exp": 19500,
+      "credits": 29250
      }
     },
     {
      "to": 15,
      "cost": {
-      "relic_exp": 39000
+      "relic_exp": 39000,
+      "credits": 58500
      }
     }
-   ]
+   ],
+   "odds": {
+    "source": "misurate sulle tue reliquie mai potenziate (2.228, 30/12/2026)",
+    "full_start": 0.2
+   }
   },
   {
    "id": 4,
@@ -259,25 +268,29 @@
     {
      "to": 3,
      "cost": {
-      "relic_exp": 1800
+      "relic_exp": 1800,
+      "credits": 2700
      }
     },
     {
      "to": 6,
      "cost": {
-      "relic_exp": 3700
+      "relic_exp": 3700,
+      "credits": 5550
      }
     },
     {
      "to": 9,
      "cost": {
-      "relic_exp": 7500
+      "relic_exp": 7500,
+      "credits": 11250
      }
     },
     {
      "to": 12,
      "cost": {
-      "relic_exp": 14500
+      "relic_exp": 14500,
+      "credits": 21750
      }
     }
    ],
@@ -461,19 +474,22 @@
     {
      "to": 3,
      "cost": {
-      "relic_exp": 1200
+      "relic_exp": 1200,
+      "credits": 1800
      }
     },
     {
      "to": 6,
      "cost": {
-      "relic_exp": 2600
+      "relic_exp": 2600,
+      "credits": 3900
      }
     },
     {
      "to": 9,
      "cost": {
-      "relic_exp": 5000
+      "relic_exp": 5000,
+      "credits": 7500
      }
     }
    ],
@@ -657,13 +673,15 @@
     {
      "to": 3,
      "cost": {
-      "relic_exp": 720
+      "relic_exp": 720,
+      "credits": 1080
      }
     },
     {
      "to": 6,
      "cost": {
-      "relic_exp": 1530
+      "relic_exp": 1530,
+      "credits": 2295
      }
     }
    ],
@@ -839,15 +857,152 @@
    }
   }
  ],
- "squad": {"seats": [{"duties": ["damage"], "hits": 0.5}, {"duties": ["sustain"]}, {"duties": ["support", "damage"]}, {"duties": ["support", "damage"]}], "duties": {"Destruction": [{"does": "damage"}], "The Hunt": [{"does": "damage"}], "Erudition": [{"does": "damage"}], "Elation": [{"does": "damage"}], "Harmony": [{"does": "support"}], "Nihility": [{"does": "damage", "wants": "crit_rate"}, {"does": "support", "lacks": "crit_rate"}], "Remembrance": [{"does": "damage", "wants": "crit_rate"}, {"does": "support", "lacks": "crit_rate"}], "Abundance": [{"does": "sustain"}], "Preservation": [{"does": "sustain"}]}, "ready": {"level": 80, "weapon": 70}},
-  "builds": {"frames": [["head", "hands", "body", "feet", "planar_sphere", "link_rope"]], "groups": [{"slots": ["head", "hands", "body", "feet"], "plans": [{"pieces": [4], "worth": 1}, {"pieces": [2, 2], "worth": 0.85}]}, {"slots": ["planar_sphere", "link_rope"], "plans": [{"pieces": [2], "worth": 1}]}]},
+ "squad": {
+  "seats": [
+   {
+    "duties": [
+     "damage"
+    ],
+    "hits": 0.5
+   },
+   {
+    "duties": [
+     "sustain"
+    ]
+   },
+   {
+    "duties": [
+     "support",
+     "damage"
+    ]
+   },
+   {
+    "duties": [
+     "support",
+     "damage"
+    ]
+   }
+  ],
+  "duties": {
+   "Destruction": [
+    {
+     "does": "damage"
+    }
+   ],
+   "The Hunt": [
+    {
+     "does": "damage"
+    }
+   ],
+   "Erudition": [
+    {
+     "does": "damage"
+    }
+   ],
+   "Elation": [
+    {
+     "does": "damage"
+    }
+   ],
+   "Harmony": [
+    {
+     "does": "support"
+    }
+   ],
+   "Nihility": [
+    {
+     "does": "damage",
+     "wants": "crit_rate"
+    },
+    {
+     "does": "support",
+     "lacks": "crit_rate"
+    }
+   ],
+   "Remembrance": [
+    {
+     "does": "damage",
+     "wants": "crit_rate"
+    },
+    {
+     "does": "support",
+     "lacks": "crit_rate"
+    }
+   ],
+   "Abundance": [
+    {
+     "does": "sustain"
+    }
+   ],
+   "Preservation": [
+    {
+     "does": "sustain"
+    }
+   ]
+  },
+  "ready": {
+   "level": 80,
+   "weapon": 70
+  }
+ },
+ "builds": {
+  "frames": [
+   [
+    "head",
+    "hands",
+    "body",
+    "feet",
+    "planar_sphere",
+    "link_rope"
+   ]
+  ],
+  "groups": [
+   {
+    "slots": [
+     "head",
+     "hands",
+     "body",
+     "feet"
+    ],
+    "plans": [
+     {
+      "pieces": [
+       4
+      ],
+      "worth": 1
+     },
+     {
+      "pieces": [
+       2,
+       2
+      ],
+      "worth": 0.85
+     }
+    ]
+   },
+   {
+    "slots": [
+     "planar_sphere",
+     "link_rope"
+    ],
+    "plans": [
+     {
+      "pieces": [
+       2
+      ],
+      "worth": 1
+     }
+    ]
+   }
+  ]
+ },
  "growth": "reveal_then_boost",
  "main_excludes_sub": true,
  "truncated": true,
  "subs": [
   {
    "stat": "hp",
-   "weight": 1.0,
+   "weight": 9.3,
    "tiers": [
     [
      33.87,
@@ -865,7 +1020,7 @@
   },
   {
    "stat": "atk",
-   "weight": 1.0,
+   "weight": 9.5,
    "tiers": [
     [
      16.935,
@@ -883,7 +1038,7 @@
   },
   {
    "stat": "def",
-   "weight": 1.0,
+   "weight": 8.4,
    "tiers": [
     [
      16.935,
@@ -901,7 +1056,7 @@
   },
   {
    "stat": "spd",
-   "weight": 1.0,
+   "weight": 4.3,
    "tiers": [
     [
      2.0,
@@ -919,7 +1074,7 @@
   },
   {
    "stat": "hp_pct",
-   "weight": 1.0,
+   "weight": 9.6,
    "tiers": [
     [
      3.456,
@@ -937,7 +1092,7 @@
   },
   {
    "stat": "atk_pct",
-   "weight": 1.0,
+   "weight": 11.8,
    "tiers": [
     [
      3.456,
@@ -955,7 +1110,7 @@
   },
   {
    "stat": "def_pct",
-   "weight": 1.0,
+   "weight": 9.2,
    "tiers": [
     [
      4.32,
@@ -973,7 +1128,7 @@
   },
   {
    "stat": "crit_rate",
-   "weight": 1.0,
+   "weight": 7.1,
    "tiers": [
     [
      2.592,
@@ -991,7 +1146,7 @@
   },
   {
    "stat": "crit_dmg",
-   "weight": 1.0,
+   "weight": 7.0,
    "tiers": [
     [
      5.184,
@@ -1009,7 +1164,7 @@
   },
   {
    "stat": "effect_hit",
-   "weight": 1.0,
+   "weight": 8.2,
    "tiers": [
     [
      3.456,
@@ -1027,7 +1182,7 @@
   },
   {
    "stat": "effect_res",
-   "weight": 1.0,
+   "weight": 7.4,
    "tiers": [
     [
      3.456,
@@ -1045,7 +1200,7 @@
   },
   {
    "stat": "break",
-   "weight": 1.0,
+   "weight": 8.4,
    "tiers": [
     [
      5.184,
@@ -1064,7 +1219,9 @@
  ],
  "labels": {
   "lock": true,
-  "discard_is_label": false
+  "discard_is_label": false,
+  "lock_grown": true,
+  "prized": 0.7
  },
  "stamina": {
   "name": "Trailblaze Power",
@@ -1078,6 +1235,7 @@
   "planar_sphere": "Sfera",
   "link_rope": "Corda",
   "relic_exp": "Esperienza reliquie",
+  "credits": "Crediti",
   "damage": "attacco",
   "sustain": "cura o difesa",
   "support": "supporto",
@@ -1090,8 +1248,8 @@
   "wind": "vento"
  },
  "estimates": [
-  "subs.weight (uguali per tutte)",
+  "subs.weight (misurati su 2.228 reliquie tenute: quelle smontate prima non ci sono)",
   "rarities 2-4 (secondarie iniziali)",
-  "costi in crediti dei potenziamenti (assenti)"
+  "costi in crediti dei potenziamenti (1,5 per punto esperienza, mai visti in gioco)"
  ]
 }

@@ -3,18 +3,22 @@ use ludus_panel::place::Form;
 use ludus_panel::{Command, Daemon};
 use ludus_proto::{ConsoleState, StreamState};
 
-use super::{controls, limits, quit, roles, search, shrink, tone, weakest};
+use super::{controls, improve, limits, quit, roles, settings, shrink, tone, weakest};
 use crate::shell::Shell;
 
-const TABS: [&str; 4] = ["Personaggi", "Da migliorare", "Ricerca", "Limiti"];
+const TABS: [&str; 5] = ["Personaggi", "Da migliorare", "Potenziamento", "Limiti", "Impostazioni"];
 
 pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
-    let body = match shell.tab {
+    let tab = shell.tab.min(TABS.len() - 1);
+    let body = match tab {
         1 => weakest::view(shell, cx),
-        2 => search::view(shell, cx),
+        2 => improve::last(&cx.entity(), shell),
         3 => limits::view(shell, cx),
+        4 => settings::narrow_view(shell, cx),
         _ => roles::view(shell, cx),
     };
+    // Anche il gioco: un cursore o un campo a metà non passa a quello aperto dopo.
+    let body_id = SharedString::from(format!("body-{tab}-{}", shell.panel.game.as_ref().map_or("", |g| g.id.as_str())));
     Stack::new()
         .fill()
         .pad(Spacing::S4)
@@ -28,8 +32,9 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
             }));
             s.child(Callout::error(notice).action(close))
         })
-        .child(Tabs::new("tabs", TABS, shell.tab).on_select(cx.processor_tab()))
-        .child(Scroll::new(("body", shell.tab)).grow().no_min_h().gap(Spacing::S3).child(body))
+        .when_some(super::calls::banner(&shell.panel, cx.entity(), |s, window, cx| s.open_studio_tab(1, window, cx)), |s, call| s.child(call))
+        .child(Segmented::new("tabs", TABS, tab).wrap(true).on_select(cx.processor_tab()))
+        .child(Scroll::new(body_id).grow().no_min_h().gap(Spacing::S3).child(body))
         .into_any_element()
 }
 

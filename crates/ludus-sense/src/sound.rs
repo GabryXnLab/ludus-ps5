@@ -11,6 +11,7 @@
 use std::collections::VecDeque;
 
 use crate::audio::{CHANNELS, RATE};
+use crate::wave::WaveMatcher;
 
 const WIN: usize = 1024;
 const HOP: usize = 480;
@@ -19,8 +20,21 @@ const BANDS: usize = 40;
 const FLOOR: f32 = 1e-7;
 /// Gamma dinamica tenuta nel modello: 20 dB sotto il massimo, in log naturale dell'energia.
 const TEMPLATE_DR: f32 = 2.0 * std::f32::consts::LN_10;
+/// Sotto questa varianza la finestra è piatta (silenzio digitale) e resta solo l'errore di arrotondamento. Un rumore continuo
+/// di ±1 su s16 sta sopra: minimo misurato 0,005 col prefisso di 50 ms, 0,016 con 100 ms.
+const FLAT: f32 = 1e-3;
 const REARM: f32 = 0.15;
 const CONFIRM: u32 = 2;
+
+/// Come si confronta il campione con lo stream (`method` nel sidecar).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Method {
+    /// Spettro log-mel: regge piccole differenze fra un'occorrenza e l'altra, non un fondo forte.
+    #[default]
+    Mel,
+    /// Forma d'onda (`wave.rs`): per suoni che si ripetono identici sotto musica e colpi.
+    Wave,
+}
 
 /// Parametri del sidecar `<nome>.json` (`proto/schemas/sound.schema.json`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +43,7 @@ pub struct SoundParams {
     pub threshold: f32,
     /// [Hz minimo, Hz massimo] dei filtri mel.
     pub bands: [f32; 2],
+    pub method: Method,
 }
 
 /// Uno scatto del rilevatore.
@@ -116,66 +131,246 @@ impl Frontend {
     }
 }
 
-/// Rilevatore di un campione su uno stream a blocchi.
-pub struct Matcher {
+fn frontend(bands: [f32; 2]) -> Result<Frontend, String> {
+    let [lo, hi] = bands;
+    if !(0.0..hi).contains(&lo) || hi > RATE as f32 / 2.0 {
+        return Err(format!("bands {lo}-{hi} Hz fuori da 0-{} Hz", RATE / 2));
+    }
+    Ok(Frontend::new(lo, hi))
+}
+
+/// Il prefisso di un campione pronto per la correlazione: `cols × BANDS` per colonna, media tolta per banda e norma 1.
+pub struct Template {
+    data: Vec<f32>,
+    cols: usize,
+}
+
+impl Template {
+    /// `sample`: PCM s16 mono 48 kHz. Errore come in `Matcher::new`.
+    pub fn new(sample: &[i16], params: SoundParams) -> Result<Template, String> {
+        Self::with_frontend(&mut frontend(params.bands)?, sample, params.prefix_ms)
+    }
+
+    fn with_frontend(fe: &mut Frontend, sample: &[i16], prefix_ms: u32) -> Result<Template, String> {
+        let cols = (prefix_ms / 10).max(1) as usize;
+        let need = (cols - 1) * HOP + WIN;
+        if sample.len() < need {
+            return Err(format!("campione di {} campioni, il prefisso di {prefix_ms} ms ne chiede {need}", sample.len()));
+        }
+        let mut data = vec![0.0; cols * BANDS];
+        let mut col = [0.0; BANDS];
+        for k in 0..cols {
+            fe.column(sample[k * HOP..k * HOP + WIN].iter().map(|&s| s as f32 / 32768.0), &mut col);
+            data[k * BANDS..(k + 1) * BANDS].copy_from_slice(&col);
+        }
+        Self::normalized(data)
+    }
+
+    fn normalized(mut data: Vec<f32>) -> Result<Template, String> {
+        let cols = data.len() / BANDS;
+        // il campione è pulito, lo stream no: la struttura del campione oltre `TEMPLATE_DR` sotto il suo massimo (code della
+        // finestra, armoniche deboli) il rumore la copre, e correlarci sopra abbassa il punteggio
+        let top = data.iter().copied().fold(f32::MIN, f32::max);
+        data.iter_mut().for_each(|x| *x = x.max(top - TEMPLATE_DR));
+        for b in 0..BANDS {
+            let mean = (0..cols).map(|k| data[k * BANDS + b]).sum::<f32>() / cols as f32;
+            (0..cols).for_each(|k| data[k * BANDS + b] -= mean);
+        }
+        let norm = data.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if norm < 1e-3 {
+            return Err("prefisso del campione piatto: nessuna struttura su cui correlare".into());
+        }
+        data.iter_mut().for_each(|x| *x /= norm);
+        Ok(Template { data, cols })
+    }
+}
+
+/// Scatto e riarmo sulla sequenza dei punteggi.
+struct Trigger {
+    threshold: f32,
+    armed: bool,
+    run: u32,
+}
+
+impl Trigger {
+    fn new(threshold: f32) -> Trigger {
+        Trigger { threshold, armed: true, run: 0 }
+    }
+
+    fn step(&mut self, score: f32) -> bool {
+        if !self.armed {
+            if score < self.threshold - REARM {
+                self.armed = true;
+            }
+            return false;
+        }
+        if score < self.threshold {
+            self.run = 0;
+            return false;
+        }
+        self.run += 1;
+        if self.run < CONFIRM {
+            return false;
+        }
+        self.run = 0;
+        self.armed = false;
+        true
+    }
+}
+
+/// Un audio intero in colonne log-mel, per correlarci offline molti campioni: stesse colonne, stesso punteggio e stessi
+/// scatti di un `Matcher` che riceve lo stesso audio a blocchi.
+pub struct Columns {
+    data: Vec<f32>,
+}
+
+impl Columns {
+    pub fn new(mono: &[i16], bands: [f32; 2]) -> Result<Columns, String> {
+        Self::spaced(mono, bands, Self::start_sample(0), HOP, mono.len() / HOP)
+    }
+
+    /// `n` colonne ogni `hop` campioni, la prima dal campione `first`; fuori dall'audio è silenzio.
+    pub fn spaced(mono: &[i16], bands: [f32; 2], first: i64, hop: usize, n: usize) -> Result<Columns, String> {
+        let mut fe = frontend(bands)?;
+        let mut data = vec![0.0; n * BANDS];
+        for (k, out) in data.as_chunks_mut::<BANDS>().0.iter_mut().enumerate() {
+            let start = first + (k * hop) as i64;
+            let at = |i: i64| usize::try_from(i).ok().and_then(|i| mono.get(i)).map_or(0.0, |&s| s as f32 / 32768.0);
+            fe.column((start..start + WIN as i64).map(at), out);
+        }
+        Ok(Columns { data })
+    }
+
+    /// Primo campione coperto dalla colonna `i` dello stream (negativo all'inizio: la finestra parte piena di zeri).
+    pub fn start_sample(i: usize) -> i64 {
+        ((i + 1) * HOP) as i64 - WIN as i64
+    }
+
+    pub fn len(&self) -> usize {
+        self.data.len() / BANDS
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+
+    /// La colonna `i`: log dell'energia per banda.
+    pub fn column(&self, i: usize) -> &[f32] {
+        &self.data[i * BANDS..(i + 1) * BANDS]
+    }
+
+    /// Il campione che comincia alla colonna `i`.
+    pub fn template(&self, i: usize, prefix_ms: u32) -> Result<Template, String> {
+        let cols = (prefix_ms / 10).max(1) as usize;
+        let part = self.data.get(i * BANDS..(i + cols) * BANDS).ok_or("campione oltre la fine dell'audio")?;
+        Template::normalized(part.to_vec())
+    }
+
+    /// Per ogni finestra di `prefix_ms` (indice = prima colonna) l'inverso della norma, comune a tutti i campioni; 0 se piatta.
+    pub fn norms(&self, prefix_ms: u32) -> Vec<f32> {
+        let cols = (prefix_ms / 10).max(1) as usize;
+        (0..(self.len() + 1).saturating_sub(cols))
+            .map(|i| {
+                let w = self.data[i * BANDS..(i + cols) * BANDS].as_chunks::<BANDS>().0;
+                let mut mean = [0.0; BANDS];
+                w.iter().for_each(|c| mean.iter_mut().zip(c).for_each(|(m, x)| *m += x / cols as f32));
+                let var: f32 = w.iter().map(|c| c.iter().zip(&mean).map(|(x, m)| (x - m).powi(2)).sum::<f32>()).sum();
+                if var > FLAT { var.sqrt().recip() } else { 0.0 }
+            })
+            .collect()
+    }
+
+    /// Punteggi di `t` sulle finestre `range` (indice = prima colonna), `norms` dello stesso prefisso.
+    pub fn scores(&self, t: &Template, norms: &[f32], range: std::ops::Range<usize>) -> Vec<f32> {
+        range.map(|i| dot(&t.data, &self.data[i * BANDS..(i + t.cols) * BANDS]) * norms[i]).collect()
+    }
+}
+
+/// A corsie: la somma in ordine di `iter().sum()` non si vettorizza.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let mut acc = [0f32; 16];
+    for (x, y) in a.chunks_exact(16).zip(b.chunks_exact(16)) {
+        for i in 0..16 {
+            acc[i] += x[i] * y[i];
+        }
+    }
+    let tail = a.len() / 16 * 16;
+    acc.iter().sum::<f32>() + a[tail..].iter().zip(&b[tail..]).map(|(x, y)| x * y).sum::<f32>()
+}
+
+/// Scatti del rilevatore su una sequenza di punteggi: indice della prima finestra sopra soglia, che comincia
+/// all'inizio stimato del suono (come `Hit::onset_ago_ms`).
+pub fn fires(scores: &[f32], threshold: f32) -> Vec<usize> {
+    let mut t = Trigger::new(threshold);
+    (0..scores.len()).filter(|&i| t.step(scores[i])).map(|i| i + 1 - CONFIRM as usize).collect()
+}
+
+/// Rilevatore di un campione su uno stream a blocchi, col metodo scelto dal sidecar.
+pub enum Matcher {
+    Mel(Box<MelMatcher>),
+    Wave(WaveMatcher),
+}
+
+impl Matcher {
+    /// `sample`: PCM s16 mono 48 kHz (il `.wav` del campione).
+    pub fn new(sample: &[i16], params: SoundParams) -> Result<Matcher, String> {
+        Ok(match params.method {
+            Method::Mel => Matcher::Mel(Box::new(MelMatcher::new(sample, params)?)),
+            Method::Wave => Matcher::Wave(WaveMatcher::new(sample, params)?),
+        })
+    }
+
+    /// `pcm`: s16 interleaved a `audio::CHANNELS` canali, mediato in mono; ritorna il primo scatto del blocco.
+    pub fn push(&mut self, pcm: &[i16]) -> Option<Hit> {
+        match self {
+            Matcher::Mel(m) => m.push(pcm),
+            Matcher::Wave(m) => m.push(pcm),
+        }
+    }
+
+    /// Torna come appena costruito, senza allocare.
+    pub fn reset(&mut self) {
+        match self {
+            Matcher::Mel(m) => m.reset(),
+            Matcher::Wave(m) => m.reset(),
+        }
+    }
+
+    pub fn last_score(&self) -> f32 {
+        match self {
+            Matcher::Mel(m) => m.last_score(),
+            Matcher::Wave(m) => m.last_score(),
+        }
+    }
+}
+
+pub struct MelMatcher {
     fe: Frontend,
-    /// Prefisso del campione, `cols × BANDS` per colonna, media tolta per banda e norma 1.
     template: Vec<f32>,
     cols: usize,
-    threshold: f32,
+    trigger: Trigger,
     ring: Vec<f32>,
     pos: usize,
     pending: usize,
     history: VecDeque<[f32; BANDS]>,
-    armed: bool,
-    run: u32,
     last_score: f32,
 }
 
-impl Matcher {
+impl MelMatcher {
     /// `sample`: PCM s16 mono 48 kHz (il `.wav` del campione). Errore se i parametri non reggono o se il prefisso è
     /// più lungo del campione o piatto.
-    pub fn new(sample: &[i16], params: SoundParams) -> Result<Matcher, String> {
-        let [lo, hi] = params.bands;
-        if !(0.0..hi).contains(&lo) || hi > RATE as f32 / 2.0 {
-            return Err(format!("bands {lo}-{hi} Hz fuori da 0-{} Hz", RATE / 2));
-        }
-        let cols = (params.prefix_ms / 10).max(1) as usize;
-        let need = (cols - 1) * HOP + WIN;
-        if sample.len() < need {
-            return Err(format!("campione di {} campioni, il prefisso di {} ms ne chiede {need}", sample.len(), params.prefix_ms));
-        }
-        let mut fe = Frontend::new(lo, hi);
-        let mut template = vec![0.0; cols * BANDS];
-        let mut col = [0.0; BANDS];
-        for k in 0..cols {
-            fe.column(sample[k * HOP..k * HOP + WIN].iter().map(|&s| s as f32 / 32768.0), &mut col);
-            template[k * BANDS..(k + 1) * BANDS].copy_from_slice(&col);
-        }
-        // il campione è pulito, lo stream no: la struttura del campione oltre `TEMPLATE_DR` sotto il suo massimo (code della
-        // finestra, armoniche deboli) il rumore la copre, e correlarci sopra abbassa il punteggio
-        let top = template.iter().copied().fold(f32::MIN, f32::max);
-        template.iter_mut().for_each(|x| *x = x.max(top - TEMPLATE_DR));
-        for b in 0..BANDS {
-            let mean = (0..cols).map(|k| template[k * BANDS + b]).sum::<f32>() / cols as f32;
-            (0..cols).for_each(|k| template[k * BANDS + b] -= mean);
-        }
-        let norm = template.iter().map(|x| x * x).sum::<f32>().sqrt();
-        if norm < 1e-3 {
-            return Err("prefisso del campione piatto: nessuna struttura su cui correlare".into());
-        }
-        template.iter_mut().for_each(|x| *x /= norm);
-        Ok(Matcher {
+    pub fn new(sample: &[i16], params: SoundParams) -> Result<MelMatcher, String> {
+        let mut fe = frontend(params.bands)?;
+        let Template { data: template, cols } = Template::with_frontend(&mut fe, sample, params.prefix_ms)?;
+        Ok(MelMatcher {
             fe,
             template,
             cols,
-            threshold: params.threshold,
+            trigger: Trigger::new(params.threshold),
             ring: vec![0.0; WIN],
             pos: 0,
             pending: 0,
             history: VecDeque::with_capacity(cols + 1),
-            armed: true,
-            run: 0,
             last_score: 0.0,
         })
     }
@@ -208,8 +403,8 @@ impl Matcher {
     pub fn reset(&mut self) {
         self.ring.fill(0.0);
         self.history.clear();
-        (self.pos, self.pending, self.run) = (0, 0, 0);
-        self.armed = true;
+        (self.pos, self.pending) = (0, 0);
+        self.trigger = Trigger::new(self.trigger.threshold);
         self.last_score = 0.0;
     }
 
@@ -240,25 +435,9 @@ impl Matcher {
                 var += (c[b] - mean).powi(2);
             }
         }
-        let score = if var > 1e-12 { dot / var.sqrt() } else { 0.0 };
+        let score = if var > FLAT { dot / var.sqrt() } else { 0.0 };
         self.last_score = score;
-        if !self.armed {
-            if score < self.threshold - REARM {
-                self.armed = true;
-            }
-            return None;
-        }
-        if score < self.threshold {
-            self.run = 0;
-            return None;
-        }
-        self.run += 1;
-        if self.run < CONFIRM {
-            return None;
-        }
-        self.run = 0;
-        self.armed = false;
-        Some(score)
+        self.trigger.step(score).then_some(score)
     }
 }
 
@@ -267,7 +446,7 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    const PARAMS: SoundParams = SoundParams { prefix_ms: 100, threshold: 0.5, bands: [200.0, 8000.0] };
+    const PARAMS: SoundParams = SoundParams { prefix_ms: 100, threshold: 0.5, bands: [200.0, 8000.0], method: Method::Mel };
 
     struct Rng(u64);
     impl Rng {
@@ -405,6 +584,21 @@ mod tests {
     }
 
     #[test]
+    fn digital_silence_scores_zero() {
+        // colonne tutte uguali: la varianza è solo errore di arrotondamento, e divisa per quello ogni campione scattava
+        for (f0, f1) in [(500.0, 3000.0), (3000.0, 500.0)] {
+            let sample: Vec<i16> = chirp(f0, f1).into_iter().map(to_i16).collect();
+            for prefix_ms in [50, 100, 200, 370] {
+                let params = SoundParams { prefix_ms, ..PARAMS };
+                let (hits, best, _) = run(&mut Matcher::new(&sample, params).unwrap(), &[0.0; RATE as usize]);
+                assert!(hits.is_empty() && best == 0.0, "{f0}-{f1} Hz, prefisso {prefix_ms} ms: {hits:?}, punteggio {best}");
+                let silence = Columns::new(&[0; RATE as usize], params.bands).unwrap();
+                assert!(silence.norms(prefix_ms).iter().all(|n| *n == 0.0), "prefisso {prefix_ms} ms: offline");
+            }
+        }
+    }
+
+    #[test]
     fn sound_ten_minutes_of_noise_never_fires_and_block_cost() {
         let sigma = noise_sigma(0.0);
         let mut rng = Rng(0x0000_5eed);
@@ -439,6 +633,35 @@ mod tests {
         let (hits, best, _) = run(&mut m, &x);
         println!("10 min di suono simile: {} scatti, punteggio massimo su 2 colonne {best:.3}", hits.len());
         assert!(hits.is_empty());
+    }
+
+    #[test]
+    fn columns_score_and_fire_like_the_matcher() {
+        let sigma = noise_sigma(5.0);
+        let mut rng = Rng(0xc01_5eed);
+        let mut x: Vec<f64> = (0..RATE as usize * 8 + 123).map(|_| sigma * rng.gauss()).collect();
+        for start in [200, 48_000, 101_234, 200_007, 300_000] {
+            x[start..start + 19_200].iter_mut().zip(chirp(500.0, 3000.0)).for_each(|(a, b)| *a += b);
+        }
+        let mono: Vec<i16> = x.iter().map(|&v| to_i16(v)).collect();
+        let mut m = Matcher::new(&sample(), PARAMS).unwrap();
+        let (mut live, mut hits) = (Vec::new(), Vec::new());
+        for (b, chunk) in mono.chunks_exact(HOP).enumerate() {
+            let block: Vec<i16> = chunk.iter().flat_map(|&s| [s; CHANNELS as usize]).collect();
+            if let Some(h) = m.push(&block) {
+                hits.push(((b + 1) * HOP) as f32 - h.onset_ago_ms * 48.0);
+            }
+            live.push(m.last_score());
+        }
+        let cols = Columns::new(&mono, PARAMS.bands).unwrap();
+        let norms = cols.norms(PARAMS.prefix_ms);
+        let batch = cols.scores(&Template::new(&sample(), PARAMS).unwrap(), &norms, 0..norms.len());
+        assert_eq!(batch.len(), live.len() - 9);
+        batch.iter().zip(&live[9..]).for_each(|(a, b)| assert!((a - b).abs() < 1e-4, "{a} {b}"));
+        let onsets: Vec<f32> = fires(&batch, PARAMS.threshold).into_iter().map(|i| Columns::start_sample(i) as f32).collect();
+        assert!(hits.len() >= 4, "{hits:?}");
+        assert_eq!(onsets.len(), hits.len());
+        onsets.iter().zip(&hits).for_each(|(a, b)| assert!((a - b).abs() < 1.0, "{a} {b}"));
     }
 
     #[test]

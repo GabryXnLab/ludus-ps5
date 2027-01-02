@@ -183,18 +183,33 @@ pub struct Emblem {
     pub known: std::collections::BTreeMap<String, String>,
 }
 
+/// Quante volte più lontano dev'essere il secondo simbolo. Dietro il pannello si vede il mondo, quindi la distanza da sola cambia col
+/// posto: fino a 14,9 il 31/12 e a 17,6 l'1/1. Il rapporto no: su 1794 foto mai sotto 1,55, e il più vicino era sempre quello giusto.
+const APART: f64 = 1.4;
+
 impl Emblem {
     pub fn read(&self, area: &RgbImage) -> Option<&str> {
         let looks: Vec<(&str, Vec<u8>)> = self.known.iter().map(|(name, look)| (name.as_str(), bytes(look))).collect();
         let places = (0..=area.height().checked_sub(self.side)?).flat_map(|y| (0..=area.width().saturating_sub(self.side)).map(move |x| (x, y)));
         let seen = places.map(|(x, y)| bytes(&print_of(&crop(area, [x, y, self.side, self.side]))));
-        let best = seen.flat_map(|print| looks.iter().map(move |(name, look)| (away(look, &print), *name)).collect::<Vec<_>>()).min_by(|a, b| a.0.total_cmp(&b.0));
-        best.filter(|(d, _)| *d < self.near).map(|(_, name)| name)
+        let mut best = vec![f64::INFINITY; looks.len()];
+        for print in seen {
+            best.iter_mut().zip(&looks).for_each(|(d, (_, look))| *d = d.min(away(look, &print)));
+        }
+        let mut best: Vec<(f64, &str)> = best.into_iter().zip(&looks).map(|(d, (name, _))| (d, *name)).collect();
+        best.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let alone = |d: f64| best.get(1).is_none_or(|second| second.0 >= d * APART);
+        best.first().filter(|(d, _)| *d < self.near && alone(*d)).map(|(_, name)| *name)
     }
 }
 
 fn bytes(print: &str) -> Vec<u8> {
     (0..print.len() / 2).filter_map(|n| u8::from_str_radix(print.get(2 * n..2 * n + 2)?, 16).ok()).collect()
+}
+
+/// Quanto sono lontane due impronte di [`print_of`].
+pub(crate) fn likeness(a: &str, b: &str) -> f64 {
+    away(&bytes(a), &bytes(b))
 }
 
 /// Distanza media per canale fra due impronte.
@@ -297,16 +312,21 @@ impl Frame {
         }
         for (n, go) in path.iter().enumerate().skip(from) {
             let mut done = false;
-            for _ in 0..3 {
+            for tries in 0..3 {
                 // Il cursore che pulsa può uscire dal suo colore per qualche fotogramma (Zenless, 1/1): si aspetta di rivederlo.
                 let since = console.now();
                 while go.button == "X" && !self.seen(size, console, &path[n - 1])? {
+                    // Un OCR lento (3-8 s a PC carico, 1/1) dice tardi che il ✕ di prima era arrivato: la schermata nuova è già qui.
+                    done = tries > 0 && go.shows.is_some() && self.seen(size, console, go)?;
+                    if done {
+                        break;
+                    }
                     if console.since(since) > Duration::from_millis(2500) {
                         return Err(format!("«{}»: il cursore non è dove serve, non premo ✕", go.expect));
                     }
                     console.wait(Duration::from_millis(60));
                 }
-                while let Some(sign) = &go.needs {
+                while let Some(sign) = go.needs.as_ref().filter(|_| !done) {
                     if written(console, sign)? {
                         break;
                     }
@@ -555,6 +575,13 @@ impl Panel {
     pub fn origin(&self) -> [u32; 2] {
         let [x, y, ..] = self.bounds();
         [x, y]
+    }
+
+    /// Blocco e scarto in una foto del pannello.
+    pub(crate) fn lamps(&self, photo: &RgbImage) -> [Option<bool>; 2] {
+        let [ox, oy] = self.origin();
+        let part = |[x, y, w, h]: Zone| crop(photo, [x - ox, y - oy, w, h]);
+        [&self.locked, &self.discarded].map(|l| l.as_ref().and_then(|l| crate::tour::lamp(l, &part(l.zone))))
     }
 
     /// Ciò che cambia da un pezzo all'altro: i testi e il simbolo del set, senza lo sfondo animato attorno.
@@ -1031,6 +1058,58 @@ mod tests {
         let emblem = Emblem { zone: [0, 0, 50, 24], side: 20, near: 12.0, known };
         assert_eq!((emblem.read(&area(5)), emblem.read(&area(27))), (Some("Green"), Some("Green")));
         assert_eq!(emblem.read(&RgbImage::from_pixel(50, 24, image::Rgb([60, 40, 40]))), None);
+    }
+
+    /// Un altro sfondo allontana il simbolo da tutti; un simbolo a metà fra due noti non è nessuno dei due.
+    #[test]
+    fn an_emblem_is_told_by_how_much_closer_it_is() {
+        let flat = |v: u8| RgbImage::from_pixel(20, 20, image::Rgb([v; 3]));
+        let known = [("Dark".to_owned(), print_of(&flat(40))), ("Light".to_owned(), print_of(&flat(70)))].into();
+        let emblem = Emblem { zone: [0, 0, 20, 20], side: 20, near: 20.0, known };
+        assert_eq!(emblem.read(&flat(30)), Some("Dark"));
+        assert_eq!(emblem.read(&flat(54)), None);
+        assert_eq!(emblem.read(&flat(15)), None);
+    }
+
+    /// L'OCR lento dice dopo i 2,5 s che la schermata nuova c'è: il cursore di quella prima non c'è più, ma non è un errore.
+    #[test]
+    fn a_screen_seen_late_is_not_a_lost_cursor() {
+        struct Slow {
+            clock: std::time::Instant,
+            pressed: Vec<String>,
+            since: Option<std::time::Instant>,
+        }
+        impl Console for Slow {
+            fn press(&mut self, button: &str, _: &str) -> Result<(), String> {
+                self.pressed.push(button.to_owned());
+                self.since = Some(self.clock);
+                Ok(())
+            }
+            fn look(&mut self, zones: &[Zone]) -> Result<Vec<Vec<Line>>, String> {
+                // Il fotogramma è di prima della lettura.
+                let open = self.since.is_some_and(|at| self.clock - at > Duration::from_millis(500));
+                self.clock += Duration::from_secs(3);
+                Ok(zones.iter().map(|z| vec![Line { text: if z[1] == 0 { if open { "Bank" } else { "Menu" } } else { "" }.into(), rect: [0.0; 4] }]).collect())
+            }
+            fn pixels(&mut self, [_, _, w, h]: Zone) -> Result<RgbImage, String> {
+                let lit = self.pressed.iter().all(|b| b != "X");
+                Ok(RgbImage::from_pixel(w, h, image::Rgb(if lit { [235, 225, 185] } else { [0; 3] })))
+            }
+            fn wait(&mut self, time: Duration) {
+                self.clock += time;
+            }
+            fn now(&self) -> std::time::Instant {
+                self.clock
+            }
+        }
+        let path: Vec<Go> = serde_json::from_str(
+            r#"[{"button":"RT","expect":"il cursore sulla voce","cursor":[10,10,40,40]},{"button":"X","expect":"si apre","shows":{"zone":[0,0,50,10],"text":"Bank"}}]"#,
+        )
+        .unwrap();
+        let color: Frame = serde_json::from_str(r#"{"color":[235,225,185],"near":45}"#).unwrap();
+        let mut console = Slow { clock: std::time::Instant::now(), pressed: Vec::new(), since: None };
+        assert_eq!(color.follow([100, 100], &mut console, &path), Ok(()));
+        assert_eq!(console.pressed, ["X"]);
     }
 
     #[test]

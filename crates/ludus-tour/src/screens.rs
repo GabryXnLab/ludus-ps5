@@ -25,6 +25,9 @@ pub struct Screens {
     pub role_name: Place,
     #[serde(default)]
     pub weapon_name: Option<Place>,
+    /// Le statistiche totali, una per riga.
+    #[serde(default)]
+    pub totals: Option<Place>,
     /// Percorso di crescita → dove se ne legge il livello.
     pub tracks: BTreeMap<String, Place>,
     pub gear: GearScreens,
@@ -71,6 +74,8 @@ pub struct StockScreens {
 pub struct SetMenu {
     /// Il filtro in corso, scritto a menu chiuso (troncato coi puntini): scegliere di nuovo lo stesso set lo toglierebbe.
     pub chosen: Zone,
+    /// Lo stesso a menu aperto: comincia più a sinistra, e con più set spuntati li elenca con la virgola.
+    pub chosen_open: Zone,
     /// Cosa dice la lista quando il filtro non trova nulla; lì il cursore non è più in griglia.
     pub empty: Sign,
     pub open: String,
@@ -268,7 +273,7 @@ impl Screens {
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
         let g = &self.gear;
-        let places = [Some(&self.role_name), self.weapon_name.as_ref()].into_iter().flatten().chain(self.tracks.values());
+        let places = [Some(&self.role_name), self.weapon_name.as_ref(), self.totals.as_ref()].into_iter().flatten().chain(self.tracks.values());
         let mut zones: Vec<Zone> = vec![self.title, g.head, g.main, g.subs, g.set, g.action, g.owner, g.locked.zone, g.discarded.zone];
         zones.extend(g.total.iter().flat_map(|t| [t.zone, t.closed]).chain(g.rarity.iter().map(|r| r.zone)));
         zones.extend(g.slots.iter().chain(g.open.iter().chain(&g.close).chain(&self.enter).chain(&self.leave).filter_map(|p| p.cursor.as_ref())));

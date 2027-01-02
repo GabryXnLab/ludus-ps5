@@ -30,7 +30,7 @@ fn fake(dir: &std::path::Path, answer: fn(&Request) -> Option<Reply>) -> (Ludusd
 
 fn run(ludusd: Ludusd, command: Command) -> Vec<Update> {
     let nowhere = std::path::PathBuf::from("niente");
-    execute(&Live { ludusd, paths: Paths { games: nowhere.clone(), data: nowhere }, reading: Default::default() }, command)
+    execute(&Live { ludusd, paths: Paths { games: nowhere.clone(), data: nowhere }, reading: Default::default(), halt: Default::default() }, command)
 }
 
 fn execute(live: &Live, command: Command) -> Vec<Update> {
@@ -74,7 +74,7 @@ fn a_stop_that_does_not_arrive_says_so() {
 fn a_reading_that_cannot_start_says_why_and_leaves_room_for_the_next() {
     let nowhere = std::path::PathBuf::from("niente");
     let ludusd = Ludusd { socket: nowhere.join("niente.sock") };
-    let live = Live { ludusd, paths: Paths { games: nowhere.clone(), data: nowhere }, reading: Default::default() };
+    let live = Live { ludusd, paths: Paths { games: nowhere.clone(), data: nowhere }, reading: Default::default(), halt: Default::default() };
     let read = || Command::ReadAll { game: "prova".into() };
     for _ in 0..2 {
         let updates = execute(&live, read());

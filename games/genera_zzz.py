@@ -12,6 +12,8 @@ stats = [F("hp", "HP"), F("atk", "ATK"), F("def", "DEF"), F("pen", "PEN"), F("pr
          # Solo nella scheda dell'agente: i dischi danno la percentuale che le moltiplica.
          F("mastery", "Anomaly Mastery"), F("impact", "Impact"), F("energy", "Energy Regen")]
 stats += [P(e, f"{e.capitalize()} DMG Bonus") for e in ELEMENTS]
+# Dennies di ogni passo: una stima, la stessa che conta il farm (drops.json).
+CREDITS = json.loads(pathlib.Path(__file__).with_name("zzz").joinpath("drops.json").read_text())["credits"]["rarities"]
 # Esperienza da un livello al successivo, dal livello 0. Rarità come nel client: 4 = S, 3 = A, 2 = B.
 EXP = {4: [480, 720, 1200, 1440, 1680, 2160, 2400, 2640, 3120, 3600, 4080, 5040, 5760, 6480, 7200],
        3: [400, 600, 1010, 1210, 1410, 1810, 2020, 2220, 2620, 3020, 3430, 4250],
@@ -24,9 +26,12 @@ rarities = []
 for r, exp in EXP.items():
     # Un disco S nasce con 3 o 4 secondarie; una rarità in meno ne toglie una.
     entry = {"id": r, "initial_subs": r, "least_subs": r - 1, "max_subs": 4,
-             "steps": [{"to": n + 3, "cost": {"disc_exp": sum(exp[n:n + 3])}} for n in range(0, len(exp), 3)]}
+             "steps": [{"to": n + 3, "cost": {"disc_exp": sum(exp[n:n + 3]), "credits": CREDITS[str(r)][n // 3]["credits"]}} for n in range(0, len(exp), 3)]}
     if r != 4:
         entry["tiers"] = {stat: [[t[4 - r], 1]] for stat, t in ROLLS.items()}
+    else:
+        # 101 dischi su 506 a +0 con quattro; le secondarie escono tutte con lo stesso peso (games/misura_tiri.py).
+        entry["odds"] = {"source": "misurate sui primi 604 tuoi dischi (1/1/2027)", "full_start": 0.2}
     rarities.append(entry)
 base = ["hp_pct", "atk_pct", "def_pct"]
 slots = {"1": ["hp"], "2": ["atk"], "3": ["def"], "4": [*base, "crit_rate", "crit_dmg", "proficiency"], "5": [*base, "pen_ratio", *ELEMENTS],
@@ -46,11 +51,11 @@ profile = {
     # Mai visto in gioco: finché non lo è, il software non propone scarti.
     "labels": {"lock": True, "discard_is_label": False},
     "stamina": {"name": "Battery Charge", "per_day": 240},
-    "names": {**{s: f"Disco {s}" for s in slots}, "disc_exp": "Esperienza dischi", "damage": "attacco", "stun": "stordimento", "support": "supporto",
+    "names": {**{s: f"Disco {s}" for s in slots}, "disc_exp": "Esperienza dischi", "credits": "Dennies", "damage": "attacco", "stun": "stordimento", "support": "supporto",
               "sustain": "difesa", "physical": "fisico", "fire": "fuoco", "ice": "ghiaccio", "electric": "elettrico", "ether": "etere", "wind": "vento",
               "lumiflux": "lumiflux"},
-    "estimates": ["subs.weight (uguali per tutte)", "rarities 2-3 (tiri, da una fonte sola, e secondarie iniziali)", "stamina.per_day",
-                  "arrotondamento a schermo dei valori (truncated)", "costi in Dennies dei potenziamenti (assenti)", "builds: valore di 2+2+2",
+    "estimates": ["rarities 2-3 (tiri, da una fonte sola, e secondarie iniziali)", "stamina.per_day",
+                  "arrotondamento a schermo dei valori (truncated)", "costi in Dennies dei potenziamenti (1,5 per punto esperienza, mai visti in gioco)", "builds: valore di 2+2+2",
                   "squad (posti e compiti)"],
 }
 pathlib.Path(__file__).with_name("zzz").joinpath("profile.json").write_text(json.dumps(profile, ensure_ascii=False, indent=1) + "\n")

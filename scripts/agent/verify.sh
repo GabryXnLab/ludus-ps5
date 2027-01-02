@@ -65,8 +65,11 @@ if [ -f harness/pyproject.toml ] && has '^(harness|proto)/'; then
   # Il gruppo ocr serve ai test che leggono immagini: in una worktree nuova mancherebbe Pillow.
   run uv run --directory harness --group ocr pytest -q -x
 fi
+# Ogni scelta raggiungibile dalla finestra, o fra le eccezioni col motivo (0,2 s: sempre).
+[ -f scripts/agent/impostazioni.py ] && run python3 scripts/agent/impostazioni.py
 # Sveglia del mattino: comandi finti, nessuna rete.
 has '^scripts/agent/(mattino.*|local)\.sh$' && run scripts/agent/mattino-test.sh
+has '^scripts/agent/remoto.*\.sh$' && run scripts/agent/remoto-test.sh
 has '^scripts/agent/verify.*\.sh$' && run scripts/agent/verify-test.sh
 # Documentazione: nessun segnaposto rimasto nei documenti di progetto.
 if has '^(docs/[^/]+\.md|CLAUDE\.md)$'; then

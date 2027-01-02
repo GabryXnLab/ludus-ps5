@@ -11,7 +11,7 @@ use ludus_proto::{Command, EventKind, ServerLine};
 use ludus_rec::{Event, Replay};
 use ludus_sense::source::SourceConfig;
 use ludusd::client::Client;
-use ludusd::server::{bind, run, Daemon, RecLimits};
+use ludusd::server::{bind, run, Daemon, RecLimits, RecVideo};
 
 /// Quante volte di fila, all'ultimo giro, il mixer ha scritto ✕ premuto (`true`) o no.
 #[derive(Clone, Default)]
@@ -202,4 +202,31 @@ fn recording_stops_at_session_cap_and_start_rotates_old_sessions() {
 
     let _ = std::fs::remove_dir_all(&parent);
     let _ = std::fs::remove_file(&sock);
+}
+
+#[test]
+fn rec_video_sets_the_size_and_rate_of_the_session() {
+    let daemon = Daemon::new();
+    daemon.set_rec_video("8x4@50".parse::<RecVideo>().unwrap());
+    let px = r"\001\002\003\000".repeat(8);
+    let script = format!("while :; do printf '{px}' || exit; sleep 0.02; done");
+    daemon.attach_sense(SourceConfig { command: vec!["sh".into(), "-c".into(), script], width: 4, height: 2 });
+    let sock = tmp("recv.sock");
+    let listener = bind(&sock).unwrap();
+    thread::spawn({
+        let daemon = Arc::clone(&daemon);
+        move || run(daemon, listener)
+    });
+    let dir = tmp("recv-session");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut client = Client::connect(&sock).unwrap();
+    assert!(client.call(Command::Rec { path: dir.to_string_lossy().into_owned() }).unwrap().ok);
+    wait_until("meno di 3 frame", || std::fs::read_dir(dir.join("frames")).is_ok_and(|d| d.count() >= 3));
+    assert!(client.call(Command::RecStop).unwrap().ok);
+
+    let replay = Replay::open(&dir).unwrap();
+    assert_eq!((replay.meta.width, replay.meta.height, replay.meta.fps), (8, 4, 50));
+    let frames: Vec<usize> = replay.events().filter_map(|e| if let Event::Frame { rgb, .. } = e.unwrap() { Some(rgb.len()) } else { None }).collect();
+    assert!(frames.len() >= 3 && frames.iter().all(|&n| n == 8 * 4 * 3), "{frames:?}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

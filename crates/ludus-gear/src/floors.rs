@@ -24,10 +24,10 @@ impl Check {
 }
 
 /// Dove una guida non dà soglie, armi o pezzo principale si prendono dall'altra fonte; i pesi si combinano ([`crate::weigh`]).
-pub fn lend(guides: &mut [RoleGuide], more: &[RoleGuide]) {
+pub fn lend(tuning: &crate::tuning::Tuning, guides: &mut [RoleGuide], more: &[RoleGuide]) {
     for guide in guides.iter_mut() {
         if let Some(other) = more.iter().find(|m| m.role == guide.role && !m.weights.is_empty()) {
-            guide.weights = crate::weigh::blend(&guide.weights, &other.weights);
+            guide.weights = crate::weigh::blend(tuning, &guide.weights, &other.weights);
             guide.source = format!("{}; ordine delle secondarie: {}", guide.source, other.source);
         }
     }
@@ -84,7 +84,7 @@ impl Needs<'_> {
             return Vec::new();
         }
         let sheet = self.bases.ok_or("il catalogo non ha le basi dei personaggi").and_then(|bases| {
-            let mut sheet = Sheet::new(bases, role, weapon.ok_or("arma non letta")?);
+            let mut sheet = Sheet::new(self.profile, bases, role, weapon.ok_or("arma non letta")?);
             let mut sets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
             for gear in worn {
                 sets.entry(&gear.set).or_default().insert(&gear.name);

@@ -10,6 +10,8 @@ publish.workspace = true
 ludus-panel = { path = "../panel" }
 ludus-gear.workspace = true
 ludus-proto.workspace = true
+ludus-settings.workspace = true
+serde_json.workspace = true
 async-channel = "2"
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
 kosmos = { git = "https://github.com/GabryXnLab/kosmos", rev = "01d636c23d596d96b51fb1e927ab8d862678d7e4" }

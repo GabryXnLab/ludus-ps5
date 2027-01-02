@@ -45,7 +45,7 @@ def _cases(kind: str) -> list:
 
 
 def test_every_schema_has_examples():
-    assert set(SCHEMAS) == {"command", "event", "lan", "map", "observation", "registry", "rule", "sound"}
+    assert set(SCHEMAS) == {"command", "dodge_use", "event", "lan", "map", "observation", "registry", "rule", "sound"}
     for name in SCHEMAS:
         assert _lines("valid", name) and _lines("invalid", name), name
 

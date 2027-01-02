@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use ludus_gear::GameProfile;
 use ludus_panel::data::{GameData, Loaded};
 use ludus_panel::state::{Activity, Alert, Mood, Plan, Trust};
-use ludus_panel::{Command, Daemon, Panel, Update, demo};
+use ludus_panel::{Daemon, Panel, Update, demo};
 
 fn panel(change: impl FnOnce(&mut GameData)) -> Panel {
     let mut data = demo::data(GameProfile::parse(include_str!("../fixtures/profile.json")).unwrap());
@@ -112,24 +112,13 @@ fn the_plan_says_how_much_it_can_be_trusted() {
 }
 
 #[test]
-fn a_search_starts_from_the_weakest_piece_with_the_current_limits() {
-    let mut panel = panel(|_| {});
-    panel.game.as_mut().unwrap().limits.max_pieces = 2;
-    let weak = panel.game.as_ref().unwrap().weakest[0].clone();
-    let Some(Command::Search { role, target, limits, .. }) = panel.search_for(&weak) else { panic!() };
-    assert_eq!((role, limits.max_pieces), (weak.role, 2));
-    assert!(target > weak.score);
-}
-
-#[test]
 fn the_headline_never_calls_an_unreachable_ludusd_idle() {
     let mut panel = panel(|_| {});
     assert_eq!(panel.headline().mood, Mood::Unknown);
     panel.apply(Update::Daemon(demo::status(false)));
     assert_eq!(panel.headline().text, "In attesa");
-    panel.apply(Update::Activity(demo::search(&panel)));
-    let line = panel.headline();
-    assert_eq!((line.mood, line.progress), (Mood::Working, Some(50.0 / 120.0)));
+    panel.apply(Update::Activity(Activity::Improving { stopping: false }));
+    assert_eq!(panel.headline().mood, Mood::Working);
     panel.apply(Update::Daemon(Daemon::Unreachable("x".into())));
     assert_eq!((panel.headline().mood, panel.headline().progress), (Mood::Bad, None));
 }

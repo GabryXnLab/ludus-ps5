@@ -58,7 +58,7 @@ pub fn destructive_text(lines: &[String]) -> Option<&String> {
 }
 
 /// Età massima dello screenshot citato da `look`.
-const LOOK_TTL_MS: u64 = 30_000;
+pub const LOOK_TTL_MS: u64 = 30_000;
 const EXPECT_MIN_CHARS: usize = 3;
 /// Snap ricordati: basta coprire quelli recenti, `look` più vecchi di 30 s sono rifiutati comunque.
 const SNAPS_KEPT: usize = 16;

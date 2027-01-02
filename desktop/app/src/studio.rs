@@ -7,8 +7,11 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Styled as _, Subscription, Task
 use kosmos::overlays;
 use kosmos::prelude::*;
 use ludus_panel::compositor;
+use ludus_panel::quality::{By, Which};
+use ludus_settings::{Kind, Setting};
 
-use crate::shell::Shell;
+use crate::shell::{RoleSort, Shell};
+use crate::teams_ui::TeamsUi;
 use crate::views;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,6 +45,15 @@ pub struct Studio {
     pub search: Entity<InputState>,
     pub query: String,
     pub role_filter: RoleFilter,
+    pub role_sort: RoleSort,
+    pub role_best_first: bool,
+    pub rank_which: Which,
+    pub rank_by: By,
+    pub rank_best_first: bool,
+    pub rank_first_only: bool,
+    pub rank_search: Entity<InputState>,
+    pub rank_query: String,
+    pub rank_page: usize,
     pub renaming: bool,
     pub mode_name: Entity<InputState>,
     /// Valori dei cursori secondarie mentre l'utente trascina: la bozza cambia solo al rilascio.
@@ -53,7 +65,15 @@ pub struct Studio {
     pub weapons_picker_open: bool,
     pub weapons_search: Entity<InputState>,
     pub weapons_query: String,
+    pub settings_search: Entity<InputState>,
+    pub settings_query: String,
+    pub settings_advanced_open: bool,
+    pub settings_list_target: Option<Setting>,
+    pub settings_list_input: Entity<InputState>,
     pub worn_open: bool,
+    pub teams: TeamsUi,
+    pub kept_open: bool,
+    last_game: Option<String>,
     last_role: Option<String>,
     last_mode: String,
     _subs: Vec<Subscription>,
@@ -80,15 +100,28 @@ impl Studio {
 
     fn new(shell: Entity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Cerca personaggio…"));
+        let rank_search = cx.new(|cx| InputState::new(window, cx).placeholder("Filtra pezzo, personaggio, set o posto…"));
         let mode_name = cx.new(|cx| InputState::new(window, cx).placeholder("Nome modalità"));
         let leads_search = cx.new(|cx| InputState::new(window, cx).placeholder("Filtra pezzi principali…"));
         let weapons_search = cx.new(|cx| InputState::new(window, cx).placeholder("Filtra armi…"));
+        let settings_search = cx.new(|cx| InputState::new(window, cx).placeholder("Cerca un'impostazione (anche fra le avanzate)…"));
+        // Per le catture.
+        let settings_query = std::env::var("LUDUS_DESKTOP_SEARCH").unwrap_or_default();
+        settings_search.update(cx, |input, cx| input.set_value(settings_query.clone(), window, cx));
+        let settings_list_input = cx.new(|cx| InputState::new(window, cx).placeholder("Scrivi qui…"));
 
         let sub_closed = cx.on_release(|this, cx| this.shell.update(cx, |shell, cx| shell.studio_closed(cx)));
         let sub_shell = cx.observe(&shell, |_, _, cx| cx.notify());
         let sub_search = cx.subscribe_in(&search, window, |this, input, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.query = input.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+        let sub_rank_search = cx.subscribe_in(&rank_search, window, |this, input, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.rank_query = input.read(cx).value().to_string();
+                this.rank_page = 0;
                 cx.notify();
             }
         });
@@ -110,10 +143,34 @@ impl Studio {
                 this.commit_rename(&name, cx);
             }
         });
+        let sub_settings_search = cx.subscribe_in(&settings_search, window, |this, input, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.settings_query = input.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+        let sub_settings_list = cx.subscribe_in(&settings_list_input, window, |this, input, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                let text = input.read(cx).value().to_string();
+                this.commit_list_add(&text, window, cx);
+            }
+        });
 
-        let (last_role, last_mode) = {
+        let (teams, [sub_teams, sub_team_find]) = TeamsUi::new(window, cx);
+
+        let (role_sort, role_best_first, rank_which, rank_by, rank_best_first, settings_advanced_open, last_game, last_role, last_mode) = {
             let s = shell.read(cx);
-            (s.panel.detail.as_ref().map(|d| d.row.id.clone()), s.panel.edit.mode.clone())
+            (
+                s.role_sort,
+                s.role_best_first,
+                s.rank_which,
+                s.rank_by,
+                s.rank_best_first,
+                s.settings_advanced_open,
+                s.panel.game.as_ref().map(|g| g.id.clone()),
+                s.panel.detail.as_ref().map(|d| d.row.id.clone()),
+                s.panel.edit.mode.clone(),
+            )
         };
 
         Self {
@@ -121,6 +178,15 @@ impl Studio {
             search,
             query: String::new(),
             role_filter: RoleFilter::All,
+            role_sort,
+            role_best_first,
+            rank_which,
+            rank_by,
+            rank_best_first,
+            rank_first_only: false,
+            rank_search,
+            rank_query: String::new(),
+            rank_page: 0,
             renaming: false,
             mode_name,
             dragging_weights: BTreeMap::new(),
@@ -131,10 +197,30 @@ impl Studio {
             weapons_picker_open: false,
             weapons_search,
             weapons_query: String::new(),
-            worn_open: false,
+            settings_search,
+            settings_query,
+            settings_advanced_open,
+            settings_list_target: None,
+            settings_list_input,
+            worn_open: true,
+            teams,
+            kept_open: false,
+            last_game,
             last_role,
             last_mode,
-            _subs: vec![sub_closed, sub_shell, sub_search, sub_leads, sub_weapons, sub_rename],
+            _subs: vec![
+                sub_closed,
+                sub_shell,
+                sub_search,
+                sub_rank_search,
+                sub_leads,
+                sub_weapons,
+                sub_rename,
+                sub_settings_search,
+                sub_settings_list,
+                sub_teams,
+                sub_team_find,
+            ],
         }
     }
 
@@ -169,10 +255,72 @@ impl Studio {
         cx.notify();
     }
 
+    pub fn clear_rank_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.rank_query.clear();
+        self.rank_first_only = false;
+        self.rank_page = 0;
+        self.rank_search.update(cx, |input, cx| input.set_value(String::new(), window, cx));
+        cx.notify();
+    }
+
+    pub fn clear_settings_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_query.clear();
+        self.settings_search.update(cx, |input, cx| input.set_value(String::new(), window, cx));
+        cx.notify();
+    }
+
+    pub fn begin_list_add(&mut self, setting: Setting, now: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_list_target = Some(setting);
+        self.settings_list_input.update(cx, |input, cx| {
+            input.set_value(now, window, cx);
+            input.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub fn cancel_list_add(&mut self, cx: &mut Context<Self>) {
+        self.settings_list_target = None;
+        cx.notify();
+    }
+
+    pub fn commit_list_add(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let trimmed = text.trim().to_owned();
+        let Some(setting) = self.settings_list_target.clone() else { return };
+        if trimmed.is_empty() {
+            self.settings_list_target = None;
+            cx.notify();
+            return;
+        }
+        self.settings_list_input.update(cx, |input, cx| input.set_value(String::new(), window, cx));
+        self.settings_list_target = None;
+        self.shell.update(cx, |shell, cx| {
+            if setting.kind == Kind::Text {
+                return shell.set_setting(&setting, trimmed.into(), cx);
+            }
+            let mut items: Vec<String> = shell
+                .panel
+                .setting_row(&setting)
+                .and_then(|r| r.now.value.as_array().cloned())
+                .map(|arr| arr.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default();
+            items.push(trimmed);
+            shell.set_setting(&setting, serde_json::json!(items), cx);
+        });
+        cx.notify();
+    }
+
     fn sync_target(&mut self, cx: &App) {
         let s = self.shell.read(cx);
+        let game = s.panel.game.as_ref().map(|g| g.id.clone());
         let role = s.panel.detail.as_ref().map(|d| d.row.id.clone());
         let mode = s.panel.edit.mode.clone();
+        if game != self.last_game {
+            self.rank_page = 0;
+            // Una voce nuova per un elenco del gioco di prima non va in quello di adesso.
+            self.settings_list_target = None;
+            self.teams.close();
+            self.last_game = game;
+        }
         if role != self.last_role || mode != self.last_mode {
             self.dragging_weights.clear();
             self.renaming = false;

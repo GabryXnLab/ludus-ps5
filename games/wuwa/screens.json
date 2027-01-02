@@ -16,6 +16,7 @@
  "next_role": "R1",
  "role_name": {"tab": "Overview", "zone": [136, 130, 240, 32]},
  "weapon_name": {"tab": "Weapon", "zone": [136, 130, 240, 32]},
+ "totals": {"tab": "Overview", "zone": [170, 230, 206, 168]},
  "tracks": {
   "level": {"tab": "Overview", "zone": [136, 168, 130, 30]},
   "weapon": {"tab": "Weapon", "zone": [136, 168, 130, 30]},
@@ -66,7 +67,7 @@
   "actions": ["Equip", "Switch", "Remove"],
   "lock": "L3", "discard": "L2",
   "set": {
-   "chosen": [206, 72, 136, 28], "empty": {"zone": [180, 352, 130, 32], "text": "No Filter Result"},
+   "chosen": [206, 72, 136, 28], "chosen_open": [150, 72, 200, 28], "empty": {"zone": [180, 352, 130, 32], "text": "No Filter Result"},
    "open": "Q", "first": [186, 118, 150, 30], "first_text": "Filter On/Off",
    "cursor": [128, 114, 26, 460], "names": [186, 112, 146, 464]
   },

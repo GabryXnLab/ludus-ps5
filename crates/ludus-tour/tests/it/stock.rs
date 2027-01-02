@@ -10,9 +10,9 @@ use ludus_tour::{arrow, Ask, Console, Outcome, Rule, Screens, Stock, Tagged, Tou
 
 use crate::tour::{Frame, GAME, catalog};
 
-const SETS: [&str; 4] = ["Filter On/Off", "Celestial Light", "Molten Rift", "Void Thunder"];
+pub(crate) const SETS: [&str; 4] = ["Filter On/Off", "Celestial Light", "Molten Rift", "Void Thunder"];
 /// Un set senza pezzi: il filtro non trova nulla e il fuoco passa agli slot (dal vivo, 30/12).
-const EMPTY: usize = 3;
+const EMPTY: &str = "Void Thunder";
 const SORTS: [[&str; 3]; 4] = [
     ["Show Unequipped First", "Sort by Level", "Sort by Rarity"],
     ["Main: HP%", "Main: ATK%", "Main: DEF%"],
@@ -21,7 +21,7 @@ const SORTS: [[&str; 3]; 4] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum At {
+pub(crate) enum At {
     World,
     Menu(bool),
     Tab(usize),
@@ -35,45 +35,50 @@ enum At {
 }
 
 #[derive(Clone)]
-struct Cell {
-    locked: bool,
-    discarded: bool,
+pub(crate) struct Cell {
+    pub(crate) locked: bool,
+    pub(crate) discarded: bool,
     /// Icone a mezza luce: né accese né spente.
-    dim: bool,
+    pub(crate) dim: bool,
     /// Ciò che è scritto sotto l'icona.
-    under: String,
-    zones: Vec<(Zone, Vec<Line>)>,
+    pub(crate) under: String,
+    pub(crate) zones: Vec<(Zone, Vec<Line>)>,
 }
 
-struct Fake<'a> {
-    screens: &'a Screens,
-    at: At,
-    page: usize,
-    set: usize,
-    sorted: Vec<&'static str>,
-    cell: usize,
+pub(crate) struct Fake<'a> {
+    pub(crate) screens: &'a Screens,
+    pub(crate) at: At,
+    pub(crate) page: usize,
+    /// Il menu dei set: la prima voce toglie il filtro, poi l'ordine cambia da un personaggio all'altro.
+    pub(crate) menu: [&'static str; 4],
+    /// Le voci spuntate, in ordine di menu: sono caselle, una non toglie l'altra (dal vivo, 1/1/2027).
+    pub(crate) set: Vec<usize>,
+    pub(crate) sorted: Vec<&'static str>,
+    pub(crate) cell: usize,
+    /// Lo slot sotto il cursore, nella colonna.
+    pub(crate) slot: usize,
     /// Il pezzo indossato nello slot: è lì che il gioco mette il cursore aprendo il dettaglio.
-    worn: usize,
-    cells: Vec<Cell>,
-    lost: Vec<usize>,
-    pressed: usize,
-    looks: usize,
-    labels: Labels,
+    pub(crate) worn: usize,
+    pub(crate) cells: Vec<Cell>,
+    pub(crate) lost: Vec<usize>,
+    pub(crate) pressed: usize,
+    pub(crate) looks: usize,
+    pub(crate) labels: Labels,
 }
 
 /// Come il gioco tratta i tasti delle etichette.
 #[derive(Default)]
-struct Labels {
+pub(crate) struct Labels {
     /// Quanti se ne perdono, dal primo.
-    lose: usize,
+    pub(crate) lose: usize,
     /// Dopo quante attese (120 ms) arrivano.
-    late: usize,
+    pub(crate) late: usize,
     /// Cosa succede alla lista dopo un'etichetta messa.
-    then: Option<fn(&mut Vec<Cell>, usize)>,
+    pub(crate) then: Option<fn(&mut Vec<Cell>, usize)>,
     /// Arrivati al gioco: (tasto, casella).
-    done: Vec<(String, usize)>,
-    pressed: usize,
-    coming: Vec<(usize, String)>,
+    pub(crate) done: Vec<(String, usize)>,
+    pub(crate) pressed: usize,
+    pub(crate) coming: Vec<(usize, String)>,
 }
 
 impl Fake<'_> {
@@ -88,6 +93,14 @@ impl Fake<'_> {
         }
     }
 
+    fn filter(&self) -> String {
+        if self.set.is_empty() { self.menu[0].into() } else { self.set.iter().map(|n| self.menu[*n]).collect::<Vec<_>>().join(",") }
+    }
+
+    fn empty(&self) -> bool {
+        matches!(self.set.as_slice(), [one] if self.menu[*one] == EMPTY)
+    }
+
     /// Tutto ciò che è scritto adesso, in pixel dello schermo.
     fn texts(&self) -> Vec<(String, [f64; 4])> {
         let s = self.screens;
@@ -100,7 +113,11 @@ impl Fake<'_> {
             At::Tab(n) => vec![on(s.title, &tabs[n])],
             At::Wheel => vec![on(s.title, &s.gear.tab)],
             // Con un set già scelto il menu si apre scorso fin lì, e la prima voce non si vede (dal vivo, 30/12).
-            At::Sets(_) => SETS.iter().enumerate().skip(usize::from(self.set > 0)).map(|(n, t)| ((*t).to_owned(), [192.0, 124.0 + 43.0 * n as f64, 110.0, 16.0])).collect(),
+            At::Sets(_) => {
+                let names = self.menu.iter().enumerate().skip(usize::from(!self.set.is_empty())).map(|(n, t)| ((*t).to_owned(), [192.0, 124.0 + 43.0 * n as f64, 110.0, 16.0]));
+                let written = self.filter();
+                names.chain([on(s.stock.as_ref().unwrap().set.chosen_open, &if written.len() > 24 { format!("{}...", &written[..21]) } else { written })]).collect()
+            },
             At::Sort(..) => {
                 let cells = SORTS.iter().enumerate().flat_map(|(r, line)| line.iter().enumerate().map(move |(c, t)| ((*t).to_owned(), [200.0 + 316.0 * c as f64, 212.0 + 68.0 * r as f64, 110.0, 16.0])));
                 cells.chain([on(s.stock.as_ref().unwrap().sort.title, "Sort")]).collect()
@@ -109,15 +126,15 @@ impl Fake<'_> {
                 let shown = self.cells[self.cell].zones.iter();
                 let total = on(s.gear.total.as_ref().unwrap().zone, "3/12");
                 let stock = s.stock.as_ref().unwrap();
-                let chosen = on(stock.set.chosen, &SETS[self.set].chars().take(9).chain("...".chars()).collect::<String>());
-                let nothing = (self.set == EMPTY).then(|| on(stock.set.empty.zone, "No Filter Result"));
+                let chosen = on(stock.set.chosen, &self.filter().chars().take(9).chain("...".chars()).collect::<String>());
+                let nothing = self.empty().then(|| on(stock.set.empty.zone, "No Filter Result"));
                 let first = (self.cell / 3).saturating_sub(3);
                 let under = self.cells.iter().enumerate().skip(first * 3).take(15).map(|(n, c)| {
                     let (x, y) = self.place(n);
                     let at = stock.cells.pile;
                     on([x - 9 + at[0], y - 14 + at[1], at[2], at[3]], &c.under)
                 });
-                [total, chosen].into_iter().chain(under).chain(nothing).chain(shown.flat_map(|(z, lines)| lines.iter().map(|l| (l.text.clone(), [l.rect[0] + f64::from(z[0]), l.rect[1] + f64::from(z[1]), l.rect[2], l.rect[3]])))).collect()
+                [total, chosen].into_iter().chain(under).chain(nothing).chain(shown.flat_map(|(z, lines)| lines.iter().map(|l| (if l.text.contains("Molten Rift") { l.text.replace("Molten Rift", self.set.first().map_or("Molten Rift", |n| self.menu[*n])) } else { l.text.clone() }, [l.rect[0] + f64::from(z[0]), l.rect[1] + f64::from(z[1]), l.rect[2], l.rect[3]])))).collect()
             }
         }
     }
@@ -139,7 +156,7 @@ impl Fake<'_> {
             At::Menu(true) => mid(s.enter[1].cursor.unwrap()),
             At::Tab(_) => mid(s.gear.close[1].cursor.unwrap()),
             At::Wheel => mid(s.gear.open[0].cursor.unwrap()),
-            At::Slots => mid(s.gear.slots[0]),
+            At::Slots => mid(s.gear.slots[self.slot]),
             At::Grid => self.place(self.cell),
             At::Sets(n) => (141, 132 + 43 * n as u32),
             At::Bar(n) => mid(stock.sort.open[n].cursor.unwrap()),
@@ -164,17 +181,22 @@ impl Console for Fake<'_> {
             (At::Tab(n), "UP") => At::Tab(n.saturating_sub(1)),
             (At::Tab(2), "X") => At::Wheel,
             (At::Wheel, "X") => {
-                self.cell = self.worn;
+                (self.cell, self.slot) = (self.worn, 0);
                 At::Grid
             }
             (At::Wheel, "O") => At::Tab(2),
             (At::Slots, "O") => At::Wheel,
+            (At::Slots, "DN") => {
+                self.slot = (self.slot + 1).min(4);
+                At::Slots
+            }
+            (At::Slots, "RT") => At::Grid,
             (At::Grid, "O") => At::Slots,
             (At::Grid, "R1") => {
                 self.page = (self.page + 1) % 4;
                 At::Grid
             }
-            (At::Grid | At::Slots, "Q") => At::Sets(self.set),
+            (At::Grid | At::Slots, "Q") => At::Sets(self.set.first().copied().unwrap_or(0)),
             (At::Grid, "OPT") => At::Bar(0),
             (At::Grid, "RT" | "LT" | "DN" | "UP") => {
                 let next = match button {
@@ -190,11 +212,15 @@ impl Console for Fake<'_> {
             (At::Sets(n), "DN") => At::Sets((n + 1).min(3)),
             (At::Sets(n), "UP") => At::Sets(n.saturating_sub(1)),
             (At::Sets(n), "X") => {
-                // Riscegliere lo stesso set toglie il filtro.
-                self.set = if self.set == n { 0 } else { n };
+                match self.set.iter().position(|s| *s == n) {
+                    _ if n == 0 => self.set.clear(),
+                    Some(at) => drop(self.set.remove(at)),
+                    None => self.set.push(n),
+                }
+                self.set.sort();
                 At::Sets(n)
             }
-            (At::Sets(_), "O") => if self.set == EMPTY { At::Slots } else { At::Grid },
+            (At::Sets(_), "O") => if self.empty() { At::Slots } else { At::Grid },
             (At::Bar(_), "RT") => At::Bar(1),
             (At::Bar(1), "X") => At::Sort(0, 0),
             (At::Bar(_), "O") => At::Grid,
@@ -302,7 +328,7 @@ fn stock(lost: &[usize], set: &str) -> (Result<(), String>, Vec<Stock>, At, Vec<
 }
 
 fn stock_from(worn: usize, lost: &[usize], set: &str) -> (Result<(), String>, Vec<Stock>, At, Vec<&'static str>) {
-    let ask = Ask { slot: "cost1".into(), set: set.into(), mains: vec!["atk_pct".into()], subs: vec!["crit_rate".into(), "crit_dmg".into()] };
+    let ask = Ask { slot: "cost1".into(), set: set.into(), mains: vec!["atk_pct".into()], subs: vec!["crit_rate".into(), "crit_dmg".into()], name: None };
     stock_asks(worn, lost, &[ask], 0)
 }
 
@@ -312,12 +338,20 @@ fn stock_asks(worn: usize, lost: &[usize], asks: &[Ask], more: usize) -> (Result
 }
 
 fn stock_with(worn: usize, lost: &[usize], asks: &[Ask], more: usize, change: impl Fn(&mut [Cell])) -> (Result<(), String>, Vec<Stock>, At, Vec<&'static str>) {
+    stock_in(SETS, worn, lost, asks, more, change)
+}
+
+fn stock_in(menu: [&'static str; 4], worn: usize, lost: &[usize], asks: &[Ask], more: usize, change: impl Fn(&mut [Cell])) -> (Result<(), String>, Vec<Stock>, At, Vec<&'static str>) {
     let file = |path: &str| std::fs::read_to_string(path).unwrap();
     let screens = Screens::parse(&file(&format!("{GAME}/screens.json"))).unwrap();
     let profile = GameProfile::parse(&file(&format!("{GAME}/profile.json"))).unwrap();
     let frames: Vec<Frame> = serde_json::from_str(&file(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/giro.json"))).unwrap();
     let mut catalog = catalog();
     catalog.roles.push(ludus_gear::catalog::CatalogRole { id: "1501".into(), name: "Rover: Spectro".into(), tracks: Default::default() });
+    // Il gioco finto scrive sul pezzo il set filtrato: i nomi della registrazione devono poterlo avere, o il pezzo resta un dubbio.
+    for own in catalog.gear_sets.values_mut().filter(|own| own.iter().any(|s| s == "Molten Rift")) {
+        own.extend(menu[1..].iter().filter(|s| **s != "Molten Rift").map(|s| s.to_string()));
+    }
     let mut cells = vec![
         cell(&frames[10], "Switch", Some("Changli"), None, &screens),
         cell(&frames[11], "Equip", None, None, &screens),
@@ -327,7 +361,7 @@ fn stock_with(worn: usize, lost: &[usize], asks: &[Ask], more: usize, change: im
     ];
     cells.extend((0..more).map(|n| cell(&frames[[10, 11][n % 2]], "Equip", None, None, &screens)));
     change(&mut cells);
-    let console = Fake { screens: &screens, at: At::World, page: 0, set: 0, sorted: vec!["Main: DEF%"], cell: 0, worn, cells, lost: lost.to_vec(), pressed: 0, looks: 0, labels: Labels::default() };
+    let console = Fake { screens: &screens, at: At::World, page: 0, menu, set: vec![], sorted: vec!["Main: DEF%"], cell: 0, slot: 0, worn, cells, lost: lost.to_vec(), pressed: 0, looks: 0, labels: Labels::default() };
     let mut tour = Tour { screens: &screens, profile: &profile, catalog: &catalog, console, player: None };
     let mut out = Vec::new();
     let end = tour.stock("Rover: Spectro", asks, &mut |s| out.push(s));
@@ -380,7 +414,7 @@ fn opening_on_any_cell_never_presses_again() {
 }
 
 fn whole_set(slot: &str, set: &str) -> Ask {
-    Ask { slot: slot.into(), set: set.into(), mains: vec![], subs: vec![] }
+    Ask { slot: slot.into(), set: set.into(), mains: vec![], subs: vec![], name: None }
 }
 
 /// Oltre la quarta riga la lista scorre e il cursore resta lì, tranne che sull'ultima, dove scende: il 30/12 le ultime due
@@ -457,6 +491,28 @@ fn the_set_menu_reopens_on_the_one_chosen_before() {
     assert_eq!(out.iter().map(|s| (s.gear.len(), s.complete)).collect::<Vec<_>>(), [(0, true), (5, true)]);
 }
 
+/// Le voci sono caselle: il secondo set si aggiungeva al primo e la lista li mostrava insieme (dal vivo, 1/1/2027).
+#[test]
+fn a_second_set_replaces_the_first_one() {
+    for sets in [["Celestial Light", "Molten Rift"], ["Molten Rift", "Celestial Light"]] {
+        let (end, out, at, _) = stock_asks(0, &[], &sets.map(|set| whole_set("cost1", set)), 0);
+        assert_eq!((end, at), (Ok(()), At::World), "{sets:?}");
+        let seen: Vec<Vec<&str>> = out.iter().map(|s| s.gear.iter().map(|g| g.set.as_str()).collect()).collect();
+        assert_eq!(seen, sets.map(|set| vec![set; 5]));
+    }
+}
+
+/// Il gioco mette per primo il set che consiglia al personaggio: l'ordine cambia, e quello cercato può essere il primo o l'ultimo.
+#[test]
+fn a_set_is_found_by_name_wherever_it_is_in_the_menu() {
+    for menu in [["Filter On/Off", "Molten Rift", "Void Thunder", "Celestial Light"], ["Filter On/Off", "Void Thunder", "Celestial Light", "Molten Rift"]] {
+        let asks = ["Molten Rift", "Celestial Light", "Molten Rift"].map(|set| whole_set("cost1", set));
+        let (end, out, ..) = stock_in(menu, 0, &[], &asks, 0, |_| {});
+        assert_eq!(end, Ok(()), "{menu:?}");
+        assert!(out.iter().zip(&asks).all(|(s, ask)| s.gear.len() == 5 && s.gear.iter().all(|g| g.set == ask.set)), "{menu:?}");
+    }
+}
+
 #[test]
 fn a_set_that_is_not_in_the_menu_is_an_error() {
     assert!(stock(&[], "Sierra Gale").0.unwrap_err().contains("non è nel menu"));
@@ -511,7 +567,7 @@ fn tagging(complete: bool, apply: bool, most: u32, labels: Labels, change: impl 
     let mains = [("cost1".to_owned(), vec!["atk_pct".to_owned()])].into();
     let guide = RoleGuide { role: "1205".into(), source: "prova".into(), sets: vec!["Molten Rift".into()], mains, ..Default::default() };
     let wanted = Wanted::new(&profile, &[guide], &inventory, &[]);
-    let console = Fake { screens: &screens, at: At::World, page: 0, set: 0, sorted: vec![], cell: 0, worn: 0, cells, lost: vec![], pressed: 0, looks: 0, labels };
+    let console = Fake { screens: &screens, at: At::World, page: 0, menu: SETS, set: vec![], sorted: vec![], cell: 0, slot: 0, worn: 0, cells, lost: vec![], pressed: 0, looks: 0, labels };
     let mut tour = Tour { screens: &screens, profile: &profile, catalog: &catalog, console, player: None };
     let (mut seen, mut stock) = (Vec::new(), Vec::new());
     let rule = Rule { wanted: &wanted, roles_complete: complete, apply, most };

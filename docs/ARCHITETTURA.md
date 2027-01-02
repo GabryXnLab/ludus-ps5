@@ -48,6 +48,18 @@ Comunicazione: `ludusd` espone un **socket Unix** (`$XDG_RUNTIME_DIR/ludus.sock`
 Lines (comandi, risposte, flusso di eventi su sottoscrizione); i frame passano per **memoria
 condivisa** (anello di N frame ridotti), mai sul socket. Il formato JSON tiene il debug a `socat`.
 
+**Impostazioni (2027-01-02, voce O28)**: ludusd custodisce le sue e quelle di agente e gateway, così la finestra le cambia anche da un altro
+computer. Nomi, limiti e valori iniziali stanno in `crates/ludus-settings/catalog.json` (`place: daemon`), le scelte del proprietario in
+`~/.config/ludus/settings.json`, che scrive solo ludusd.
+- `settings_list{by?, held?}`, `settings_set{setting, value}`, `settings_reset{setting}` → `reply.settings{rows, safeguards}` (CLI: `ludus settings`).
+  Le ultime due sono del proprietario, mai dell'harness.
+- Vale, nell'ordine: argomento del comando, variabile `LUDUS_*`, scelta del proprietario, valore iniziale (catalogo, `ludusd.json`, `clips.json`).
+  Di agente e gateway ludusd non vede l'ambiente: glielo dicono loro con `by` e `held` a ogni lettura, quindi la finestra sa ciò che comandava
+  all'ultima; dopo un riavvio di ludusd non lo sa finché non rileggono.
+- Se il file non si legge: le richieste rispondono con un errore e l'agente non parte (spenderebbe senza i tetti scelti); ludusd resta su coi valori
+  iniziali, ma non cancella registrazioni.
+- `safeguards` sono le sicurezze in vigore, dalle costanti del codice: nessun comando le cambia. Chiave di registrazione e PIN non escono mai.
+
 ## 3. Ciclo di vita (`life`) — fase 1
 
 1. **PC**: se `ludus-pc` è spento, WoL dal router o da `dev-server` (procedura in infra-wiki,
@@ -118,6 +130,24 @@ levetta oltre 0,5 per due campioni *[stima, tarata in D0.6]*; riposo = 3 s senza
   al guardrail; `act` rifiutato. La accende solo il proprietario (CLI su `ludus-pc` o app, mai l'harness); si spegne a
   `ttl_s` (predefinito e massimo 7200), a stream giù, a `stop`, ad `assist{on:false}`. Con `shadow` i riflessi
   emettono `reflex.fired{shadow: true}` senza premere; `lat_ms` = inizio del segnale → submit al mixer.
+
+**Interruttori (contratto, 2027-01-01)**: nella finestra il proprietario accende e spegne per ogni gioco tre azioni, `dodge` (schivata),
+`parry` (parata) e `assist` (assist). Tempi, soglie e strategie non si mostrano: li regola il sistema che impara.
+- Comando `assist_set{game, action, on}` (CLI: `ludus assist set game.zzz dodge on`): si salva in `~/.config/ludus/assist.json`, vale
+  subito, risponde con lo `status` nuovo. Predefinito: tutto spento. Non ha scadenza.
+- Stato in `status.assist[]`: per ogni azione `on` (la scelta salvata) e `state` (ciò che fa adesso): `off`, `on`, `paused`, `unavailable`,
+  con `reason`. La finestra disegna l'interruttore da `on` e il testo da `state` e `reason`; un gioco che non c'è non ha regole.
+- Motivi: `no_stream`, `no_audio`, `not_playing` (schermata della PS5), `other_game`, `unknown_game` (dopo un riavvio di ludusd o uno stream giù
+  da oltre 2 minuti: riprende al primo schermo riconosciuto o riaccendendo), `out_of_battle`, `too_many_fires` (riprende dopo 10 s),
+  `stopped` (`stop` o `assist off`: riprende riaccendendo), `busy` (demo o `assist on --rules`), `no_rules`, `fault` (con `detail`).
+- `games/<gioco>/assist.json` elenca le regole: ognuna compie una sola `action`, con `with`/`without` = altre azioni che devono essere accese o
+  spente, e `buttons` = i tasti ammessi per azione. Una regola la cui azione è spenta non si carica. `learns` (`cue`, `perfect` o `again`, solo per `dodge`): al
+  posto dei tempi del suo `do` la regola può usare quelli imparati per quel segnale; il tasto resta il suo. Una strategia imparata cambia come agisce
+  un'azione accesa, mai quali sono accese; gli interruttori li scrive solo ludusd.
+- Spegnere annulla anche i tasti in attesa. Mentre le regole sono armate la modalità è `assist`, quindi `act` è rifiutato; in pausa per un altro
+  gioco, per una schermata della PS5 o dopo `stop` torna `agent`.
+- Limite noto: il gioco si riconosce dalle schermate, non dal combattimento 3D. Passando a un gioco mai riconosciuto restano a fermare le regole
+  solo le zone della barra di battaglia.
 
 ### 4.1 Linguaggio delle azioni (LAN, *Ludus Action Notation*) — contratto
 
@@ -199,9 +229,18 @@ Regole JSON sul modello di MaaFramework/ALAS ([R2] §5), validate con JSON Schem
  "wake_agent": false}
 ```
 
-- Condizioni: `template`, `color`, `hash`, `ocr` (regex), `audio` (campione + soglia), `screen`,
-  `event`, combinate con `all`/`any`/`not`; `stable_ms`/`hold_frames` per l'isteresi, `release_frames`
+- Condizioni: `template`, `color`, `red_cross`, `hash`, `ocr` (regex), `audio` (campione + soglia), `screen`,
+  `event`, `fired`, combinate con `all`/`any`/`not`; `stable_ms`/`hold_frames` per l'isteresi, `release_frames`
   per il riarmo, `cooldown_ms`, `rate_limit`.
+- `color`: vera se almeno `min_share` (in (0, 1], predefinito 0.5) dei pixel campionati della roi sta entro
+  `tolerance` per canale (predefinito 16). Sotto 0.5 i campioni passano da ~4 mila a ~65 mila, perché un lampo
+  piccolo non cada fra un campione e l'altro (passo di 6 px sulla roi intera di un 1920×1080).
+- `red_cross`: punto [x, y]; vera se almeno due rette rosse sottili, a 12 gradi o più fra loro, passano vicino al punto
+  (entro 120 px) e sono accese per almeno `threshold` (obbligatoria) della loro lunghezza dentro la roi. `tilt`: gradi
+  minimi e massimi fra ogni retta e l'asse più vicino (predefinito [0, 45]; da 10 in su esclude le croci dritte).
+- `fired`: id di una regola e `within_ms`; vera se quella regola (anche questa stessa) è scattata da meno di tanto, contando
+  gli scatti prima dell'ingresso in esame. Da sola non fa scattare niente. Distingue il primo segnale di una serie dai seguenti.
+- `group` (sulla regola): uno scatto annulla ciò che resta da premere dello scatto precedente dello stesso gruppo.
 - Azioni: una stringa LAN, una macro, l'avvio di una skill o di un obiettivo, oppure solo un evento
   (`emit`) che sveglia l'agente.
 - Obbligatori per le regole dell'agente: `ttl_s`, `max_fires`, `scope`. Oltre `max_fires` o con
@@ -217,7 +256,8 @@ Regole JSON sul modello di MaaFramework/ALAS ([R2] §5), validate con JSON Schem
   `ludus assist on --rules …` (la classificazione dHash non regge sul gameplay 3D).
 - **Campione audio**: `"audio": "<nome>"` si risolve in `<scope>/sounds/<nome>.wav` (48 kHz, mono, s16,
   ≤ 2 s) con accanto il sidecar `<nome>.json` (`proto/schemas/sound.schema.json`): `id`, `duration_ms`,
-  `prefix_ms` (40-500, la parte su cui si correla), `threshold`, `bands` [Hz min, Hz max], `calibrated`
+  `prefix_ms` (40-500, la parte su cui si correla), `threshold`, `bands` [Hz min, Hz max], `method`
+  (facoltativo, K7: `mel` predefinito, `wave` = forma d'onda), `calibrated`
   {`occurrences`, `false_per_hour`, `at`}. La soglia della regola vince su quella del sidecar. Nel
   registro (§9) è un artefatto di kind `sound` il cui file è il sidecar; il `.wav` con lo stesso nome lo
   scrive `ludus sound cut`.
@@ -380,6 +420,8 @@ H.264 a segmenti), audio, **tick del mixer** (stato del pad a 125 Hz con la trac
 di percezione e dell'agente. Formato compatibile **LeRobot** (parquet + mp4) per riusare strumenti
 e policy ([R5]). Le sessioni in cui gioca il proprietario col DualSense vero registrano il suo input
 (evdev, poi la patch `chiaki-tap` per l'allineamento al frame, [R3] §6): sono le dimostrazioni.
+Oggi il video è RGB non compresso, 320×180 a 10 fps; `LUDUS_REC_VIDEO=<L>x<A>@<fps>` (letta all'avvio di
+`ludusd`, al più 1920×1080@60) lo alza quando serve vedere segnali brevi, e il tetto di sessione arriva prima.
 Tetto di disco con rotazione (il disco di `ludus-pc` ha ~90 GB liberi condivisi); i dataset scelti si
 spostano sul bucket condiviso. Le demo grezze (traccia D, `ludus demo`) stanno su `ludus-pc` in
 `~/.local/share/ludus/demos/` con un tetto di 20 GB e rotazione delle più vecchie. In git non entrano: vanno in

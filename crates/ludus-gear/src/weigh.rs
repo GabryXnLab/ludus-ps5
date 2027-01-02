@@ -6,30 +6,25 @@
 use std::collections::BTreeMap;
 
 use crate::model::RoleGuide;
+use crate::tuning::Tuning;
 
-/// Quanto vale un tiro pieno per gradino d'importanza: scelta nostra, le guide danno solo l'ordine.
-const TIERS: [f64; 5] = [1.0, 0.7, 0.5, 0.35, 0.25];
 /// Da qui in su una statistica è fra le prime; sotto `IGNORED` è come se non contasse.
 const FIRST: f64 = 0.7;
 const IGNORED: f64 = 0.1;
 
-fn tier(at: usize) -> f64 {
-    TIERS[at.min(TIERS.len() - 1)]
-}
-
 /// I pesi di un ordine a gradini, il più importante per primo.
-pub fn ranked(priority: &[Vec<String>]) -> BTreeMap<String, f64> {
+pub fn ranked(tuning: &Tuning, priority: &[Vec<String>]) -> BTreeMap<String, f64> {
     let mut out = BTreeMap::new();
     for (at, stat) in priority.iter().enumerate().flat_map(|(at, stats)| stats.iter().map(move |s| (at, s))) {
-        out.entry(stat.clone()).or_insert(tier(at));
+        out.entry(stat.clone()).or_insert(tuning.tiers[at.min(tuning.tiers.len() - 1)]);
     }
     out
 }
 
 /// Ciò che la guida nomina pesa come dice lei; il resto tiene il peso calcolato, ma mai sopra il gradino dopo il suo ultimo.
-pub fn blend(calculated: &BTreeMap<String, f64>, told: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
+pub fn blend(tuning: &Tuning, calculated: &BTreeMap<String, f64>, told: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
     let Some(last) = told.values().copied().reduce(f64::min) else { return calculated.clone() };
-    let next = TIERS.iter().copied().find(|t| *t < last).unwrap_or(last);
+    let next = tuning.tiers.iter().copied().find(|t| *t < last).unwrap_or(last);
     let mut out: BTreeMap<String, f64> = calculated.iter().map(|(s, w)| (s.clone(), w.min(next))).collect();
     out.extend(told.clone());
     out

@@ -49,6 +49,9 @@ pub struct GameProfile {
     /// Valori non ancora letti in gioco: chi li usa li dichiara come stime.
     #[serde(default)]
     pub estimates: Vec<String>,
+    /// Le scelte di calcolo dell'utente: non stanno nel file del gioco ([`crate::tuning::tuned`]).
+    #[serde(skip)]
+    pub tuning: crate::tuning::Tuning,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -82,9 +85,26 @@ pub struct Rarity {
     pub max_subs: usize,
     /// Un evento sulle secondarie per passo, con ciò che costa arrivarci dal passo prima.
     pub steps: Vec<Step>,
+    /// La parte di ogni passo che si paga a parte, per scoprire la secondaria. Vuota = esce da sola salendo di livello.
+    #[serde(default, skip_serializing_if = "Cost::is_empty")]
+    pub reveal: Cost,
     /// Tiri di questa rarità, dove non sono quelli di `subs`.
     #[serde(default)]
     pub tiers: BTreeMap<String, Vec<(f64, f64)>>,
+    /// Da dove vengono le probabilità delle secondarie di questa rarità (i pesi di `subs` e i tiri). Assente = non si sanno: di
+    /// questi pezzi non si dice la fortuna.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub odds: Option<Odds>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Odds {
+    /// Si legge nella finestra.
+    pub source: String,
+    /// Con che probabilità nasce con `initial_subs` secondarie invece che con `least_subs`. Serve solo se le due differiscono.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_start: Option<f64>,
 }
 
 /// Cosa succede a una secondaria a ogni passo.
@@ -115,6 +135,7 @@ impl SubDef {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LabelRules {
+    /// Falso = Ludus non propone di bloccare i pezzi buoni.
     pub lock: bool,
     /// Vero solo se nel gioco «scarto» è un'etichetta che si toglie. Se distrugge il pezzo resta falso, e il
     /// software non lo propone mai.
@@ -129,6 +150,13 @@ pub struct LabelRules {
     /// scarta, perché non si sa se gli serve.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<String>,
+    /// Anche un pezzo già potenziato si blocca, se qualcuno lo vuole. Falso = i potenziati non si toccano.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock_grown: bool,
+    /// Una principale che la guida non nomina, ma che come secondaria pesa almeno tanto (0-1), non si scarta: le guide danno solo le
+    /// prime scelte. Assente = ciò che la guida non nomina non serve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prized: Option<f64>,
 }
 
 impl GameProfile {
@@ -176,8 +204,12 @@ impl GameProfile {
             for (stat, _) in r.tiers.iter().filter(|(s, t)| self.sub(s).is_none() || t.is_empty() || t.iter().any(|t| t.0 <= 0.0)) {
                 errors.push(format!("rarities: {} ha tiri non validi per «{stat}»", r.id));
             }
+            errors.extend(r.odds.as_ref().and_then(|o| o.validate(r, self.growth)));
             if r.steps.windows(2).any(|w| w[0].to >= w[1].to) {
                 errors.push(format!("rarities: {} ha passi non crescenti", r.id));
+            }
+            if r.steps.iter().any(|s| r.reveal.iter().any(|(k, v)| s.cost.get(k).is_none_or(|all| all < v))) {
+                errors.push(format!("rarities: {} scopre una secondaria a un costo che i passi non contengono", r.id));
             }
             // Zero secondarie = pezzo che sale di livello e basta.
             if self.growth == Growth::Reveal && r.max_subs > 0 && r.initial_subs + r.steps.len() != r.max_subs {
@@ -234,5 +266,28 @@ impl Rarity {
 
     pub fn cost_from(&self, level: u32) -> Cost {
         crate::cost::between(&self.steps, level, self.max_level())
+    }
+
+    /// Quante volte le secondarie possono ancora cambiare. Dove si scoprono a parte un pezzo può essere salito senza averle scoperte.
+    pub fn events(&self, growth: Growth, gear: &crate::Gear) -> usize {
+        match growth {
+            Growth::Reveal => self.max_subs.saturating_sub(gear.subs.len()),
+            Growth::RevealThenBoost => self.steps.iter().filter(|s| s.to > gear.level).count(),
+        }
+    }
+
+    /// Secondarie già pagate col livello e ancora da scoprire.
+    pub fn hidden(&self, growth: Growth, gear: &crate::Gear) -> usize {
+        let risen = self.steps.iter().filter(|s| s.to <= gear.level).count();
+        if growth == Growth::Reveal && self.max_subs > 0 { (self.initial_subs + risen).saturating_sub(gear.subs.len()) } else { 0 }
+    }
+
+    /// Ciò che manca per portare il pezzo al massimo.
+    pub fn cost_left(&self, growth: Growth, gear: &crate::Gear) -> Cost {
+        let mut total = self.cost_from(gear.level);
+        for _ in 0..self.hidden(growth, gear) {
+            crate::cost::add(&mut total, &self.reveal);
+        }
+        total
     }
 }

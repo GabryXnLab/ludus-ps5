@@ -1,0 +1,14 @@
+{
+ "rows": [40, 330],
+ "red_over": 110,
+ "red_green_over": 85,
+ "red_blue_over": 60,
+ "blue_green_over": -12,
+ "green_under": 85,
+ "height": [6, 34],
+ "width": [3, 30],
+ "min_area": 14,
+ "dark_under": 62,
+ "min_dark": 0.25,
+ "born": {"height": [15, 18], "max_width": 26, "min_dark": 0.45, "red": [130, 162], "green": [5, 19], "blue": [26, 48], "settle_ms": 200}
+}

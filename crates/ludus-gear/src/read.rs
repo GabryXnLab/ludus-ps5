@@ -387,6 +387,18 @@ fn stat_row<'a>(profile: &'a GameProfile, text: &str) -> Option<(&'a StatDef, f6
     Some((profile.stats.iter().find(|s| s.id == id)?, value))
 }
 
+/// I totali di un personaggio, una statistica per riga. Una riga che non si capisce o letta due volte manca.
+pub fn totals(profile: &GameProfile, lines: &[Line]) -> crate::goal::Stats {
+    let (mut out, mut twice) = (crate::goal::Stats::new(), Vec::new());
+    for (stat, value) in rows(lines).iter().filter_map(|row| stat_row(profile, &joined(row))) {
+        if lost_percent(profile, stat, value).is_some() || out.insert(stat.id.clone(), value).is_some() {
+            twice.push(stat.id.clone());
+        }
+    }
+    out.retain(|id, _| !twice.contains(id));
+    out
+}
+
 /// Valore frazionario letto senza «%» come statistica piatta, quando lo stesso nome esiste in percentuale.
 fn lost_percent(profile: &GameProfile, stat: &StatDef, value: f64) -> Option<Doubt> {
     let twin = profile.stats.iter().any(|s| s.percent && s.names.iter().any(|n| stat.names.iter().any(|m| key(n) == key(m))));

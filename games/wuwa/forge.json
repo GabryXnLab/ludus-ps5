@@ -1,0 +1,188 @@
+{
+ "confirmed": false,
+ "open": "T",
+ "back": "O",
+ "title": [
+  66,
+  32,
+  130,
+  30
+ ],
+ "name": [
+  130,
+  96,
+  180,
+  28
+ ],
+ "coins": {
+  "id": "shell_credit",
+  "zone": [
+   845,
+   28,
+   125,
+   30
+  ]
+ },
+ "cost": [
+  230,
+  584,
+  130,
+  26
+ ],
+ "commit": "T",
+ "action": [
+  262,
+  642,
+  170,
+  34
+ ],
+ "level": {
+  "title": "Echo Upgrade",
+  "line": [
+   134,
+   128,
+   312,
+   24
+  ],
+  "main": [
+   134,
+   168,
+   320,
+   29
+  ],
+  "subs": [
+   134,
+   226,
+   320,
+   146
+  ],
+  "action": "Upgrade",
+  "experience": "echo_exp",
+  "per_coin": 10,
+  "largest": 5000,
+  "fill": "Q",
+  "filled": [
+   290,
+   452,
+   140,
+   28
+  ],
+  "empty_text": "Add by Step",
+  "full_text": "Remove",
+  "short": {
+   "zone": [
+    520,
+    126,
+    260,
+    34
+   ],
+   "text": "Insufficient Materials"
+  },
+  "count": [
+   134,
+   418,
+   310,
+   26
+  ],
+  "icon": [
+   146,
+   514,
+   50,
+   35
+  ],
+  "amount": [
+   146,
+   554,
+   60,
+   20
+  ],
+  "step": 72,
+  "items": [
+   "3333333737374444444d4d4d6969698e8e8ea1a1a1c0c0c0c0c0c0b0b0b03636365d5d5d8b8b8b999999a4a4a4929292b0b0b09b9b9b7f7f7f4e4e4e434343bcbcbcbcbcbc9494947777777b7b7b7272724f4f4f3b3b3b3636364343436e6e6e8787877b7b7b5b5b5b4141413b3b3b3a3a3a3b3b3b3d3d3d4b4b4b4c4c4c494949464646454545484848464646474747474747484848",
+   "3535353838383f3f3f4848485d5d5d8e8e8ea5a5a5cfcfcfa7a7a77d7d7d3838385555558383838484849595958888888585857a7a7a5757573131313d3d3d969696afafaf8888887676766969695757573838383333333737373e3e3e4f4f4f6c6c6c5e5e5e4141413737373a3a3a3b3b3b3c3c3c3e3e3e4646464545454040403f3f3f414141454545434343444444454545454545",
+   "3434343232322e2e2e2c2c2c4141417575758383839b9b9b8484847d7d7d3131314343436e6e6e7676768c8c8c8b8b8ba0a0a0777777353535303030363636939393a8a8a88686866d6d6d6464645252523131312f2f2f3636363434346060604f4f4f6565654040403333333737373939393b3b3b3c3c3c4141413c3c3c3636363838383c3c3c4141413e3e3e404040404040424242"
+  ]
+ },
+ "reveal": {
+  "title": "Echo Tuning",
+  "go": "DN",
+  "back": "UP",
+  "main": [
+   134,
+   128,
+   320,
+   28
+  ],
+  "subs": [
+   134,
+   186,
+   320,
+   146
+  ],
+  "action": "Tuning",
+  "item": {
+   "id": "tuner_5",
+   "zone": [
+    256,
+    494,
+    70,
+    20
+   ]
+  },
+  "attempts": [
+   200,
+   526,
+   180,
+   28
+  ]
+ },
+ "done": [
+  500,
+  212,
+  290,
+  44
+ ],
+ "done_texts": [
+  "Upgraded",
+  "Tuning Successful"
+ ],
+ "next": {
+  "zone": [
+   590,
+   654,
+   110,
+   32
+  ],
+  "text": "Continue"
+ },
+ "notice": {
+  "title": {
+   "zone": [
+    226,
+    126,
+    90,
+    30
+   ],
+   "text": "Notice"
+  },
+  "text": {
+   "zone": [
+    310,
+    210,
+    660,
+    34
+   ],
+   "text": "Unused EXP will be returned to you as the items shown"
+  },
+  "cursor": [
+   764,
+   505,
+   40,
+   34
+  ]
+ },
+ "equip": {
+  "grid": "RT",
+  "actions": ["Equip"]
+ }
+}

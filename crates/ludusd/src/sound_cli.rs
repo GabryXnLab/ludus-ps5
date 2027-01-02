@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use ludus_rec::Replay;
 use ludus_sense::audio::{CHANNELS, CHUNK_FRAMES, RATE};
-use ludus_sense::sound::{Matcher, SoundParams};
+use ludus_sense::sound::{Matcher, Method, SoundParams};
 
 pub const DEFAULT_PREFIX_MS: u32 = 100;
 /// Di partenza: sui campioni sintetici il punteggio sul picco sta fra 0,65 e 0,7; la soglia vera la dà `tune`.
@@ -15,6 +15,8 @@ pub const DEFAULT_BANDS: [f32; 2] = [200.0, 8000.0];
 /// Un'occorrenza segnata è rilevata se l'inizio stimato cade entro questa distanza dal segno.
 pub const MARK_TOLERANCE_MS: f64 = 50.0;
 pub const TUNE_GRID: [f32; 10] = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
+/// Col metodo wave il fondo sta sotto 0,25 e un suono sotto musica e colpi fra 0,3 e 0,8.
+pub const WAVE_GRID: [f32; 10] = [0.2, 0.225, 0.25, 0.275, 0.3, 0.325, 0.35, 0.4, 0.45, 0.5];
 
 /// Audio di una sessione in mono 48 kHz.
 pub struct Session {
@@ -25,7 +27,11 @@ pub struct Session {
 
 impl Session {
     pub fn open(dir: &Path) -> Result<Session, String> {
-        let r = Replay::open(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Self::of(&Replay::open(dir).map_err(|e| format!("{}: {e}", dir.display()))?, dir)
+    }
+
+    /// L'audio di una sessione già aperta; `dir` serve ai messaggi.
+    pub fn of(r: &Replay, dir: &Path) -> Result<Session, String> {
         let t0 = r.audio_start_ms().ok_or_else(|| format!("{}: sessione senza audio", dir.display()))?;
         if r.meta.sample_rate != RATE {
             return Err(format!("{}: audio a {} Hz, serve {RATE}", dir.display(), r.meta.sample_rate));
@@ -43,7 +49,7 @@ impl Session {
         self.mono.len() as f64 * 1000.0 / RATE as f64
     }
 
-    fn time_of(&self, sample: f64) -> f64 {
+    pub fn time_of(&self, sample: f64) -> f64 {
         self.t0_ms + sample * 1000.0 / RATE as f64
     }
 }
@@ -106,7 +112,7 @@ pub fn load_sample(sample: &Path) -> Result<Sample, String> {
 /// Il sidecar secondo `proto/schemas/sound.schema.json`, a mano (nessun validatore JSON Schema nel workspace).
 /// I campi fuori posto si rifiutano: un refuso non deve passare per un valore predefinito.
 fn sidecar_params(side: &serde_json::Value) -> Result<SoundParams, String> {
-    const KEYS: [&str; 6] = ["id", "duration_ms", "prefix_ms", "threshold", "bands", "calibrated"];
+    const KEYS: [&str; 7] = ["method", "id", "duration_ms", "prefix_ms", "threshold", "bands", "calibrated"];
     let o = side.as_object().ok_or("non è un oggetto")?;
     if let Some(k) = o.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(format!("campo sconosciuto «{k}»"));
@@ -139,7 +145,13 @@ fn sidecar_params(side: &serde_json::Value) -> Result<SoundParams, String> {
             return Err("calibrated: servono occurrences, false_per_hour e at".into());
         }
     }
+    let method = match o.get("method").map(|m| m.as_str()) {
+        None | Some(Some("mel")) => Method::Mel,
+        Some(Some("wave")) => Method::Wave,
+        _ => return Err("method: serve «mel» o «wave»".into()),
+    };
     Ok(SoundParams {
+        method,
         prefix_ms: int("prefix_ms", 40.0, 500.0)?,
         threshold: num(&side["threshold"], "threshold", 0.0, 1.0)? as f32,
         bands: [num(&bands[0], "bands", 0.0, 24000.0)? as f32, num(&bands[1], "bands", 0.0, 24000.0)? as f32],
@@ -148,12 +160,7 @@ fn sidecar_params(side: &serde_json::Value) -> Result<SoundParams, String> {
 
 /// Taglia `ms` di audio da `t_ms`; scrive `<name>.wav` e `<name>.json` (soglia e bande di partenza, da tarare con `tune`).
 pub fn cut(session: &Path, t_ms: u64, name: &Path, ms: u32) -> Result<(PathBuf, PathBuf), String> {
-    let id = name.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-    let id_ok = id.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if !id_ok {
-        return Err(format!("nome «{id}»: servono minuscole, cifre e «_» (proto/schemas/sound.schema.json)"));
-    }
+    sample_id(name)?;
     if !(1..=2000).contains(&ms) {
         return Err("--ms deve stare in 1-2000".into());
     }
@@ -164,15 +171,32 @@ pub fn cut(session: &Path, t_ms: u64, name: &Path, ms: u32) -> Result<(PathBuf, 
     if from < 0.0 || from + len as f64 > s.mono.len() as f64 {
         return Err(format!("{t_ms} ms + {ms} ms fuori dall'audio ({:.0}-{:.0} ms)", s.t0_ms, s.time_of(s.mono.len() as f64)));
     }
-    let pcm = &s.mono[from as usize..from as usize + len];
+    let params = SoundParams { prefix_ms: DEFAULT_PREFIX_MS, threshold: DEFAULT_THRESHOLD, bands: DEFAULT_BANDS, method: Method::Mel };
+    write_sample(name, &s.mono[from as usize..from as usize + len], params)
+}
+
+/// L'id del sidecar: il nome del file, secondo lo schema.
+pub fn sample_id(name: &Path) -> Result<&str, String> {
+    let id = name.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    let id_ok = id.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !id_ok {
+        return Err(format!("nome «{id}»: servono minuscole, cifre e «_» (proto/schemas/sound.schema.json)"));
+    }
+    Ok(id)
+}
+
+/// Scrive `<name>.wav` e `<name>.json`.
+pub fn write_sample(name: &Path, pcm: &[i16], params: SoundParams) -> Result<(PathBuf, PathBuf), String> {
+    let id = sample_id(name)?;
     let (wav, json) = sample_paths(name);
     write_wav(&wav, pcm)?;
     let side = serde_json::json!({
         "id": id,
-        "duration_ms": ms,
-        "prefix_ms": DEFAULT_PREFIX_MS,
-        "threshold": DEFAULT_THRESHOLD.to_string().parse::<f64>().unwrap(),
-        "bands": DEFAULT_BANDS,
+        "duration_ms": pcm.len() * 1000 / RATE as usize,
+        "prefix_ms": params.prefix_ms,
+        "threshold": params.threshold.to_string().parse::<f64>().unwrap(),
+        "bands": params.bands,
     });
     fs::write(&json, serde_json::to_vec_pretty(&side).unwrap()).map_err(|e| format!("{}: {e}", json.display()))?;
     Ok((wav, json))
@@ -220,8 +244,11 @@ pub fn tune(sample: &Path, sessions: &[PathBuf], marks: &[f64]) -> Result<Vec<Tu
     let s = load_sample(sample)?;
     let sessions: Vec<Session> = sessions.iter().map(|p| Session::open(p)).collect::<Result<_, _>>()?;
     let hours: f64 = sessions.iter().map(Session::duration_ms).sum::<f64>() / 3_600_000.0;
-    TUNE_GRID
-        .iter()
+    let grid = match s.params.method {
+        Method::Mel => TUNE_GRID,
+        Method::Wave => WAVE_GRID,
+    };
+    grid.iter()
         .map(|&th| {
             let (mut detected, mut false_hits) = (0, 0);
             for ses in &sessions {
@@ -237,7 +264,7 @@ pub fn tune(sample: &Path, sessions: &[PathBuf], marks: &[f64]) -> Result<Vec<Tu
 pub fn format_tune(rows: &[TuneRow]) -> String {
     let mut out = String::from("soglia  rilevati  falsi  falsi/ora\n");
     for r in rows {
-        out += &format!("{:<7.2} {:>3}/{:<4} {:>6} {:>10.1}\n", r.threshold, r.detected, r.marks, r.false_hits, r.false_per_hour);
+        out += &format!("{:<7.3} {:>3}/{:<4} {:>6} {:>10.1}\n", r.threshold, r.detected, r.marks, r.false_hits, r.false_per_hour);
     }
     out
 }

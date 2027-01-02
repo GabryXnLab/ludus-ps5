@@ -9,8 +9,9 @@ use crate::catalog::Catalog;
 use crate::model::{Gear, Inventory, Role, RoleGuide, Weapon};
 use crate::goal::Held;
 use crate::floors::{Check, Needs};
+use crate::pins::Pins;
 use crate::profile::{GameProfile, Growth, Rarity, SubDef};
-use crate::score::{self, WRONG_SET};
+use crate::score;
 
 /// Come si compone un equipaggiamento completo.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -34,13 +35,13 @@ pub struct Group {
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub pieces: Vec<usize>,
-    /// Quanto conta un pezzo di questi set rispetto al piano migliore, fra `WRONG_SET` e 1.
+    /// Quanto conta un pezzo di questi set rispetto al piano migliore, fra quello di un set sbagliato e 1.
     pub worth: f64,
 }
 
 impl Builds {
     pub(crate) fn validate(&self, profile: &GameProfile) -> Vec<String> {
-        let mut errors = Vec::new();
+        let (mut errors, least) = (Vec::new(), profile.tuning.wrong_set);
         for frame in &self.frames {
             if frame.len() != profile.pieces {
                 errors.push(format!("builds: {} slot invece di {}", frame.len(), profile.pieces));
@@ -58,8 +59,8 @@ impl Builds {
         let slots = self.frames.iter().flatten().chain(self.groups.iter().flat_map(|g| &g.slots));
         errors.extend(slots.filter(|s| profile.slots.iter().all(|d| d.id != **s)).map(|s| format!("builds: slot ignoto «{s}»")));
         for plan in self.groups.iter().flat_map(|g| &g.plans) {
-            if plan.pieces.is_empty() || plan.pieces.contains(&0) || !(WRONG_SET..=1.0).contains(&plan.worth) {
-                errors.push(format!("builds: piano {:?} con valore {} fuori da {WRONG_SET}-1", plan.pieces, plan.worth));
+            if plan.pieces.is_empty() || plan.pieces.contains(&0) || !(least..=1.0).contains(&plan.worth) {
+                errors.push(format!("builds: piano {:?} con valore {} fuori da {least}-1", plan.pieces, plan.worth));
             }
         }
         errors
@@ -116,12 +117,12 @@ pub fn grown(profile: &GameProfile, guide: &RoleGuide, gear: &Gear) -> Option<f6
         return None;
     }
     let points = expected(profile, rarity, gear, |d| guide.weight(&d.stat) / d.max());
-    Some(100.0 * score::main_fit(guide, gear) * points / ideal)
+    Some(100.0 * score::main_fit(profile, guide, gear) * points / ideal)
 }
 
 /// Quanto daranno in media le secondarie del pezzo portato al massimo, contando ogni unità di una statistica `worth`.
 pub(crate) fn expected(profile: &GameProfile, rarity: &Rarity, gear: &Gear, worth: impl Fn(&SubDef) -> f64) -> f64 {
-    let events = rarity.steps.iter().filter(|s| s.to > gear.level).count();
+    let events = rarity.events(profile.growth, gear);
     let missing = rarity.max_subs.saturating_sub(gear.subs.len()).min(events);
     // Un tiro medio di ogni secondaria, già in punti.
     let roll = |d: &SubDef| {
@@ -147,6 +148,11 @@ pub(crate) fn expected(profile: &GameProfile, rarity: &Rarity, gear: &Gear, wort
 /// I pezzi di uno slot che un personaggio può mettersi, il migliore per primo.
 type Ranked<'a> = BTreeMap<&'a str, Vec<(f64, &'a Gear)>>;
 
+/// L'arma col suo grado, e l'aiuto di ogni pezzo con quella.
+type Known<'a> = (Option<(String, u32)>, BTreeMap<&'a str, f64>);
+/// Un posto, e il pezzo scelto coi suoi punti.
+type Choice<'a> = (&'a str, Option<(f64, &'a Gear)>);
+
 struct Solver<'a> {
     builds: &'a Builds,
     guide: &'a RoleGuide,
@@ -156,8 +162,10 @@ struct Solver<'a> {
     needs: Needs<'a>,
     /// Pezzo → punti in più per ciò che dà verso le soglie. Vuoto = si guarda solo il punteggio.
     help: BTreeMap<&'a str, f64>,
+    /// I pezzi imposti: se un posto può averne uno, è suo.
+    pinned: BTreeSet<&'a str>,
     /// L'aiuto di ogni pezzo con un'arma: costa molto più di tutto il resto, e chi viene ricalcolato lo ritrova.
-    known: Option<(Option<(String, u32)>, BTreeMap<&'a str, f64>)>,
+    known: Option<Known<'a>>,
     weapons: &'a [Weapon],
 }
 
@@ -205,7 +213,7 @@ type Found<'a> = (f64, Vec<(&'a str, Option<(f64, &'a Gear)>)>);
 
 /// Il valore di ogni set portato con `counts` pezzi: il piano migliore che i conteggi riempiono, anche a metà («2» di «2+2»).
 /// `counts` non supera [`RoleGuide::pieces`].
-fn worth(group: &Group, counts: &BTreeMap<&str, usize>) -> BTreeMap<String, f64> {
+fn worth(least: f64, group: &Group, counts: &BTreeMap<&str, usize>) -> BTreeMap<String, f64> {
     let mut best: BTreeMap<String, f64> = BTreeMap::new();
     let mut best_total = -1.0;
     for plan in &group.plans {
@@ -217,7 +225,7 @@ fn worth(group: &Group, counts: &BTreeMap<&str, usize>) -> BTreeMap<String, f64>
             if let Some((set, count)) = left.iter().filter(|(_, c)| **c >= n).min_by_key(|(_, c)| **c).map(|(s, c)| (*s, *c)) {
                 left.remove(set);
                 now.insert(set.to_owned(), plan.worth);
-                total += (count as f64) * (plan.worth - WRONG_SET);
+                total += (count as f64) * (plan.worth - least);
             }
         }
         if total > best_total {
@@ -231,7 +239,8 @@ impl<'a> Solver<'a> {
     fn new(profile: &'a GameProfile, builds: &'a Builds, catalog: &'a Catalog, guide: &'a RoleGuide, role: &'a Role, inventory: &'a Inventory) -> Self {
         let all = &inventory.gear;
         let mut ranked: Ranked = BTreeMap::new();
-        let mine = |g: &&Gear| g.equipped_by.as_deref().is_none_or(|by| by == role.id);
+        let pins = Pins::new(&catalog.guides, all);
+        let mine = |g: &&Gear| g.equipped_by.as_deref().is_none_or(|by| by == role.id) && !pins.reserved(&role.id, g);
         for g in all.iter().filter(mine) {
             if let Some(score) = grown(profile, guide, g) {
                 ranked.entry(&g.slot).or_default().push((score, g));
@@ -240,8 +249,10 @@ impl<'a> Solver<'a> {
         // A pari valore resta quello che ha già.
         ranked.values_mut().for_each(|v| v.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.equipped_by.is_some().cmp(&a.1.equipped_by.is_some()))));
         let worn = all.iter().filter(|g| g.equipped_by.as_deref() == Some(role.id.as_str())).collect();
+        let own = Pins::new([guide], all);
+        let pinned = all.iter().filter(|g| own.has(g)).map(|g| g.id.as_str()).collect();
         let needs = Needs { profile, bases: catalog.bases.as_ref(), guide };
-        Self { builds, guide, role, ranked, worn, needs, help: BTreeMap::new(), known: None, weapons: &inventory.weapons }
+        Self { builds, guide, role, ranked, worn, pinned, needs, help: BTreeMap::new(), known: None, weapons: &inventory.weapons }
     }
 
     /// Preso da un altro: due modalità dello stesso personaggio non giocano mai insieme e si scambiano i pezzi.
@@ -320,7 +331,8 @@ impl<'a> Solver<'a> {
             let back = |at: usize, pick: &(&'a str, Option<(f64, &'a Gear)>)| {
                 let (_, gear) = pick.1?;
                 let taken = now.0.1.iter().filter_map(|p| p.1).any(|p| p.1.id == gear.id || p.1.name == gear.name);
-                if taken || now.0.1[at].0 != pick.0 {
+                let imposed = now.0.1[at].1.is_some_and(|p| self.pinned.contains(p.1.id.as_str()));
+                if imposed || taken || now.0.1[at].0 != pick.0 {
                     return None;
                 }
                 let mut picks = now.0.1.clone();
@@ -361,11 +373,11 @@ impl<'a> Solver<'a> {
                 }
             }
         }
-        let worth = worth(group, &counts);
+        let worth = worth(self.needs.profile.tuning.wrong_set, group, &counts);
         let help = |g: &Gear| self.help.get(g.id.as_str()).copied().unwrap_or(0.0);
         let own = |(score, g): &(f64, &Gear)| {
             let set = if spare.contains(g.id.as_str()) { None } else { worth.get(&g.set) };
-            score * set.copied().unwrap_or(WRONG_SET)
+            score * set.copied().unwrap_or(self.needs.profile.tuning.wrong_set)
         };
         let lost = score::lead_loss(self.needs.profile, self.guide, picks.iter().map(|p| (own(p), p.1)));
         picks.iter().map(|p| own(p) + help(p.1)).fold(0.0, |sum, x| sum + x) - lost
@@ -411,7 +423,7 @@ impl<'a> Solver<'a> {
         let mut out = Vec::new();
         for plan in &group.plans {
             for sets in subsets(self.guide.sets.len(), plan.pieces.len()) {
-                let most = |slot: &&str| shelves.get(slot).map_or(0.0, |shelf| sets.iter().map(|s| top(shelf, s + 1, plan.worth)).fold(top(shelf, 0, WRONG_SET), f64::max));
+                let most = |slot: &&str| shelves.get(slot).map_or(0.0, |shelf| sets.iter().map(|s| top(shelf, s + 1, plan.worth)).fold(top(shelf, 0, self.needs.profile.tuning.wrong_set), f64::max));
                 let mut rest = vec![0.0; slots.len() + 1];
                 for (at, slot) in slots.iter().enumerate().rev() {
                     rest[at] = rest[at + 1] + most(slot);
@@ -424,14 +436,14 @@ impl<'a> Solver<'a> {
 
     /// Nessun modo di riempire i posti rimasti supera questo valore.
     fn most(&self, bound: &[Active], picks: &[Option<Scored<'a>>]) -> f64 {
-        let base = picks.iter().flatten().map(|p| p.0 * WRONG_SET + self.helped(p.1)).sum::<f64>();
+        let base = picks.iter().flatten().map(|p| p.0 * self.needs.profile.tuning.wrong_set + self.helped(p.1)).sum::<f64>();
         let own = |set: &String| {
             let mut scores: Vec<f64> = picks.iter().flatten().filter(|p| p.1.set == *set).map(|p| p.0).collect();
             scores.sort_by(|a, b| b.total_cmp(a));
             scores.iter().take(self.guide.pieces.get(set).copied().unwrap_or(usize::MAX)).sum::<f64>()
         };
         let gains: Vec<f64> = self.guide.sets.iter().map(own).collect();
-        let of = |a: &Active| base + (a.worth - WRONG_SET) * a.sets.iter().map(|s| gains[*s]).sum::<f64>() + a.rest[picks.len()];
+        let of = |a: &Active| base + (a.worth - self.needs.profile.tuning.wrong_set) * a.sets.iter().map(|s| gains[*s]).sum::<f64>() + a.rest[picks.len()];
         bound.iter().map(of).fold(f64::MIN, f64::max)
     }
 
@@ -453,6 +465,12 @@ impl<'a> Solver<'a> {
             // Uno solo è il principale: trovato quello, gli altri posti dello slot sono liberi.
             if self.guide.lead(self.needs.profile) == Some(*slot) && !picks.iter().flatten().any(|p| leads(p.1)) {
                 tries.extend(shelf.leads.iter().filter_map(first).map(Some));
+            }
+        }
+        if let Some(shelf) = search.shelves.get(slot).filter(|_| !self.pinned.is_empty()) {
+            let open = |r: &&Scored<'a>| self.pinned.contains(r.1.id.as_str()) && picks.iter().flatten().all(|p| p.1.id != r.1.id && p.1.name != r.1.name);
+            if let Some(own) = shelf.all[0].iter().find(open) {
+                tries = vec![Some(*own)];
             }
         }
         if tries.is_empty() {
@@ -491,7 +509,7 @@ impl<'a> Solver<'a> {
         let place = |p: &(&str, Option<(f64, &Gear)>)| self.guide.lead(profile) == Some(p.0) && !self.guide.leads.is_empty();
         let named = picks.iter().position(|p| place(p) && p.1.is_some_and(|p| score::leads(profile, self.guide, p.1) == Some(true)));
         let lead = named.or_else(|| picks.iter().position(place));
-        let pick = |(at, (slot, p)): (usize, (&str, Option<(f64, &Gear)>))| Pick {
+        let pick = |(at, (slot, p)): (usize, Choice)| Pick {
             slot: slot.to_owned(),
             gear: p.map(|p| p.1.id.clone()),
             score: p.map_or(0.0, |p| p.0),
@@ -524,6 +542,23 @@ pub fn proposals(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory
     share(profile.pieces, first, &mut taken, &mut out);
     share(profile.pieces, spare, &mut taken, &mut out);
     out
+}
+
+/// La proposta per un personaggio solo, come se nessun altro volesse i pezzi liberi. `None` = senza guida o senza regole di composizione.
+pub fn alone(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory, guide: &RoleGuide) -> Option<Proposal> {
+    let role = inventory.roles.iter().find(|r| r.id == guide.role)?;
+    Some(Solver::new(profile, profile.builds.as_ref()?, catalog, guide, role, inventory).proposal(profile.pieces, &Taken::default()))
+}
+
+/// Quanto vale ciò che il personaggio indossa così com'è adesso, 0-100, con le regole della proposta: un pezzo non finito vale le
+/// secondarie che ha.
+pub fn worn(profile: &GameProfile, catalog: &Catalog, inventory: &Inventory, guide: &RoleGuide) -> Option<f64> {
+    let role = inventory.roles.iter().find(|r| r.id == guide.role)?;
+    let mut solver = Solver::new(profile, profile.builds.as_ref()?, catalog, guide, role, inventory);
+    for (score, gear) in solver.ranked.values_mut().flatten() {
+        *score = score::bare(profile, guide, gear).unwrap_or(0.0);
+    }
+    Some(solver.now() / profile.pieces as f64)
 }
 
 /// Fa scegliere tutti, da chi ci guadagna di più.

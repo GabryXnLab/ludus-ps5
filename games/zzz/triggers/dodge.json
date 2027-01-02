@@ -1,0 +1,3 @@
+{"id": "zzz_dodge", "owner": "owner", "assist": true, "scope": "game.zzz",
+ "when": {"audio": "attacco_medio", "threshold": 0.3},
+ "do": "R1", "cooldown_ms": 400, "max_fires": 2000, "rate_limit": {"count": 4, "per_ms": 2000}}
